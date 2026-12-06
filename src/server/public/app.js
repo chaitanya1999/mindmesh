@@ -672,6 +672,10 @@ function App() {
 			.map((entry) => entry?.name)
 			.filter(Boolean)
 	), [graph]);
+	// Node type -> name prefix, for the name the node form derives from a label.
+	const schemaNodeTypePrefixes = useMemo(() => Object.fromEntries(
+		(graph?.schema?.nodeTypes ?? []).filter((entry) => entry?.name && entry.namePrefix).map((entry) => [entry.name, entry.namePrefix]),
+	), [graph]);
 	const schemaRelationshipTypes = useMemo(() => (
 		(graph?.schema?.relationshipTypes ?? [])
 			.map((entry) => entry?.name)
@@ -2114,6 +2118,7 @@ function App() {
 						<DetailPanel
 							graph={normalizedGraph}
 							nodeTypes={schemaNodeTypes}
+							nodeTypePrefixes={schemaNodeTypePrefixes}
 							nodeScopeDimensions={nodeScopeDimensions}
 							nodeDeleteLabel={hitlDeleteLabel}
 							nodeSaveLabel={hitlNodeSaveLabel}
@@ -2135,6 +2140,7 @@ function App() {
 						<NodeForm
 							draft={createNodeDraftValue}
 							nodeTypes={schemaNodeTypes}
+							nodeTypePrefixes={schemaNodeTypePrefixes}
 							nodeScopeDimensions={nodeScopeDimensions}
 							onCancel={closeCreateModal}
 							onDraftChange={setCreateNodeDraftValue}
@@ -2288,6 +2294,7 @@ function App() {
 					<DetailPanel
 						graph={normalizedGraph}
 						nodeTypes={schemaNodeTypes}
+						nodeTypePrefixes={schemaNodeTypePrefixes}
 						nodeScopeDimensions={nodeScopeDimensions}
 						onDeleteNode={deleteNode}
 						onDeleteRelation={deleteRelation}
@@ -2305,6 +2312,7 @@ function App() {
 					<NodeForm
 						draft={createNodeDraftValue}
 						nodeTypes={schemaNodeTypes}
+						nodeTypePrefixes={schemaNodeTypePrefixes}
 						nodeScopeDimensions={nodeScopeDimensions}
 						onCancel={closeCreateModal}
 						onDraftChange={setCreateNodeDraftValue}

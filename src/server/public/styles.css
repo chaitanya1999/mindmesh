@@ -1006,6 +1006,10 @@ button:focus-visible {
 	background: rgba(15, 23, 42, 0.28);
 }
 
+.schema-entry-row.with-prefix {
+	grid-template-columns: minmax(92px, 0.9fr) minmax(72px, 0.5fr) minmax(0, 1.5fr) auto;
+}
+
 .schema-entry-row input,
 .schema-entry-row textarea {
 	min-height: 38px;

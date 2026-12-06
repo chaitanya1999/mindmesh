@@ -25,6 +25,7 @@ export function NodeForm({
 	onSave,
 	saveLabel = "Save node",
 	nodeScopeDimensions = null,
+	nodeTypePrefixes = {},
 }) {
 	const isControlled = Boolean(controlledDraft && onDraftChange);
 	// The id is node:<name>, so nodes already in the graph keep their name. Pending items without an
@@ -44,9 +45,14 @@ export function NodeForm({
 		setDraft((current) => ({ ...current, [field]: value }));
 	}
 
+	// A name left empty is derived from the label with the type's name prefix (the server derives it the same way).
+	const namePrefix = nodeTypePrefixes[toSnakeCase(draft.type)] ?? "";
+	const labelName = toSnakeCase(draft.label);
+	const derivedName = namePrefix && labelName && !labelName.startsWith(namePrefix) ? `${namePrefix}${labelName}` : labelName;
+
 	function handleSubmit(event) {
 		event.preventDefault();
-		onSave({ ...draft, name: isNameLocked ? node.name : draft.name || toSnakeCase(draft.label) });
+		onSave({ ...draft, name: isNameLocked ? node.name : draft.name || derivedName });
 	}
 
 	return (
@@ -58,9 +64,9 @@ export function NodeForm({
 				<input
 					value={draft.name}
 					onInput={(event) => updateField("name", event.currentTarget.value)}
-					placeholder={toSnakeCase(draft.label) || "derived_from_label"}
+					placeholder={derivedName || (namePrefix ? `${namePrefix}derived_from_label` : "derived_from_label")}
 					readOnly={isNameLocked}
-					title={isNameLocked ? "The name is this node's permanent id. Change the label instead." : undefined}
+					title={isNameLocked ? "The name is this node's permanent id. Change the label instead." : namePrefix ? `New ${toSnakeCase(draft.type)} nodes need names starting with ${namePrefix}.` : undefined}
 				/>
 			</Field>
 			<Field label="Type">

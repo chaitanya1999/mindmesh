@@ -239,7 +239,7 @@ export class GraphReadService {
 		const approvedRelationTypes = new Set(schema.relationshipTypes.map((entry) => entry.name));
 
 		return {
-			nodeTypes: schema.nodeTypes.map((entry) => ({ name: entry.name, description: entry.description, nodeCount: nodeCounts.get(entry.name) ?? 0 })),
+			nodeTypes: schema.nodeTypes.map((entry) => ({ name: entry.name, description: entry.description, ...(entry.namePrefix ? { namePrefix: entry.namePrefix } : {}), nodeCount: nodeCounts.get(entry.name) ?? 0 })),
 			relationTypes: schema.relationshipTypes.map((entry) => ({ name: entry.name, description: entry.description, relationCount: relationCounts.get(entry.name) ?? 0 })),
 			// Types still used in the graph but no longer in the schema (for example removed in the editor).
 			unapprovedTypesInGraph: {

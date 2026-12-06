@@ -205,7 +205,7 @@ Only the LLM provider names `gemini`, `ollama`, `custom`, and `hub`; graph/vecto
 
 Ingestion is schema-aware. The schema registry lives at `/schema/graphSchema.json` and defines:
 
-- allowed node types
+- allowed node types, each optionally with a name prefix (see Node name prefixes)
 - allowed relationship types
 - required and optional node/relationship properties
 - short descriptions that are injected into the extraction prompt
@@ -225,11 +225,20 @@ The default ingestion mode in `config.example.json` is `auto`. Set `ingestion.mo
 
 In `auto` mode only clean creates and updates are applied directly. An extraction becomes a HITL proposal instead when `reviewReasons()` (`src/ingestion/reviewSignals.js`) finds any of:
 
-- a schema violation (including a `relationEndpoint` violation from the graph check);
+- a schema violation (including the `relationEndpoint` and `namePrefix` violations from the graph check);
 - an `AMBIGUITY:` or `CONTRADICTION:` signal in any record's `metadata`, including the `AMBIGUITY:` the graph check adds when `NODE_CREATE` targets an existing node;
 - a `NODE_DELETE` or `RELATION_DELETE` record (a relation re-target is a delete plus a create, so it is reviewed too).
 
 Web/CLI ingest and MCP `submit_ingest` use the same rule and return the reasons as `reviewReasons`. Severity levels per signal (auto-applying only low-severity ones) are planned, not implemented.
+
+### Node name prefixes
+
+A node type can declare `namePrefix` (lowercase letters and digits ending with `_`, for example `"namePrefix": "apex_"`). Every new node of that type must have a name that starts with it. Snake-casing makes names collide across types (Apex class `AccountHelper`, Aura component `AccountHelper` and LWC `accountHelper` all become `account_helper`), and Salesforce keeps API names unique only within one metadata type, so the prefix gives each type its own name space: `apex_account_helper`, `aura_account_helper`. Two types that share one Salesforce name space (`sf_custom_object` and `master_configuration` are both custom objects) share a prefix.
+
+- Prompt: `{{GRAPH_SCHEMA}}` lists the prefix after the type's description (`Name prefix: apex_`), and the prompt file's naming rule tells the model to start new names with it and to keep existing names.
+- Check: `normalizeGraphPayload()` marks node records whose name lacks their type's prefix; `resolveGraphPayload()` turns the mark into a `namePrefix` schema violation, plus an `AMBIGUITY:` signal naming the corrected name, only for nodes not yet in the graph. Existing nodes keep their names (names are permanent), so adding a prefix to a type with existing nodes never blocks them. Like any violation it forces review in `auto` mode and blocks approval until the reviewer renames the node. Direct `/hitl` edits are checked the same way and become a proposal when they fail.
+- Forms: a new node's Name left empty is derived as prefix + snake_case label (`AccountHelper` -> `apex_account_helper`), on the server and in the form's placeholder. The schema editor has a prefix column for node types and refuses an invalid prefix on save. MCP `get_schema` lists `namePrefix` per node type.
+- Other naming conventions are guidance only and never checked. The LOS scope guidance names a unit's screen field unit, then screen, then field (`uc_qde_mobile_number`), and gives technical artefacts their type prefix plus the API name, with the exact API name as the label and no unit prefix.
 
 ### Scope (business units and modules)
 
@@ -237,7 +246,7 @@ Nodes and relations can carry a `scope`: which parts of the organisation they be
 
 - A scope is a list of `dimension:value` entries, stored in Neo4j as `["bu:nc", "bu:uc", "module:sbd"]` and written in records as `bu:nc,uc;module:sbd`. A dimension without entries is not stated (unknown, or not applicable). There are no rules between dimensions: a node can have a module and no business unit.
 - There is no value meaning "all units": an item shared by several units lists them, and a new unit is added to existing nodes later through review. A value without a dimension (`uc`), an unknown dimension, or a value the dimension does not allow is a `scope` schema violation, so the record goes to review.
-- Scope guidance is split in two. The prompt file's SCOPE RULES hold only generic rules (syntax, independent dimensions, no "all" value, reading from the selected scope, update merging). Domain rules live in the schema: the `guidance` list of each `scope` field descriptor (one line per rule) is rendered as bullets into `{{SCOPE_GUIDANCE}}` right after them, for the kinds of scope switched on (`formatScopeGuidance()`), and each dimension's `description` appears in the field guidance. For LOS the node guidance says that business-unit specific concepts are named with the unit as a prefix (`uc_qde_screen`, `nc_qde_screen`, because the same concept in two units is two nodes), that shared technical artefacts keep their API names, and that module items get the module dimension and no prefix. MindMesh never derives the scope from the name.
+- Scope guidance is split in two. The prompt file's SCOPE RULES hold only generic rules (syntax, independent dimensions, no "all" value, reading from the selected scope, update merging). Domain rules live in the schema: the `guidance` list of each `scope` field descriptor (one line per rule) is rendered as bullets into `{{SCOPE_GUIDANCE}}` right after them, for the kinds of scope switched on (`formatScopeGuidance()`), and each dimension's `description` appears in the field guidance. For LOS the node guidance says that business-unit specific concepts are named with the unit as a prefix (`uc_qde_screen`, `nc_qde_screen`, because the same concept in two units is two nodes), that a screen's field is named unit, screen, field (`uc_qde_mobile_number`), that shared technical artefacts get their type's name prefix and their API name without a unit prefix (see Node name prefixes), and that module items get the module dimension and no prefix. MindMesh never derives the scope from the name.
 - A switched-off kind keeps its column in the record format, but values in it are dropped with a warning (and the stored proposal text is rewritten without them). The prompt leaves out that kind's scope rules and field guidance and tells the model to leave the field empty (`{{#SCOPE_NODES}}` / `{{^SCOPE_NODES}}` and `SCOPE_RELATIONS` blocks in the template, rendered by `renderScopeSections()`). Filters ignore it, direct edits keep the stored value, the MCP tools do not offer that `scope` argument, and the UI hides the field (and, for nodes, the pickers); `/api/graph` and the HITL preview endpoints return `scopeSettings`. Stored scopes are never removed.
 - Filtering (Ask and the MCP read tools; not ingest) takes at most one value per dimension (`bu:uc;module:sbd`, or `{ "bu": "uc", "module": "sbd" }`). For each filtered dimension an item matches when it states that value or states no value for that dimension; dimensions not in the filter are ignored. So `bu = uc` keeps `bu:uc` and `bu:nc,uc` nodes and nodes with no `bu` (including module-only nodes such as `module:sbd`), and leaves out `bu:nc` nodes; `module = sbd` also keeps nodes with no module. A blank filter matches everything. Graph expansion does not follow a neighbour or a relation that fails the filter. When filtered results miss something, search without a scope.
 - Writes: in a payload apply (ingest, approval) each dimension a record states replaces that dimension, and the dimensions it leaves out keep their stored values (a blank scope keeps everything), like `description`. Direct reviewer edits set the scope exactly as submitted (an empty selection clears it). A record that replaces a non-empty dimension of an existing node gets an `AMBIGUITY:` signal (`bu of "x" changes from uc to nc`), so auto mode sends it to review; adding a dimension the node does not state is not flagged.
@@ -721,7 +730,7 @@ Example:
 
 ```text
 <start#$#$>
-NODE|uc_ekyc_screen|EKYC Screen|screen|Screen that captures identity verification details.|uc
+NODE|uc_ekyc_screen|EKYC Screen|screen|Screen that captures identity verification details.|bu:uc
 NODE|pan_api|PAN API|api|API used to verify PAN details.|
 RELATION|uc_ekyc_screen|pan_api|uses|during identity verification|Triggered during identity verification.|
 </end#$#$>
@@ -794,7 +803,7 @@ The `type` and `relation` properties carry the semantic type; Neo4j labels and r
 
 MindMesh uses its own `id` property, never Neo4j's internal element id. The same `id` is the record id in Chroma, so no cross-reference field is needed.
 
-- Node ids are `node:<name>`, derived from the snake_case name.
+- Node ids are `node:<name>`, derived from the snake_case name. New nodes of a type with a `namePrefix` must have names starting with it (see Graph Schema > Node name prefixes).
 - Relationship ids are `rel:<12-char-sha1>` of `sourceId:relation:targetId`.
 - Uniqueness is enforced by Neo4j constraints that the graph store creates once per process before its first write: `knowledge_node_id` (unique `KnowledgeNode.id`) and `relates_to_id` (unique `RELATES_TO.id`). Both are created on demand (`IF NOT EXISTS`), not by `npm run kg:test-db`. On a server older than 5.23 the first write fails with a clear version error.
 - The name of a node that already exists is permanent, because it is part of the id. The web/HITL update routes reject a different name and the UI shows the Name field read-only; the label can always be changed. Nodes that exist only in a pending proposal can still be renamed.
@@ -1070,7 +1079,7 @@ To add a provider, create the adapter and update the relevant `providerFactory.j
 
 ## Agent Notes
 
-- This is a POC, not a hardened service. There is no migration system, no delete/update reconciliation for removed facts, and no automated unit test framework beyond smoke-test scripts.
+- This is a POC, not a hardened service. There is no migration system and no delete/update reconciliation for removed facts. `npm test` covers the web API, MCP tools and services over in-memory stores; the database and LLM smoke tests need the real services.
 - `config.json` may contain local placeholders or local secrets. Inspect `config.example.json` for shape, and keep real replacement values in local-only `config.replacements.json` or another private source.
 - Prompt behavior is part of the application contract. Update prompt files and README together when changing extraction or answer semantics.
 - Chroma retrieval depends on its configured embedding implementation. If you switch embedding providers or dimensions, run `npm run kg:reindex-vectors` to rebuild the node and relation collections. HITL proposals are embedded too and cannot be rebuilt from Neo4j, so approve or reject pending proposals first, then recreate the HITL collection (`kg:clear-chroma` deletes it).

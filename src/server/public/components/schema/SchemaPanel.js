@@ -9,7 +9,7 @@ function cloneJson(value) {
 	return JSON.parse(JSON.stringify(value ?? {}));
 }
 
-function normalizeSchemaEntries(entries, { includeReason = false } = {}) {
+function normalizeSchemaEntries(entries, { includeReason = false, includeNamePrefix = false } = {}) {
 	const merged = new Map();
 	for (const entry of Array.isArray(entries) ? entries : []) {
 		const name = toSnakeCase(entry?.name);
@@ -22,6 +22,8 @@ function normalizeSchemaEntries(entries, { includeReason = false } = {}) {
 			name,
 			description: String(entry?.description ?? existing?.description ?? "").trim(),
 			...(includeReason ? { reason: String(entry?.reason ?? existing?.reason ?? "").trim() } : {}),
+			// The server validates the prefix on save (lowercase, ending with "_").
+			...(includeNamePrefix && String(entry?.namePrefix ?? "").trim() ? { namePrefix: String(entry.namePrefix).trim().toLowerCase() } : {}),
 		});
 	}
 
@@ -31,7 +33,7 @@ function normalizeSchemaEntries(entries, { includeReason = false } = {}) {
 function normalizeSchemaDraft(schema) {
 	const nextSchema = {
 		...cloneJson(schema),
-		nodeTypes: normalizeSchemaEntries(schema?.nodeTypes),
+		nodeTypes: normalizeSchemaEntries(schema?.nodeTypes, { includeNamePrefix: true }),
 		relationshipTypes: normalizeSchemaEntries(schema?.relationshipTypes),
 	};
 	delete nextSchema.path;
@@ -199,6 +201,7 @@ export function SchemaPanel() {
 						<SchemaPropertySummary schema={draft} />
 						<SchemaEntryList
 							title="Node types"
+							showNamePrefix
 							entries={nodeTypes}
 							onEntriesChange={(entries) => changeDraft((currentDraft) => updateSchemaEntries(currentDraft, "nodeTypes", () => entries))}
 						/>

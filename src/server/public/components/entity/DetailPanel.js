@@ -6,6 +6,7 @@ import { relationLabel, displayText } from "../../lib/utils.js";
 export function DetailPanel({
 	graph,
 	nodeTypes = [],
+	nodeTypePrefixes = {},
 	nodeScopeDimensions = null,
 	relationScopeDimensions = null,
 	nodeDeleteLabel = "Delete",
@@ -56,6 +57,7 @@ export function DetailPanel({
 					deleteLabel={nodeDeleteLabel}
 					node={selectedNode}
 					nodeTypes={nodeTypes}
+					nodeTypePrefixes={nodeTypePrefixes}
 					nodeScopeDimensions={nodeScopeDimensions}
 					onDelete={() => onDeleteNode(selectedNode)}
 					onSave={(draft) => onSaveNode(selectedNode.id, draft)}

@@ -4,7 +4,7 @@ import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, toSnak
 import { resolveGraphPayload } from "../ingestion/graphResolution.js";
 import { countReviewSignals, reviewReasons } from "../ingestion/reviewSignals.js";
 import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.js";
-import { buildApprovalSchema, loadGraphSchema, mergeSchemaTypes } from "../schema/graphSchema.js";
+import { buildApprovalSchema, loadGraphSchema, mergeSchemaTypes, nodeNamePrefix, withNamePrefix } from "../schema/graphSchema.js";
 import { matchesScope, mergeScope, normalizeScopeFilter, parseScope, scopeDimensions, scopeEnabled, scopeProblems } from "../schema/scope.js";
 
 // Human-in-the-loop: decides whether a change may enter the graph, and keeps the proposals for the ones that
@@ -156,13 +156,14 @@ function matchesProposalFilter(item, { signal, operation, author, source, scope 
 
 // Manual and reviewer edits arrive as form fields.
 
-function normalizeManualNode(body, existingId = "") {
+// `schema`: a new node's name left empty is derived from the label with its type's name prefix (apex_ + label).
+function normalizeManualNode(body, existingId = "", schema = null) {
 	// A node's id is node:<name>, so the name of an existing node is fixed; only the label is free text.
 	const existingName = existingId.replace(/^node:/, "");
 	if (existingName && body?.name && toSnakeCase(body.name) !== existingName) {
 		throw httpError(`Node names are permanent identifiers (${existingId}); renaming is not supported. Change the label instead.`, 400);
 	}
-	const name = existingName || toSnakeCase(body?.name || body?.label);
+	const name = existingName || toSnakeCase(body?.name) || withNamePrefix(body?.label, nodeNamePrefix(schema, body?.type));
 	if (!name) {
 		throw httpError("Node name or label is required.", 400);
 	}
@@ -1002,7 +1003,7 @@ export class HitlService {
 	}
 
 	async proposeNode({ body, nodeId = "", userName }) {
-		const node = this.requireValidScope(normalizeManualNode(body, nodeId), "node");
+		const node = this.requireValidScope(normalizeManualNode(body, nodeId, this.currentSchema()), "node");
 		const user = requireUserName(userName);
 		return this.proposeRecords({
 			records: { nodes: [{ ...node, operation: nodeId ? "update" : "create" }] },
@@ -1053,8 +1054,9 @@ export class HitlService {
 
 	// A reviewer's direct edit is written at once when it fits the schema; otherwise it becomes a proposal,
 	// so a new type can still be approved through HITL. Returns { pending } or { node } / { relation }.
+	// Checked against the graph too, so the rules for new nodes (such as the name prefix) apply to direct edits.
 	async proposalIfSchemaInvalid({ records, userInput, reviewedBy }) {
-		const { graphPayload } = this.parseRecords(formatGraphRecords(records));
+		const { graphPayload } = await resolveGraphPayload(this.parseRecords(formatGraphRecords(records)).graphPayload, this.graphStore);
 		if ((graphPayload.schemaViolations?.length ?? 0) === 0) {
 			return null;
 		}
@@ -1065,7 +1067,7 @@ export class HitlService {
 	async editNode({ body, nodeId = "", reviewedBy }) {
 		this.requireDirectEditSupport();
 		const reviewer = requireString(reviewedBy, "reviewedBy");
-		const node = this.requireValidScope(normalizeManualNode(body, nodeId), "node");
+		const node = this.requireValidScope(normalizeManualNode(body, nodeId, this.currentSchema()), "node");
 		const pending = await this.proposalIfSchemaInvalid({
 			records: { nodes: [{ ...node, operation: nodeId ? "update" : "create" }] },
 			userInput: `${reviewer} requested node ${nodeId ? "update" : "creation"} for ${node.label}.`,

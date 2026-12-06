@@ -7,7 +7,9 @@
 // - a record that replaces a non-empty scope dimension of an existing node is flagged for review (dimensions
 //   the record does not state are kept);
 // - with an ingest scope, a record that touches an existing node scoped outside it in a dimension the ingest
-//   scope names (a node record, or a relation using it as an endpoint) is flagged for review.
+//   scope names (a node record, or a relation using it as an endpoint) is flagged for review;
+// - a new node whose name lacks its type's name prefix (marked by normalizeGraphPayload()) is a schema violation;
+//   existing nodes keep their names, so they are never checked.
 
 import { formatScope, matchesScope, parseScope, scopeByDimension, scopeEnabled } from "../schema/scope.js";
 
@@ -48,6 +50,7 @@ export async function resolveGraphPayload(graphPayload, graphStore, { scope = ""
 		return Boolean(ingestScope && stored && !matchesScope(stored, ingestScope));
 	};
 	let changed = false;
+	const violations = [];
 
 	const nodes = (graphPayload.nodes ?? []).map((node) => {
 		let next = node;
@@ -75,13 +78,25 @@ export async function resolveGraphPayload(graphPayload, graphStore, { scope = ""
 				metadata: appendSignal(next.metadata, `AMBIGUITY: "${node.name}" is scoped ${storedScope}, outside this input's scope ${ingestScope}. Confirm the change belongs to it.`),
 			};
 		}
+		if (node.missingNamePrefix && !existingNodeIds.has(node.id)) {
+			const suggested = `${node.missingNamePrefix}${node.name}`;
+			violations.push({
+				kind: "namePrefix",
+				value: node.name,
+				message: `New node "${node.name}" of type ${node.type} must have a name starting with "${node.missingNamePrefix}" (for example ${suggested}).`,
+				record: { name: node.name, label: node.label, type: node.type },
+			});
+			next = {
+				...next,
+				metadata: appendSignal(next.metadata, `AMBIGUITY: new ${node.type} node "${node.name}" lacks the name prefix ${node.missingNamePrefix}; rename it to ${suggested}.`),
+			};
+		}
 		if (next !== node) {
 			changed = true;
 		}
 		return next;
 	});
 
-	const violations = [];
 	const relations = (graphPayload.relations ?? []).map((relation) => {
 		const problems = [];
 		for (const endpointId of [relation.sourceId, relation.targetId]) {

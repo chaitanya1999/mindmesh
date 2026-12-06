@@ -85,6 +85,7 @@ EXTRACTION RULES:
 - RELATION_DELETE endpoints do not need corresponding node records unless those nodes are independently created or updated by the new input.
 - If you emit NODE_DELETE for a node, do not also emit NODE_CREATE or NODE_UPDATE for the same node in the same output.
 - Reuse existing node names exactly.
+- When a node type in Graph schema lists a name prefix, every new node of that type has a name that starts with that prefix, followed by the item's own name in lowercase_snake_case (prefix apex_ and Apex class AccountHelper give apex_account_helper). A new node without its type's prefix is rejected. Existing nodes keep their names, prefixed or not.
 - Use Existing graph context only for:
     - identity resolution
     - exact node reuse

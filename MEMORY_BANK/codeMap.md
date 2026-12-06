@@ -94,6 +94,7 @@ README: Graph Schema.
 
 - Load and format: `src/schema/graphSchema.js` (`loadGraphSchema`, `formatSchemaCatalog` -> `{{GRAPH_SCHEMA}}`, `formatFieldGuidance` -> `{{FIELD_GUIDANCE}}`, `mergeSchemaTypes`, `saveEditableGraphSchema`).
 - Validation: `normalizeGraphPayload()` and optional `validatePropertyConstraints()` in `src/ingestion/graphPayload.js`.
+- Name prefixes (`nodeTypes[].namePrefix`): kept and validated by `normalizeEntry()` / `normalizeTypeEntries()`, rendered by `formatTypeList()`, helpers `nodeNamePrefix()` / `withNamePrefix()` (all `graphSchema.js`); marked by `normalizeGraphPayload()` (`missingNamePrefix`, from `buildSchemaRules().namePrefixes`), enforced for new nodes by `resolveGraphPayload()` (`graphResolution.js`); derived names in `normalizeManualNode()` (`hitlService.js`) and `NodeForm.js` (`nodeTypePrefixes` prop from `app.js`); editor column in `components/schema/SchemaEntryList.js` (`showNamePrefix`). Tests: `test/namePrefix.test.js`.
 - Editor: `GET`/`PUT /api/schema`, `components/schema/`.
 - File: `schema/graphSchema.json` (gitignored; template `schema/graphSchema.example.json`).
 

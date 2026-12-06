@@ -17,6 +17,16 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 None.
 
+## Last Completed (2026-12-06, not committed yet)
+
+Node type name prefixes. Owner decisions: per-type `namePrefix` in the schema, shown in the prompt, enforced; the unit/screen/field naming (`uc_qde_mobile_number`) is guidance only. Behavior: README Graph Schema > Node name prefixes; locations: codeMap Schema; rule: core.md (ids).
+
+- Why: snake_case turns Apex `AccountHelper`, Aura `AccountHelper` and LWC `accountHelper` into one name, and Salesforce keeps API names unique only per metadata type.
+- Check only for nodes not in the graph (`resolveGraphPayload()`), so a prefix added later never blocks existing nodes; direct `/hitl` edits now resolve against the graph in `proposalIfSchemaInvalid()`. A blank form name is derived with the prefix (server and form placeholder). Both schema normalizers (server and editor) used to drop unknown type keys; they keep `namePrefix` now.
+- Owner's local `schema/graphSchema.json` (gitignored): prefixes apex_, aura_, lwc_, flow_, pb_, obj_ (`sf_custom_object` and `master_configuration`), cmdt_, cset_, label_; scope guidance technical line rewritten, field line added (same two lines in `graphSchema.example.json`). Backup before the change: `C:/Users/cnjv1/AppData/Local/Temp/claude/8932bff8dcf10202/e62ffda8-3381-43e3-a315-08c4100a2a02/scratchpad/graphSchema.before-prefix.json`.
+- Checks: `npm test` 142 pass (new `test/namePrefix.test.js`, 11 tests; `scopeOff.test.js` assertion narrowed to the scope guidance line, since the new prompt rule also says "name prefix"); mutations (no violation, existing nodes checked, direct edits graph-blind, no derived prefix, editor dropping prefixes) each failed 1-3 tests; parser test; bundle; lint (only the old `cleanField`). jsdom UI check on an in-memory server, port 3100: 8/8 (prefix column for node types only, filled from the file; form placeholder `account_helper` -> `apex_account_helper` once the type is chosen; title hint; no script errors).
+- Live LLM check (2026-12-06, real stores, hitl mode): 9/9. Apex and Aura `ZztestLeadHelper` became `apex_zztest_lead_helper` / `aura_zztest_lead_helper` with the API name as label, the field `uc_qde_mobile_number`, no `namePrefix` violation; proposal rejected, counts unchanged.
+
 ## Last Completed (2026-11-19)
 
 HITL and admin follow-ups. Owner decisions: Sigma is no longer maintained (roadmap item 2: remove it); the NeoVis tooltip is enough for scope; the relation scope field stays hidden while relation scope is off; backups need the schema, and version 1 files are not restorable. Behavior: README Admin Panel and Web UI (HITL workspace); locations: codeMap Admin Panel, HITL Review, Graph Identity.

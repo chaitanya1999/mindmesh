@@ -1,5 +1,6 @@
 
-export function SchemaEntryList({ entries, onEntriesChange, title }) {
+// `showNamePrefix`: node types also have a name prefix (apex_) that every new node of the type must start with.
+export function SchemaEntryList({ entries, onEntriesChange, title, showNamePrefix = false }) {
 	function updateEntry(index, field, value) {
 		onEntriesChange(entries.map((entry, entryIndex) => (
 			entryIndex === index ? { ...entry, [field]: value } : entry
@@ -14,13 +15,22 @@ export function SchemaEntryList({ entries, onEntriesChange, title }) {
 			</div>
 			<div class="schema-entry-list">
 				{entries.map((entry, index) => (
-					<div class="schema-entry-row" key={`${title}-${index}`}>
+					<div class={`schema-entry-row${showNamePrefix ? " with-prefix" : ""}`} key={`${title}-${index}`}>
 						<input
 							aria-label={`${title} name`}
 							value={entry.name ?? ""}
 							placeholder="type_name"
 							onInput={(event) => updateEntry(index, "name", event.currentTarget.value)}
 						/>
+						{showNamePrefix && (
+							<input
+								aria-label={`${title} name prefix`}
+								value={entry.namePrefix ?? ""}
+								placeholder="prefix_ (optional)"
+								title="Every new node of this type must have a name starting with this prefix, for example apex_."
+								onInput={(event) => updateEntry(index, "namePrefix", event.currentTarget.value)}
+							/>
+						)}
 						<textarea
 							aria-label={`${title} description`}
 							rows="2"

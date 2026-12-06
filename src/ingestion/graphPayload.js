@@ -93,6 +93,8 @@ function buildSchemaRules(schema) {
 		enforceSchema,
 		allowedNodeTypes,
 		allowedRelationshipTypes,
+		// Node type -> required name prefix (schema nodeTypes[].namePrefix).
+		namePrefixes: new Map((schema?.nodeTypes ?? []).filter((entry) => entry.namePrefix).map((entry) => [toSnakeCase(entry.name), entry.namePrefix])),
 		nodeScopeDimensions: scopeDimensions(schema, "node"),
 		relationScopeDimensions: scopeDimensions(schema, "relation"),
 	};
@@ -211,6 +213,12 @@ export function normalizeGraphPayload(payload, { schema = null } = {}) {
 			metadata: rawNode.metadata || "",
 			operation: rawNode.operation || "upsert",
 		};
+		// Only marked here: whether the missing prefix is a violation depends on the node being new, which
+		// resolveGraphPayload() knows (an existing node keeps its name).
+		const namePrefix = schemaRules.namePrefixes.get(nodeType);
+		if (namePrefix && !name.startsWith(namePrefix)) {
+			normalizedNode.missingNamePrefix = namePrefix;
+		}
 		nodeMap.set(name, mergeNode(nodeMap.get(name), normalizedNode));
 	}
 

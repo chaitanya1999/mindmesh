@@ -23,13 +23,38 @@ function readRawJson(filePath) {
 	return fs.readFileSync(filePath, "utf8");
 }
 
+// A node type's name prefix: lowercase letters and digits ending with "_" (apex_). Every new node of that type must
+// have a name starting with it (checked in resolveGraphPayload()), so artefacts of different types that share an
+// API name get different ids.
+const NAME_PREFIX_PATTERN = /^[a-z][a-z0-9]*_$/;
+
+function cleanNamePrefix(value) {
+	return String(value ?? "").trim().toLowerCase();
+}
+
 function normalizeEntry(entry) {
-	return {
+	const namePrefix = cleanNamePrefix(entry.namePrefix);
+	const normalized = {
 		...entry,
 		name: toSnakeCase(entry.name),
 		description: String(entry.description ?? "").trim(),
 		reason: String(entry.reason ?? "").trim(),
 	};
+	delete normalized.namePrefix;
+	// An invalid prefix in a hand-edited file is ignored here; saving through the editor refuses it.
+	return NAME_PREFIX_PATTERN.test(namePrefix) ? { ...normalized, namePrefix } : normalized;
+}
+
+// The name prefix of a node type ("" when it has none).
+export function nodeNamePrefix(schema, type) {
+	const name = toSnakeCase(type);
+	return (schema?.nodeTypes ?? []).find((entry) => entry.name === name)?.namePrefix ?? "";
+}
+
+// The name a form derives from a label: the type's prefix plus the snake_case label, unless it already has it.
+export function withNamePrefix(name, prefix) {
+	const text = toSnakeCase(name);
+	return !prefix || !text || text.startsWith(prefix) ? text : `${prefix}${text}`;
 }
 
 function assertPlainObject(value, label) {
@@ -38,7 +63,7 @@ function assertPlainObject(value, label) {
 	}
 }
 
-function normalizeTypeEntries(entries) {
+function normalizeTypeEntries(entries, { namePrefixes = false } = {}) {
 	if (entries === undefined) {
 		return [];
 	}
@@ -55,9 +80,14 @@ function normalizeTypeEntries(entries) {
 		}
 
 		const existing = merged.get(name);
+		const namePrefix = namePrefixes ? cleanNamePrefix(entry.namePrefix ?? existing?.namePrefix) : "";
+		if (namePrefix && !NAME_PREFIX_PATTERN.test(namePrefix)) {
+			throw new Error(`Name prefix "${namePrefix}" of node type ${name} must be lowercase letters and digits ending with "_" (for example apex_).`);
+		}
 		merged.set(name, {
 			name,
 			description: String(entry.description ?? existing?.description ?? "").trim(),
+			...(namePrefix ? { namePrefix } : {}),
 		});
 	}
 
@@ -69,7 +99,7 @@ export function normalizeEditableGraphSchema(schema) {
 
 	const normalized = {
 		...schema,
-		nodeTypes: normalizeTypeEntries(schema.nodeTypes),
+		nodeTypes: normalizeTypeEntries(schema.nodeTypes, { namePrefixes: true }),
 		relationshipTypes: normalizeTypeEntries(schema.relationshipTypes),
 	};
 
@@ -125,7 +155,7 @@ export function loadGraphSchema(config) {
 
 function formatTypeList(title, entries) {
 	const lines = entries.length > 0
-		? entries.map((entry) => `- ${entry.name}: ${entry.description || "No description."}${entry.reason ? ` Reason: ${entry.reason}` : ""}`)
+		? entries.map((entry) => `- ${entry.name}: ${entry.description || "No description."}${entry.namePrefix ? ` Name prefix: ${entry.namePrefix}` : ""}${entry.reason ? ` Reason: ${entry.reason}` : ""}`)
 		: ["- None."];
 	return [title, ...lines].join("\n");
 }

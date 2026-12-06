@@ -56,7 +56,7 @@ describe("All scopes switched off", () => {
 		assert.match(prompt, /Always leave the scope field of node records empty\./);
 		assert.match(prompt, /Always leave the scope field of relation records empty\./);
 		assert.doesNotMatch(prompt, /Selected scope for this input/);
-		assert.doesNotMatch(prompt, /name prefix/);
+		assert.doesNotMatch(prompt, /A unit concept gets the unit as a name prefix/, "the schema's scope guidance");
 		assert.doesNotMatch(prompt, /Node business units\./);
 		assert.doesNotMatch(prompt, /\{\{[#^/]?(SCOPE_|INGEST_SCOPE)/);
 	});
