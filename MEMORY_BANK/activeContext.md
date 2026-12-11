@@ -17,7 +17,7 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 None.
 
-## Last Completed (2026-12-06, not committed yet)
+## Last Completed (2026-12-06, `f933854`)
 
 Node type name prefixes. Owner decisions: per-type `namePrefix` in the schema, shown in the prompt, enforced; the unit/screen/field naming (`uc_qde_mobile_number`) is guidance only. Behavior: README Graph Schema > Node name prefixes; locations: codeMap Schema; rule: core.md (ids).
 
@@ -29,7 +29,7 @@ Node type name prefixes. Owner decisions: per-type `namePrefix` in the schema, s
 
 ## Last Completed (2026-11-19)
 
-HITL and admin follow-ups. Owner decisions: Sigma is no longer maintained (roadmap item 2: remove it); the NeoVis tooltip is enough for scope; the relation scope field stays hidden while relation scope is off; backups need the schema, and version 1 files are not restorable. Behavior: README Admin Panel and Web UI (HITL workspace); locations: codeMap Admin Panel, HITL Review, Graph Identity.
+HITL and admin follow-ups. Owner decisions: Sigma is no longer maintained (roadmap: Remove the Sigma renderer); the NeoVis tooltip is enough for scope; the relation scope field stays hidden while relation scope is off; backups need the schema, and version 1 files are not restorable. Behavior: README Admin Panel and Web UI (HITL workspace); locations: codeMap Admin Panel, HITL Review, Graph Identity.
 
 - Bug: on `/hitl` the edit dialogs never showed the scope field, because the UI learns the scope switches only from graph responses and the HITL preview endpoints did not send `scopeSettings`. They do now (`withGraphSchema()` in `server.js`).
 - HITL proposal rows: click highlights the item and moves the camera to it (nodes no longer pass `skipCamera`); double click opens the graph's edit dialog (`openHitlProposalRecord()` -> `handleHitlOpenItem()`).
@@ -81,7 +81,7 @@ Before that (2026-10-12), the admin panel (`/admin`), committed as `d200f9b` and
 - Simplified after a self-review (same day): Reindex and Repair need only the session (wipes keep password + `DELETE`); filtered proposal cleanup removed; the password CLI keeps spaces in `--stdin` passwords and the config file's indentation.
 - Checks: `npm test` with `test/admin.test.js` (19 tests); bundle builds; lint clean; headless UI check in jsdom against the real stores on port 3100 (17 checks, nothing destructive pressed); the consistency check and repair were also run live (they found and removed an orphan throwaway vector). Both stores ended empty, as they were before. The live run of wipe/reindex was blocked by the permission classifier and not run; those paths are covered only by the in-memory tests.
 
-Before that, the MCP tool set (former roadmap item 2), pushed as `68b4b86`:
+Before that, the MCP tool set (a former roadmap item), pushed as `68b4b86`:
 
 - 16 tools by default: graph reads `search_context`, `search_nodes`, `search_relations`, `get_node`, `explore_graph`, `find_paths`, `query_cypher`, `get_schema`; proposal reads `search_proposals`, `list_proposals`, `get_proposal`; proposing `get_ingest_prompt` (with `retrievalQuality`), `submit_ingest`, `get_regenerate_prompt`, `submit_regeneration`, `save_reviewer_notes`. `approve_proposal` / `reject_proposal` only with `mcp.allowReviewDecisions` (new key in `config.example.json`). Old tools `ask`, `ingest-context`, `apply-ingestion`, `regenerate-context`, `apply-regeneration` removed.
 - `src/graph/graphReadService.js`; store reads `getNodesByIds`, `getRelationsByIds`, `countByType`, `findPaths`, `runReadOnlyQuery` (EXPLAIN query type must be `r`, read transaction, 10 s timeout, row cap, LOAD CSV / dbms / apoc / most SHOW refused); breadth-first `expandFromNodes` with direction/type filters (review D); `type` / `relation` indexes (review C).
@@ -108,7 +108,7 @@ Earlier (2026-10-11, pushed): review bugs 1, 2, 5, 6, the Neo4j 5.23+ cleanup, t
 - The HITL list has no scope filter in the UI (the API and MCP have one).
 - Admin panel: sessions are in memory (a restart logs out). Over plain HTTP the password travels unencrypted; HTTPS or a trusted network is needed for use from other machines. Run wipe and reindex once live on throwaway data when convenient.
 - After pulling on the work laptop, restart the MCP server in VS Code / Agentforce so the agent sees the new tools; agent setups or saved prompts naming the old tools need the new names.
-- The client-side parser `lib/hitlProposal.js` can now be replaced by the server's `records` (review finding F; part of roadmap item 1).
+- The client-side parser `lib/hitlProposal.js` can now be replaced by the server's `records` (review finding F; roadmap: Split `App()`).
 - `src/cli/testParser.js` still holds many assertions in one script; move them into `test/` gradually.
 - If a relation references a node that exists only in another pending proposal, with no node record in its own payload, approval fails until that other proposal is approved (no ordering across proposals).
 - The HITL preview does not show `relationEndpoint` violations; they appear as the `AMBIGUITY:` signal on the card and as the approve error.
