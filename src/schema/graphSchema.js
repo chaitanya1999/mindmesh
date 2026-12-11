@@ -228,6 +228,17 @@ export function formatScopeGuidance(schema) {
 		.join("\n");
 }
 
+// Project prose for {{PROJECT_GUIDANCE}}: the schema's top-level `projectGuidance` lines (what the project is, which
+// knowledge matters), one bullet each, so the prompt files stay generic. A single string counts as one line.
+export function formatProjectGuidance(schema) {
+	const lines = [schema?.projectGuidance ?? []].flat()
+		.map((line) => String(line ?? "").trim())
+		.filter(Boolean);
+	return lines.length > 0
+		? lines.map((line) => `- ${line}`).join("\n")
+		: "- No project description is given.";
+}
+
 export function formatFieldGuidance(schema) {
 	const parts = [];
 	const nodeFields = guidanceFields(schema.nodeProperties?.fields, "node");

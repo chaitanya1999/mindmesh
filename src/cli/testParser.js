@@ -15,23 +15,23 @@ import { buildOllamaMessages, extractOllamaText, OllamaProvider } from "../llm/o
 import { buildHubMessages, extractHubChatContent } from "../llm/hubChatProvider.js";
 
 const customGraph = [
-	"NODE|ekyc_screen|EKYC Screen|screen|Screen that captures identity details.",
-	"NODE|pan_api|PAN API|api|API that verifies PAN details.",
-	"RELATION|ekyc_screen|pan_api|uses|EKYC Screen uses PAN API.|Used during verification.",
+	"NODE|booking_screen|Booking Screen|screen|Screen that captures booking details.",
+	"NODE|permit_api|Permit API|api|API that verifies permit details.",
+	"RELATION|booking_screen|permit_api|uses|Booking Screen uses Permit API.|Used during verification.",
 ].join("\n");
 const customGraphWithSuggestion = [
-	"NODE|ekyc_screen|EKYC Screen|screen|Screen that captures identity details.",
-	"NODE|pan_api|PAN API|api|API that verifies PAN details.",
-	"RELATION|ekyc_screen|pan_api|validates_with|EKYC Screen validates with PAN API.|Used during verification.",
+	"NODE|booking_screen|Booking Screen|screen|Screen that captures booking details.",
+	"NODE|permit_api|Permit API|api|API that verifies permit details.",
+	"RELATION|booking_screen|permit_api|validates_with|Booking Screen validates with Permit API.|Used during verification.",
 	"RELATION_TYPE_SUGGESTION|validates_with|Source validates data using target.|More specific than uses.",
 ].join("\n");
 const customGraphWithDelimitedNoise = [
 	"Thought process: I should identify nodes and relations before answering.",
 	"NODE|outside_node|Outside Node|screen|This line must be ignored.",
 	"<start#$#$>",
-	"NODE|ekyc_screen|EKYC Screen|screen|Screen that captures identity details.",
-	"NODE|pan_api|PAN API|api|API that verifies PAN details.",
-	"RELATION|ekyc_screen|pan_api|uses|EKYC Screen uses PAN API.|Used during verification.",
+	"NODE|booking_screen|Booking Screen|screen|Screen that captures booking details.",
+	"NODE|permit_api|Permit API|api|API that verifies permit details.",
+	"RELATION|booking_screen|permit_api|uses|Booking Screen uses Permit API.|Used during verification.",
 	"</end#$#$>",
 	"NODE|after_node|After Node|screen|This line must also be ignored.",
 ].join("\n");
@@ -100,7 +100,7 @@ assert(customPayload.nodes.length === 2, "Custom graph parser failed.");
 assert(customPayload.relations[0].relation === "uses", "Custom relation parser failed.");
 
 const switchedPayload = normalizeGraphPayload(parseGraphExtraction(customGraph));
-assert(switchedPayload.nodes[0].id === "node:ekyc_screen", "Parser failed.");
+assert(switchedPayload.nodes[0].id === "node:booking_screen", "Parser failed.");
 
 // Escaped field tests
 const escapedNewline = extractCustomGraph("NODE_CREATE|abc|ABC|screen|Line one\\nLine two||");
@@ -165,17 +165,17 @@ assert(legacyDeletePayload.relationDeletes[0].relation === "owned_by", "Legacy r
 assert(legacyDeletePayload.relationDeletes[0].metadata === "", "Legacy relation delete syntax should default metadata to empty.");
 
 const emptyRelationInfoPayload = normalizeGraphPayload(extractCustomGraph([
-	"NODE|varun|Varun|person|",
-	"NODE|rajat|Rajat|person|",
-	"RELATION|varun|rajat|manages||",
+	"NODE|bob|Bob|person|",
+	"NODE|alice|Alice|person|",
+	"RELATION|bob|alice|manages||",
 ].join("\n")));
 assert(emptyRelationInfoPayload.relations[0].information === "", "Normalizer should preserve empty relation information.");
 
 const duplicateRelationPayload = normalizeGraphPayload(extractCustomGraph([
-	"NODE|varun|Varun|person|",
-	"NODE|rajat|Rajat|person|",
-	"RELATION|varun|rajat|manages||",
-	"RELATION|varun|rajat|manages|for the ABC project|",
+	"NODE|bob|Bob|person|",
+	"NODE|alice|Alice|person|",
+	"RELATION|bob|alice|manages||",
+	"RELATION|bob|alice|manages|for the ABC project|",
 ].join("\n")));
 assert(duplicateRelationPayload.relations.length === 1, "Normalizer should dedupe identical normalized relations.");
 assert(duplicateRelationPayload.relations[0].information === "for the ABC project", "Normalizer should keep useful relation information when deduping.");
@@ -205,9 +205,9 @@ assert(pendingSuggestionPayload.schemaSuggestions.nodeTypes[0].name === "journey
 assert(pendingSuggestionPayload.schemaViolations[0]?.kind === "nodeType", "Implicit node suggestion must still require schema approval.");
 
 // Relations never create nodes, and there are no fallback types.
-const relationOnlyPayload = normalizeGraphPayload(extractCustomGraph("RELATION_CREATE|ekyc_screen|pan_api|uses||||"), { schema });
+const relationOnlyPayload = normalizeGraphPayload(extractCustomGraph("RELATION_CREATE|booking_screen|permit_api|uses||||"), { schema });
 assert(relationOnlyPayload.nodes.length === 0, "A relation must not create endpoint nodes.");
-assert(relationOnlyPayload.relations[0].sourceId === "node:ekyc_screen" && relationOnlyPayload.relations[0].targetId === "node:pan_api", "Relation endpoints should reference nodes by id.");
+assert(relationOnlyPayload.relations[0].sourceId === "node:booking_screen" && relationOnlyPayload.relations[0].targetId === "node:permit_api", "Relation endpoints should reference nodes by id.");
 assert(relationOnlyPayload.schemaViolations.length === 0, "A relation with an approved type should pass schema normalization.");
 
 const untypedPayload = normalizeGraphPayload(extractCustomGraph([
@@ -223,30 +223,30 @@ assert(untypedPayload.schemaSuggestions.nodeTypes.length === 0 && untypedPayload
 
 const renderedPrompt = buildExtractionPrompt("Schema:\n{{GRAPH_SCHEMA}}\nContext:\n{{EXISTING_GRAPH_CONTEXT}}\nInput:\n{{USER_INPUT}}", {
 	graphSchema: schema,
-	existingGraphContext: "node:existing_varun | label: Varun",
-	userInput: "there is one more Varun",
+	existingGraphContext: "node:existing_bob | label: Bob",
+	userInput: "there is one more Bob",
 });
 assert(renderedPrompt.includes("Approved node types:"), "Extraction prompt did not render schema.");
-assert(renderedPrompt.includes("node:existing_varun"), "Extraction prompt did not render existing graph context.");
-assert(renderedPrompt.includes("there is one more Varun"), "Extraction prompt did not render user input.");
+assert(renderedPrompt.includes("node:existing_bob"), "Extraction prompt did not render existing graph context.");
+assert(renderedPrompt.includes("there is one more Bob"), "Extraction prompt did not render user input.");
 
 const extractionContext = formatExtractionGraphContext({
 	nodes: [
-		{ id: "node:varun", label: "Varun", name: "varun", type: "person", description: "" },
-		{ id: "node:rajat", label: "Rajat", name: "rajat", type: "person", description: "" },
+		{ id: "node:bob", label: "Bob", name: "bob", type: "person", description: "" },
+		{ id: "node:alice", label: "Alice", name: "alice", type: "person", description: "" },
 	],
 	relations: [
 		{
 			id: "rel:manages",
-			sourceId: "node:varun",
-			targetId: "node:rajat",
+			sourceId: "node:bob",
+			targetId: "node:alice",
 			relation: "manages",
 			information: "for the ABC project",
 			description: "",
 		},
 	],
 });
-assert(extractionContext.includes("[node:varun] Varun manages [node:rajat] Rajat."), "Extraction graph context should render readable relation sentences.");
+assert(extractionContext.includes("[node:bob] Bob manages [node:alice] Alice."), "Extraction graph context should render readable relation sentences.");
 assert(extractionContext.includes("Extra: for the ABC project."), "Extraction graph context should preserve extra relation information.");
 assert(!extractionContext.includes("[rel:manages]"), "Extraction graph context should not include relation IDs.");
 
@@ -277,7 +277,7 @@ const service = new IngestionService({
 			capturedExtractionRequest = request;
 			return {
 				nodes: [
-					{ name: "varun_2", label: "Varun", type: "person", description: "Another person named Varun." },
+					{ name: "bob_2", label: "Bob", type: "person", description: "Another person named Bob." },
 				],
 				relations: [],
 				schemaSuggestions: { nodeTypes: [], relationshipTypes: [] },
@@ -292,7 +292,7 @@ const service = new IngestionService({
 			capturedGraphExpansion = { nodeIds, depth };
 			return {
 				nodes: [
-					{ id: "node:varun", label: "Varun", name: "varun", type: "person", description: "Existing Varun." },
+					{ id: "node:bob", label: "Bob", name: "bob", type: "person", description: "Existing Bob." },
 				],
 				relations: [],
 			};
@@ -304,7 +304,7 @@ const service = new IngestionService({
 	vectorStore: {
 		async queryNodes(query, topK) {
 			capturedVectorQuery = { query, topK };
-			return [{ id: "node:varun", metadata: { label: "Varun" }, distance: 0.1 }];
+			return [{ id: "node:bob", metadata: { label: "Bob" }, distance: 0.1 }];
 		},
 		async upsertGraphIndex(graph) {
 			indexedGraph = graph;
@@ -321,14 +321,14 @@ const service = new IngestionService({
 		contextDepth: 1,
 	},
 });
-await hitlFor(service).ingestText({ text: "There is one more Varun.", source: "test" });
-assert(capturedVectorQuery?.query === "There is one more Varun.", "Ingestion service did not query vector context with input text.");
+await hitlFor(service).ingestText({ text: "There is one more Bob.", source: "test" });
+assert(capturedVectorQuery?.query === "There is one more Bob.", "Ingestion service did not query vector context with input text.");
 assert(capturedVectorQuery?.topK === 2, "Ingestion service did not use ingestion context topK.");
 assert(capturedGraphExpansion?.depth === 1, "Ingestion service did not use ingestion context depth.");
-assert(capturedExtractionRequest?.systemPrompt.includes("node:varun"), "Ingestion extraction prompt did not include retrieved graph context.");
-assert(capturedExtractionRequest?.systemPrompt.includes("There is one more Varun."), "Ingestion extraction prompt did not include user input.");
+assert(capturedExtractionRequest?.systemPrompt.includes("node:bob"), "Ingestion extraction prompt did not include retrieved graph context.");
+assert(capturedExtractionRequest?.systemPrompt.includes("There is one more Bob."), "Ingestion extraction prompt did not include user input.");
 assert(capturedExtractionRequest?.prompt === "", "Ingestion extraction should render dynamic values into the extraction template.");
-assert(indexedGraph?.nodes?.[0]?.id === "node:varun_2", "Ingestion service did not index normalized stored graph.");
+assert(indexedGraph?.nodes?.[0]?.id === "node:bob_2", "Ingestion service did not index normalized stored graph.");
 
 let pendingContextExtractionRequest = null;
 const pendingContextService = new IngestionService({
@@ -398,7 +398,7 @@ let mutationIndexedGraph = null;
 let mutationStoredNote = null;
 const mutationExtraction = {
 	nodes: [{ name: "new_screen", label: "New Screen", type: "screen", description: "Newly captured screen." }],
-	relations: [{ sourceName: "new_screen", targetName: "pan_api", relation: "uses", information: "during onboarding" }],
+	relations: [{ sourceName: "new_screen", targetName: "permit_api", relation: "uses", information: "during onboarding" }],
 	nodeDeletes: [{ name: "old_screen" }],
 	relationDeletes: [{ sourceName: "xyz_screen", targetName: "old_owner", relation: "owned_by" }],
 	schemaSuggestions: { nodeTypes: [], relationshipTypes: [] },
@@ -411,8 +411,8 @@ const mutationService = new IngestionService({
 	},
 	graphStore: {
 		async getExistingNodeIds(ids) {
-			// pan_api is an existing node that the extracted relation references without a node record.
-			return ids.filter((id) => id === "node:pan_api");
+			// permit_api is an existing node that the extracted relation references without a node record.
+			return ids.filter((id) => id === "node:permit_api");
 		},
 		async expandFromNodes() {
 			return { nodes: [], relations: [] };
@@ -629,18 +629,18 @@ function autoModeService(extraction, existingNodeIds = []) {
 }
 
 const ambiguousAuto = autoModeService({
-	nodes: [{ name: "rajat", label: "Rajat", type: "person", description: "", metadata: "AMBIGUITY:multiple users match" }],
+	nodes: [{ name: "alice", label: "Alice", type: "person", description: "", metadata: "AMBIGUITY:multiple users match" }],
 	relations: [],
 });
-const ambiguousAutoResult = await hitlFor(ambiguousAuto.autoService).ingestText({ text: "Rajat joined.", source: "test" });
+const ambiguousAutoResult = await hitlFor(ambiguousAuto.autoService).ingestText({ text: "Alice joined.", source: "test" });
 assert(ambiguousAutoResult.status === "pending_hitl" && ambiguousAuto.calls.applied === null, "Auto mode must send an ambiguity to HITL.");
 assert(ambiguousAutoResult.reviewReasons.some((reason) => reason.includes("ambiguity")), "Review reasons should name the ambiguity.");
 
 const contradictionAuto = autoModeService({
 	nodes: [],
-	relations: [{ sourceName: "xyz_screen", targetName: "pan_api", relation: "uses", operation: "update", metadata: "CONTRADICTION:existing graph differs" }],
-}, ["node:xyz_screen", "node:pan_api"]);
-const contradictionAutoResult = await hitlFor(contradictionAuto.autoService).ingestText({ text: "XYZ does not use PAN.", source: "test" });
+	relations: [{ sourceName: "xyz_screen", targetName: "permit_api", relation: "uses", operation: "update", metadata: "CONTRADICTION:existing graph differs" }],
+}, ["node:xyz_screen", "node:permit_api"]);
+const contradictionAutoResult = await hitlFor(contradictionAuto.autoService).ingestText({ text: "XYZ does not use the permit API.", source: "test" });
 assert(contradictionAutoResult.status === "pending_hitl" && contradictionAuto.calls.applied === null, "Auto mode must send a contradiction to HITL.");
 assert(contradictionAutoResult.reviewReasons.some((reason) => reason.includes("contradiction")), "Review reasons should name the contradiction.");
 
@@ -653,9 +653,9 @@ assert(convertedCreateAutoResult.status === "pending_hitl" && convertedCreateAut
 
 const cleanUpdateAuto = autoModeService({
 	nodes: [{ name: "xyz_screen", label: "XYZ Screen", type: "screen", description: "New detail.", operation: "update" }],
-	relations: [{ sourceName: "xyz_screen", targetName: "pan_api", relation: "uses", operation: "create" }],
-}, ["node:xyz_screen", "node:pan_api"]);
-const cleanUpdateAutoResult = await hitlFor(cleanUpdateAuto.autoService).ingestText({ text: "XYZ screen uses PAN.", source: "test" });
+	relations: [{ sourceName: "xyz_screen", targetName: "permit_api", relation: "uses", operation: "create" }],
+}, ["node:xyz_screen", "node:permit_api"]);
+const cleanUpdateAutoResult = await hitlFor(cleanUpdateAuto.autoService).ingestText({ text: "XYZ screen uses the permit API.", source: "test" });
 assert(cleanUpdateAutoResult.status !== "pending_hitl" && cleanUpdateAuto.calls.stored === null, "Auto mode should apply clean creates and updates.");
 assert(cleanUpdateAuto.calls.applied?.nodes?.[0]?.id === "node:xyz_screen" && cleanUpdateAuto.calls.applied?.relations?.length === 1, "Clean auto-mode updates should reach the graph.");
 
@@ -722,7 +722,7 @@ const forcedHitlService = new IngestionService({
 		async extractGraph() {
 			return {
 				nodes: [{ name: "mystery_box", label: "Mystery Box", type: "hallucinated_widget", description: "" }],
-				relations: [{ sourceName: "mystery_box", targetName: "pan_api", relation: "imagines", information: "" }],
+				relations: [{ sourceName: "mystery_box", targetName: "permit_api", relation: "imagines", information: "" }],
 				schemaSuggestions: { nodeTypes: [], relationshipTypes: [] },
 			};
 		},
@@ -760,7 +760,7 @@ const forcedHitlService = new IngestionService({
 		contextDepth: 1,
 	},
 });
-const forcedHitlResult = await hitlFor(forcedHitlService).ingestText({ text: "Mystery box imagines PAN API.", source: "test" });
+const forcedHitlResult = await hitlFor(forcedHitlService).ingestText({ text: "Mystery box imagines Permit API.", source: "test" });
 assert(forcedHitlResult.status === "pending_hitl", "Schema violations should force HITL even when ingestion mode is auto.");
 assert(forcedHitlResult.schemaViolations.length >= 2, "Forced HITL result should expose schema violations.");
 assert(forcedHitlResult.schemaSuggestions.nodeTypes.some((entry) => entry.name === "hallucinated_widget"), "Unknown node type should be captured as a schema suggestion.");
@@ -843,7 +843,7 @@ assert(duplicatePendingHitlStoredNote?.llmResponse.includes("NODE_CREATE|apple_s
 // Graph-aware checks: existing endpoints are references, missing ones are violations.
 const resolverGraphStore = {
 	async getExistingNodeIds(ids) {
-		return ids.filter((id) => id === "node:ekyc_screen" || id === "node:pan_api");
+		return ids.filter((id) => id === "node:booking_screen" || id === "node:permit_api");
 	},
 };
 const referenceResolution = await resolveGraphPayload(relationOnlyPayload, resolverGraphStore);
@@ -851,23 +851,23 @@ assert(referenceResolution.graphPayload.schemaViolations.length === 0, "Existing
 assert(referenceResolution.graphPayload.nodes.length === 0, "Existing relation endpoints must never be written.");
 assert(referenceResolution.changed === false, "A valid relation-only payload should not be rewritten.");
 
-const typoPayload = normalizeGraphPayload(extractCustomGraph("RELATION_CREATE|ekyc_scren|pan_api|uses||||"), { schema });
+const typoPayload = normalizeGraphPayload(extractCustomGraph("RELATION_CREATE|booking_scren|permit_api|uses||||"), { schema });
 const typoResolution = await resolveGraphPayload(typoPayload, resolverGraphStore);
-assert(typoResolution.graphPayload.schemaViolations.some((violation) => violation.kind === "relationEndpoint" && violation.message.includes("\"ekyc_scren\" does not exist")), "A relation to a missing node must be a violation.");
+assert(typoResolution.graphPayload.schemaViolations.some((violation) => violation.kind === "relationEndpoint" && violation.message.includes("\"booking_scren\" does not exist")), "A relation to a missing node must be a violation.");
 assert(typoResolution.graphPayload.nodes.length === 0, "A relation to a missing node must not create it.");
 assert(countReviewSignals(typoResolution.graphPayload).ambiguityCount === 1, "A missing endpoint should be flagged on the relation for review.");
 
 const deletedEndpointResolution = await resolveGraphPayload(normalizeGraphPayload(extractCustomGraph([
-	"NODE_DELETE|pan_api|",
-	"RELATION_CREATE|ekyc_screen|pan_api|uses||||",
+	"NODE_DELETE|permit_api|",
+	"RELATION_CREATE|booking_screen|permit_api|uses||||",
 ].join("\n")), { schema }), resolverGraphStore);
 assert(deletedEndpointResolution.graphPayload.schemaViolations.some((violation) => violation.message.includes("is deleted by this proposal")), "A relation to a node deleted by the same payload must be a violation.");
 
-const existingCreateResolution = await resolveGraphPayload(normalizeGraphPayload(extractCustomGraph("NODE_CREATE|ekyc_screen|EKYC Screen|screen|New detail.||"), { schema }), resolverGraphStore);
+const existingCreateResolution = await resolveGraphPayload(normalizeGraphPayload(extractCustomGraph("NODE_CREATE|booking_screen|Booking Screen|screen|New detail.||"), { schema }), resolverGraphStore);
 assert(existingCreateResolution.graphPayload.nodes[0].operation === "update", "NODE_CREATE for an existing node should be applied as an update.");
 assert(existingCreateResolution.changed === true, "A converted create should mark the payload as changed.");
 assert(countReviewSignals(existingCreateResolution.graphPayload).ambiguityCount === 1, "A converted create should carry an ambiguity review signal.");
-assert(formatGraphRecords(existingCreateResolution.graphPayload).includes("NODE_UPDATE|ekyc_screen|EKYC Screen|screen|New detail.||AMBIGUITY:"), "The stored proposal should show the converted update and its signal.");
+assert(formatGraphRecords(existingCreateResolution.graphPayload).includes("NODE_UPDATE|booking_screen|Booking Screen|screen|New detail.||AMBIGUITY:"), "The stored proposal should show the converted update and its signal.");
 
 let rejectedApplyTouchedGraph = false;
 const applyGuardService = new IngestionService({
@@ -896,7 +896,7 @@ const failingService = new IngestionService({
 	llmProvider: {
 		async extractGraph() {
 			return {
-				nodes: [{ name: "varun", label: "Varun", type: "person", description: "" }],
+				nodes: [{ name: "bob", label: "Bob", type: "person", description: "" }],
 				relations: [],
 			};
 		},
@@ -938,7 +938,7 @@ const failingService = new IngestionService({
 });
 let failureLogged = false;
 try {
-	await hitlFor(failingService).ingestText({ text: "Varun exists.", source: "test" });
+	await hitlFor(failingService).ingestText({ text: "Bob exists.", source: "test" });
 } catch {
 	const [logFile] = await fs.readdir(failingLogDir);
 	const logText = await fs.readFile(path.join(failingLogDir, logFile), "utf8");
@@ -1000,7 +1000,7 @@ assert(!schemaCatalog.includes("Relationship fields:"), "formatSchemaCatalog sho
 // before toSnakeCase normalizes them
 const rawValidPayload = extractCustomGraph([
 	"NODE|valid_node|Valid Node|screen|A valid node.",
-	"RELATION|valid_node|pan_api|uses|for testing|",
+	"RELATION|valid_node|permit_api|uses|for testing|",
 ].join("\n"));
 const rawValidValidation = validatePropertyConstraints(rawValidPayload, propertyGuidanceSchema);
 assert(rawValidValidation.violations.length === 0, "Valid raw payload should have no constraint violations.");

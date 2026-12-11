@@ -8,7 +8,7 @@ import { normalizeScopeFilter, scopeDimensions } from "../schema/scope.js";
 const MAX_LIMIT = 50;
 const QUERY_TIMEOUT_MS = 10000;
 
-// "EKYC Screen -[uses]-> PAN API <-[calls]- Onboarding Flow": direction as stored, labels for readability.
+// "Booking Screen -[uses]-> Permit API <-[calls]- Onboarding Flow": direction as stored, labels for readability.
 function pathSummary(path) {
 	let text = path.nodes[0]?.label ?? path.nodes[0]?.id ?? "";
 	path.relations.forEach((relation, index) => {
@@ -69,7 +69,7 @@ export class GraphReadService {
 		this.schemaConfig = schemaConfig;
 	}
 
-	// Accepts a node id ("node:ekyc_screen") or a bare name ("ekyc_screen", "EKYC Screen").
+	// Accepts a node id ("node:booking_screen") or a bare name ("booking_screen", "Booking Screen").
 	nodeId(reference) {
 		const text = String(reference ?? "").trim();
 		if (!text) {

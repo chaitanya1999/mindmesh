@@ -303,8 +303,8 @@ describe("admin maintenance", () => {
 		async function backedUpState() {
 			fs.writeFileSync(services.schemaPath, `${JSON.stringify({ ...services.readSchema(), nodeTypes: [...services.readSchema().nodeTypes, { name: "flow", description: "A flow." }] }, null, "\t")}\n`);
 			await seedGraph({
-				nodes: [{ ...node("uc_a_screen", "screen", "A", "Screen A."), scope: ["bu:uc"] }, node("b_api", "api")],
-				relations: [relation("uc_a_screen", "uses", "b_api", "calls on save")],
+				nodes: [{ ...node("roofing_a_screen", "screen", "A", "Screen A."), scope: ["bu:roofing"] }, node("b_api", "api")],
+				relations: [relation("roofing_a_screen", "uses", "b_api", "calls on save")],
 			});
 			const proposal = await propose("pending input", "NODE_CREATE|c_screen|C|screen|||", "NODE_UPDATE|b_api|B|api|||AMBIGUITY: which API?");
 			await services.hitlService.saveReviewerNotes({ noteId: proposal.hitlNote.id, reviewerNotes: "check the API" });

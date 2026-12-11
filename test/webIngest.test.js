@@ -22,39 +22,39 @@ const pendingNotes = async () => (await http.get("/api/hitl/notes")).body;
 describe("POST /api/ingest in auto mode", () => {
 	it("applies clean creates to the graph and the vector index", async () => {
 		services.llmProvider.nextResponse = records(
-			"NODE_CREATE|ekyc_screen|EKYC Screen|screen|Captures identity details.||",
-			"NODE_CREATE|pan_api|PAN API|api|||",
-			"RELATION_CREATE|ekyc_screen|pan_api|uses|during onboarding|||",
+			"NODE_CREATE|booking_screen|Booking Screen|screen|Captures booking details.||",
+			"NODE_CREATE|permit_api|Permit API|api|||",
+			"RELATION_CREATE|booking_screen|permit_api|uses|during onboarding|||",
 		);
 
-		const response = await ingest("EKYC screen uses the PAN API.");
+		const response = await ingest("Booking screen uses the Permit API.");
 
 		assert.equal(response.status, 200);
 		assert.equal(response.body.status, "applied");
 		assert.equal(response.body.applied, true);
-		assert.equal((await services.graphStore.getNode("node:ekyc_screen")).type, "screen");
-		assert.equal((await services.graphStore.getRelationsForNode("node:ekyc_screen")).length, 1);
-		assert.deepEqual(services.vectorStore.ids("test_nodes").sort(), ["node:ekyc_screen", "node:pan_api"]);
+		assert.equal((await services.graphStore.getNode("node:booking_screen")).type, "screen");
+		assert.equal((await services.graphStore.getRelationsForNode("node:booking_screen")).length, 1);
+		assert.deepEqual(services.vectorStore.ids("test_nodes").sort(), ["node:booking_screen", "node:permit_api"]);
 		assert.equal(services.vectorStore.ids("test_relations").length, 1);
 		assert.equal((await pendingNotes()).total, 0);
 	});
 
 	it("sends the user input and retrieved context to the LLM", async () => {
-		services.graphStore.seed({ nodes: [node("ekyc_screen", "screen", "EKYC Screen")] });
-		await services.vectorStore.upsertGraphIndex({ nodes: [node("ekyc_screen", "screen", "EKYC Screen")], relations: [] });
+		services.graphStore.seed({ nodes: [node("booking_screen", "screen", "Booking Screen")] });
+		await services.vectorStore.upsertGraphIndex({ nodes: [node("booking_screen", "screen", "Booking Screen")], relations: [] });
 
-		await ingest("EKYC screen calls PAN.");
+		await ingest("Booking screen calls the permit API.");
 
 		const prompt = services.llmProvider.requests[0].systemPrompt;
-		assert.match(prompt, /EKYC screen calls PAN\./);
-		assert.match(prompt, /node:ekyc_screen/);
+		assert.match(prompt, /Booking screen calls the permit API\./);
+		assert.match(prompt, /node:booking_screen/);
 	});
 
 	for (const [label, lines, reason] of [
 		["a node delete", ["NODE_DELETE|old_screen|"], "node delete"],
 		["a relation delete", ["RELATION_DELETE|a|b|uses|"], "relation delete"],
-		["an ambiguity signal", ["NODE_CREATE|rajat|Rajat|person|||AMBIGUITY:two users match"], "ambiguity"],
-		["a contradiction signal", ["NODE_CREATE|rajat|Rajat|person|||CONTRADICTION:graph differs"], "contradiction"],
+		["an ambiguity signal", ["NODE_CREATE|alice|Alice|person|||AMBIGUITY:two users match"], "ambiguity"],
+		["a contradiction signal", ["NODE_CREATE|alice|Alice|person|||CONTRADICTION:graph differs"], "contradiction"],
 		["an unknown type", ["NODE_CREATE|widget|Widget|gadget|||"], "schema violation"],
 	]) {
 		it(`stores a HITL proposal instead of applying ${label}`, async () => {
@@ -72,8 +72,8 @@ describe("POST /api/ingest in auto mode", () => {
 	}
 
 	it("rejects a relation to a node that does not exist, without creating it", async () => {
-		services.llmProvider.nextResponse = records("RELATION_CREATE|ekyc_screen|ghost_api|uses||||");
-		services.graphStore.seed({ nodes: [node("ekyc_screen", "screen")] });
+		services.llmProvider.nextResponse = records("RELATION_CREATE|booking_screen|ghost_api|uses||||");
+		services.graphStore.seed({ nodes: [node("booking_screen", "screen")] });
 
 		const response = await ingest();
 
@@ -83,38 +83,38 @@ describe("POST /api/ingest in auto mode", () => {
 	});
 
 	it("turns NODE_CREATE for an existing node into a flagged NODE_UPDATE proposal", async () => {
-		services.graphStore.seed({ nodes: [node("ekyc_screen", "screen", "EKYC Screen", "Original.")] });
-		services.llmProvider.nextResponse = records("NODE_CREATE|ekyc_screen|EKYC Screen|screen|Guessed.||");
+		services.graphStore.seed({ nodes: [node("booking_screen", "screen", "Booking Screen", "Original.")] });
+		services.llmProvider.nextResponse = records("NODE_CREATE|booking_screen|Booking Screen|screen|Guessed.||");
 
 		const response = await ingest();
 
 		assert.equal(response.body.status, "pending_hitl");
 		const [note] = (await pendingNotes()).notes;
-		assert.match(note.llmResponse, /NODE_UPDATE\|ekyc_screen\|EKYC Screen\|screen\|Guessed\.\|\|AMBIGUITY:/);
+		assert.match(note.llmResponse, /NODE_UPDATE\|booking_screen\|Booking Screen\|screen\|Guessed\.\|\|AMBIGUITY:/);
 		assert.equal(note.ambiguityCount, 1);
-		assert.equal((await services.graphStore.getNode("node:ekyc_screen")).description, "Original.");
+		assert.equal((await services.graphStore.getNode("node:booking_screen")).description, "Original.");
 	});
 
 	it("references an existing endpoint without rewriting it", async () => {
-		services.graphStore.seed({ nodes: [node("ekyc_screen", "screen", "EKYC Screen"), node("pan_api", "api", "PAN API")] });
-		services.llmProvider.nextResponse = records("RELATION_CREATE|ekyc_screen|pan_api|invokes||||");
+		services.graphStore.seed({ nodes: [node("booking_screen", "screen", "Booking Screen"), node("permit_api", "api", "Permit API")] });
+		services.llmProvider.nextResponse = records("RELATION_CREATE|booking_screen|permit_api|invokes||||");
 
 		const response = await ingest();
 
 		assert.equal(response.body.status, "applied");
-		const target = await services.graphStore.getNode("node:pan_api");
+		const target = await services.graphStore.getNode("node:permit_api");
 		assert.equal(target.type, "api");
-		assert.equal(target.label, "PAN API");
+		assert.equal(target.label, "Permit API");
 	});
 });
 
 describe("POST /api/ingest in hitl mode", () => {
 	it("stores even a clean extraction as a proposal, keeping the model's exact output", async () => {
 		services.ingestionService.ingestion.mode = "hitl";
-		const output = records("NODE_CREATE|ekyc_screen|EKYC Screen|screen|||");
+		const output = records("NODE_CREATE|booking_screen|Booking Screen|screen|||");
 		services.llmProvider.nextResponse = output;
 
-		const response = await ingest("EKYC screen exists.");
+		const response = await ingest("Booking screen exists.");
 
 		assert.equal(response.body.status, "pending_hitl");
 		const [note] = (await pendingNotes()).notes;

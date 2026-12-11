@@ -1,6 +1,6 @@
 import { formatScope } from "../schema/scope.js";
 
-// "bu:nc,uc;module:sbd", the record form.
+// "bu:electrical,roofing;module:warranty", the record form.
 function scopeText(scope) {
 	return formatScope(scope);
 }

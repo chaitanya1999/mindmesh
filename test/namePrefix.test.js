@@ -108,10 +108,10 @@ describe("The name prefix check", () => {
 	it("never checks existing nodes, so a prefix added later does not block them", async () => {
 		services.graphStore.seed({ nodes: [node("legacy_helper", "apex_class", "LegacyHelper")] });
 
-		const result = await ingest("NODE_UPDATE|legacy_helper|LegacyHelper|apex_class|Now also validates PAN.||");
+		const result = await ingest("NODE_UPDATE|legacy_helper|LegacyHelper|apex_class|Now also validates permits.||");
 
 		assert.equal(result.status, "applied", JSON.stringify(result.schemaViolations));
-		assert.equal((await services.graphStore.getNode("node:legacy_helper")).description, "Now also validates PAN.");
+		assert.equal((await services.graphStore.getNode("node:legacy_helper")).description, "Now also validates permits.");
 	});
 
 	it("leaves types without a prefix alone (field naming is guidance only)", async () => {

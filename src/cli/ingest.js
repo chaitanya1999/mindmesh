@@ -2,7 +2,7 @@ import { getConfig, describeRuntime } from "../config.js";
 import { readInput } from "../input/readInput.js";
 import { createMindMesh } from "../mindmesh.js";
 
-const FALLBACK_TEXT = "EKYC Screen uses PAN Verification API. PAN Verification API validates customer PAN details for onboarding.";
+const FALLBACK_TEXT = "Booking Screen uses Permit Verification API. Permit Verification API validates customer permits for onboarding.";
 
 async function main() {
 	const input = await readInput({

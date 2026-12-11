@@ -99,13 +99,13 @@ async function main() {
 			return JSON.parse(result.content?.[0]?.text ?? "{}");
 		}
 
-		const contextParsed = await callTool("search_context", { query: "What does the EKYC screen use?" });
+		const contextParsed = await callTool("search_context", { query: "What does the Booking screen use?" });
 		console.log("search_context OK: context length =", contextParsed.context?.length ?? 0, "entryNodes =", contextParsed.entryNodes?.length ?? 0);
 
 		const schemaParsed = await callTool("get_schema", {});
 		console.log("get_schema OK: node types =", schemaParsed.nodeTypes?.length ?? 0, "totals =", JSON.stringify(schemaParsed.totals));
 
-		const ingestParsed = await callTool("get_ingest_prompt", { scope: noScope, text: "EKYC Screen uses PAN Verification API." });
+		const ingestParsed = await callTool("get_ingest_prompt", { scope: noScope, text: "Booking Screen uses Permit Verification API." });
 		console.log("get_ingest_prompt OK: extractionSystemPrompt length =", ingestParsed.extractionSystemPrompt?.length ?? 0);
 		console.log("get_ingest_prompt OK: retrievedNodes =", ingestParsed.retrievedNodes?.length ?? 0, "ingestionMode =", ingestParsed.ingestionMode);
 

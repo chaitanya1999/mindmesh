@@ -1,4 +1,4 @@
-// Node scopes on, relation scopes off (the LOS setting in config.example.json): relation scopes are dropped from
+// Node scopes on, relation scopes off (the setting in config.example.json): relation scopes are dropped from
 // records, left out of the prompt, the MCP tools and the UI settings, and kept on direct edits.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,7 +9,7 @@ import { createMcpServer } from "../src/mcp/server.js";
 import { createApp } from "../src/server/server.js";
 import { TEST_SCHEMA, createTestServices, node, records, relation, startHttp } from "./helpers/testServices.js";
 
-const SCOPE_FIELD = { name: "scope", description: "Business units.", dimensions: [{ name: "bu", description: "Units.", allowedValues: ["uc", "nc"] }] };
+const SCOPE_FIELD = { name: "scope", description: "Business units.", dimensions: [{ name: "bu", description: "Units.", allowedValues: ["roofing", "electrical"] }] };
 const SCOPED_SCHEMA = {
 	...TEST_SCHEMA,
 	nodeProperties: { fields: [{ ...SCOPE_FIELD, description: "Node business units.", guidance: ["A unit concept gets the unit as a name prefix."] }] },
@@ -48,8 +48,8 @@ describe("Relation scopes switched off", () => {
 	it("sends the scope settings with the HITL previews too (the only graphs /hitl loads)", async () => {
 		services.ingestionService.ingestion.mode = "hitl";
 		try {
-			services.llmProvider.nextResponse = records("NODE_CREATE|uc_a_screen|A|screen||bu:uc|");
-			const id = (await http.post("/api/ingest", { text: "A.", userName: "tester", scope: "bu:uc" })).body.hitlNote.id;
+			services.llmProvider.nextResponse = records("NODE_CREATE|roofing_a_screen|A|screen||bu:roofing|");
+			const id = (await http.post("/api/ingest", { text: "A.", userName: "tester", scope: "bu:roofing" })).body.hitlNote.id;
 			const noteGraph = `/api/hitl/notes/${encodeURIComponent(id)}/graph`;
 
 			for (const response of [await http.get("/api/hitl/graph"), await http.get(noteGraph), await http.post(noteGraph, { depth: 2 })]) {
@@ -63,30 +63,30 @@ describe("Relation scopes switched off", () => {
 
 	it("drops relation scopes from records with a warning and keeps node scopes", async () => {
 		services.graphStore.seed({ nodes: [node("b_api", "api")] });
-		services.llmProvider.nextResponse = records("NODE_CREATE|uc_a_screen|A|screen||bu:uc|", "RELATION_CREATE|uc_a_screen|b_api|uses|||bu:uc|");
+		services.llmProvider.nextResponse = records("NODE_CREATE|roofing_a_screen|A|screen||bu:roofing|", "RELATION_CREATE|roofing_a_screen|b_api|uses|||bu:roofing|");
 
-		const response = await http.post("/api/ingest", { text: "A uses B.", userName: "tester", scope: "bu:uc" });
+		const response = await http.post("/api/ingest", { text: "A uses B.", userName: "tester", scope: "bu:roofing" });
 
 		assert.equal(response.body.status, "applied");
 		assert.deepEqual(response.body.relations[0].scope, []);
-		assert.deepEqual((await services.graphStore.getNode("node:uc_a_screen")).scope, ["bu:uc"]);
+		assert.deepEqual((await services.graphStore.getNode("node:roofing_a_screen")).scope, ["bu:roofing"]);
 	});
 
 	it("warns about a dropped relation scope and stores the proposal without it", async () => {
 		services.ingestionService.ingestion.mode = "hitl";
 		services.graphStore.seed({ nodes: [node("b_api", "api")] });
-		services.llmProvider.nextResponse = records("NODE_CREATE|uc_a_screen|A|screen||bu:uc|", "RELATION_CREATE|uc_a_screen|b_api|uses|||bu:uc|");
+		services.llmProvider.nextResponse = records("NODE_CREATE|roofing_a_screen|A|screen||bu:roofing|", "RELATION_CREATE|roofing_a_screen|b_api|uses|||bu:roofing|");
 
-		const response = await http.post("/api/ingest", { text: "A uses B.", userName: "tester", scope: "bu:uc" });
+		const response = await http.post("/api/ingest", { text: "A uses B.", userName: "tester", scope: "bu:roofing" });
 
 		assert.ok(response.body.schemaWarnings.some((warning) => /relation scopes are switched off/.test(warning)), response.body.schemaWarnings.join("; "));
 		const { note } = (await http.get(`/api/hitl/notes/${encodeURIComponent(response.body.hitlNote.id)}`)).body;
-		assert.match(note.llmResponse, /^RELATION_CREATE\|uc_a_screen\|b_api\|uses\|\|\|\|$/m, "the stored text drops the relation scope");
-		assert.match(note.llmResponse, /NODE_CREATE\|uc_a_screen\|A\|screen\|\|bu:uc\|/);
+		assert.match(note.llmResponse, /^RELATION_CREATE\|roofing_a_screen\|b_api\|uses\|\|\|\|$/m, "the stored text drops the relation scope");
+		assert.match(note.llmResponse, /NODE_CREATE\|roofing_a_screen\|A\|screen\|\|bu:roofing\|/);
 	});
 
 	it("leaves relation scope out of the prompt and tells the model to leave it empty", async () => {
-		await http.post("/api/ingest", { text: "Something.", userName: "tester", scope: "bu:uc" });
+		await http.post("/api/ingest", { text: "Something.", userName: "tester", scope: "bu:roofing" });
 
 		const prompt = services.llmProvider.requests[0].systemPrompt;
 		assert.match(prompt, /Always leave the scope field of relation records empty\./);
@@ -101,15 +101,15 @@ describe("Relation scopes switched off", () => {
 	it("keeps a stored relation scope on a direct edit", async () => {
 		services.graphStore.seed({
 			nodes: [node("a_screen", "screen"), node("b_api", "api")],
-			relations: [{ ...relation("a_screen", "uses", "b_api"), scope: ["bu:nc"] }],
+			relations: [{ ...relation("a_screen", "uses", "b_api"), scope: ["bu:electrical"] }],
 		});
 		const id = relation("a_screen", "uses", "b_api").id;
 
-		const response = await http.put(`/api/hitl/relations/${encodeURIComponent(id)}`, { sourceId: "a_screen", targetId: "b_api", relation: "uses", information: "now", scope: ["bu:uc"], reviewedBy: "owner" });
+		const response = await http.put(`/api/hitl/relations/${encodeURIComponent(id)}`, { sourceId: "a_screen", targetId: "b_api", relation: "uses", information: "now", scope: ["bu:roofing"], reviewedBy: "owner" });
 
 		assert.equal(response.status, 200);
 		const stored = await services.graphStore.getRelation(id);
-		assert.deepEqual(stored.scope, ["bu:nc"]);
+		assert.deepEqual(stored.scope, ["bu:electrical"]);
 		assert.equal(stored.information, "now");
 	});
 

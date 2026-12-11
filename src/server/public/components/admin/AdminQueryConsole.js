@@ -94,7 +94,7 @@ export function AdminQueryConsole({ request, collections, onMessage }) {
 			<section class="admin-card">
 				<h3>Vector match</h3>
 				<form class="admin-form" onSubmit={runVector}>
-					<Field label="Query text"><input value={query} onInput={(event) => setQuery(event.currentTarget.value)} placeholder="screen that verifies PAN" /></Field>
+					<Field label="Query text"><input value={query} onInput={(event) => setQuery(event.currentTarget.value)} placeholder="screen that verifies permits" /></Field>
 					<div class="admin-collections">
 						{collections.map((item) => (
 							<label class="admin-checkbox" key={item.name}>

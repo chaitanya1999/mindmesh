@@ -59,7 +59,7 @@ MCP agent (no MindMesh LLM)
   - Gemini via `@google/genai`, default model `gemini-2.5-flash`.
   - Ollama via local HTTP API, default model `mistral`.
   - Custom HTTP endpoint via Gemini-style or OpenAI-compatible subproviders.
-  - Hackathon hub chat-completions proxy, default model `gpt-4.1-nano`.
+  - Hub: an OpenAI-compatible chat-completions proxy, default model `gpt-4.1-nano`.
 - Graph database: Neo4j using the official `neo4j-driver`. Requires Neo4j 5.23 or later (Community or Enterprise; calendar versions such as 2025.x and 2026.x included). Tested with Community 5.26 and Enterprise 2026.04.
 - Vector database: ChromaDB using `chromadb`.
 - Embeddings: Gemini `gemini-embedding-001` by default; hub embeddings and Chroma's default embedder are also supported.
@@ -177,7 +177,7 @@ Replacement model:
 
 `mcp.allowReviewDecisions` (default `false`) registers the MCP tools `approve_proposal` and `reject_proposal`; see MCP Server.
 
-`scope.nodes` and `scope.relations` switch node and relation scopes on; both are off when not set. `config.example.json` turns node scopes on (the LOS setting); see Scope.
+`scope.nodes` and `scope.relations` switch node and relation scopes on; both are off when not set. `config.example.json` turns node scopes on; see Scope.
 
 `admin.passwordHash` (written by `npm run kg:admin:password`, empty by default, which disables the admin panel) and `admin.sessionMinutes` (default 30) configure the admin panel; see Admin Panel.
 
@@ -205,6 +205,7 @@ Only the LLM provider names `gemini`, `ollama`, `custom`, and `hub`; graph/vecto
 
 Ingestion is schema-aware. The schema registry lives at `/schema/graphSchema.json` and defines:
 
+- an optional `projectGuidance`: what the project is, rendered into the prompts (see Project guidance)
 - allowed node types, each optionally with a name prefix (see Node name prefixes)
 - allowed relationship types
 - required and optional node/relationship properties
@@ -231,6 +232,10 @@ In `auto` mode only clean creates and updates are applied directly. An extractio
 
 Web/CLI ingest and MCP `submit_ingest` use the same rule and return the reasons as `reviewReasons`. Severity levels per signal (auto-applying only low-severity ones) are planned, not implemented.
 
+### Project guidance
+
+The prompt files are generic: they describe a software project, not a particular one. What the project is and which knowledge matters come from the schema's optional top-level `projectGuidance`, a list of lines (one string also works). `formatProjectGuidance()` renders it as bullets into `{{PROJECT_GUIDANCE}}`, under the PROJECT heading of both `prompts/extraction-system-custom.md` and `prompts/answer-system.md`; without it the section says that no project description is given. Ingest, regeneration, MCP `get_ingest_prompt` and Ask read the schema file at call time, so an edit on `/schema` (JSON tab) applies to the next call without a restart. `schema/graphSchema.example.json` describes a made-up field-service project; put your own project's description in your local schema file.
+
 ### Node name prefixes
 
 A node type can declare `namePrefix` (lowercase letters and digits ending with `_`, for example `"namePrefix": "apex_"`). Every new node of that type must have a name that starts with it. Snake-casing makes names collide across types (Apex class `AccountHelper`, Aura component `AccountHelper` and LWC `accountHelper` all become `account_helper`), and Salesforce keeps API names unique only within one metadata type, so the prefix gives each type its own name space: `apex_account_helper`, `aura_account_helper`. Two types that share one Salesforce name space (`sf_custom_object` and `master_configuration` are both custom objects) share a prefix.
@@ -238,20 +243,20 @@ A node type can declare `namePrefix` (lowercase letters and digits ending with `
 - Prompt: `{{GRAPH_SCHEMA}}` lists the prefix after the type's description (`Name prefix: apex_`), and the prompt file's naming rule tells the model to start new names with it and to keep existing names.
 - Check: `normalizeGraphPayload()` marks node records whose name lacks their type's prefix; `resolveGraphPayload()` turns the mark into a `namePrefix` schema violation, plus an `AMBIGUITY:` signal naming the corrected name, only for nodes not yet in the graph. Existing nodes keep their names (names are permanent), so adding a prefix to a type with existing nodes never blocks them. Like any violation it forces review in `auto` mode and blocks approval until the reviewer renames the node. Direct `/hitl` edits are checked the same way and become a proposal when they fail.
 - Forms: a new node's Name left empty is derived as prefix + snake_case label (`AccountHelper` -> `apex_account_helper`), on the server and in the form's placeholder. The schema editor has a prefix column for node types and refuses an invalid prefix on save. MCP `get_schema` lists `namePrefix` per node type.
-- Other naming conventions are guidance only and never checked. The LOS scope guidance names a unit's screen field unit, then screen, then field (`uc_qde_mobile_number`), and gives technical artefacts their type prefix plus the API name, with the exact API name as the label and no unit prefix.
+- Other naming conventions are guidance only and never checked. The example schema's scope guidance names a unit's screen field unit, then screen, then field (`roofing_intake_mobile_number`), and gives technical artefacts their type prefix plus the API name, with the exact API name as the label and no unit prefix.
 
 ### Scope (business units and modules)
 
-Nodes and relations can carry a `scope`: which parts of the organisation they belong to, in independent named **dimensions** declared by the schema. For the LOS project there are two: `bu` (business units `uc`, `nc`, `tw`, `cv`, `tr`) and `module` (horizontal module teams `sbd`, `hzt`, `mandate`, `pai`). The engine knows only "named list dimensions"; the dimensions, their allowed values, and their guidance come from the `dimensions` list of the `scope` field descriptor in `nodeProperties.fields` (and `relationshipProperties.fields` for relations, which falls back to the node dimensions): `{ name, label, description, allowedValues }`. Without declared dimensions any `dimension:value` is accepted. Each kind is switched on in config with `scope.nodes` and `scope.relations`; both are off when not set (`config.example.json` turns node scopes on). The rules are in `src/schema/scope.js`. An existing local `schema/graphSchema.json` needs the two `scope` descriptors copied from `graphSchema.example.json`; the pickers and the validation read the dimensions from there.
+Nodes and relations can carry a `scope`: which parts of the organisation they belong to, in independent named **dimensions** declared by the schema. The example schema declares two: `bu` (business units `roofing`, `electrical`, `plumbing`, `appliance`, `pest`) and `module` (horizontal module teams `warranty`, `billing`, `dispatch`, `payments`). The engine knows only "named list dimensions"; the dimensions, their allowed values, and their guidance come from the `dimensions` list of the `scope` field descriptor in `nodeProperties.fields` (and `relationshipProperties.fields` for relations, which falls back to the node dimensions): `{ name, label, description, allowedValues }`. Without declared dimensions any `dimension:value` is accepted. Each kind is switched on in config with `scope.nodes` and `scope.relations`; both are off when not set (`config.example.json` turns node scopes on). The rules are in `src/schema/scope.js`. An existing local `schema/graphSchema.json` needs the two `scope` descriptors copied from `graphSchema.example.json`; the pickers and the validation read the dimensions from there.
 
-- A scope is a list of `dimension:value` entries, stored in Neo4j as `["bu:nc", "bu:uc", "module:sbd"]` and written in records as `bu:nc,uc;module:sbd`. A dimension without entries is not stated (unknown, or not applicable). There are no rules between dimensions: a node can have a module and no business unit.
-- There is no value meaning "all units": an item shared by several units lists them, and a new unit is added to existing nodes later through review. A value without a dimension (`uc`), an unknown dimension, or a value the dimension does not allow is a `scope` schema violation, so the record goes to review.
-- Scope guidance is split in two. The prompt file's SCOPE RULES hold only generic rules (syntax, independent dimensions, no "all" value, reading from the selected scope, update merging). Domain rules live in the schema: the `guidance` list of each `scope` field descriptor (one line per rule) is rendered as bullets into `{{SCOPE_GUIDANCE}}` right after them, for the kinds of scope switched on (`formatScopeGuidance()`), and each dimension's `description` appears in the field guidance. For LOS the node guidance says that business-unit specific concepts are named with the unit as a prefix (`uc_qde_screen`, `nc_qde_screen`, because the same concept in two units is two nodes), that a screen's field is named unit, screen, field (`uc_qde_mobile_number`), that shared technical artefacts get their type's name prefix and their API name without a unit prefix (see Node name prefixes), and that module items get the module dimension and no prefix. MindMesh never derives the scope from the name.
+- A scope is a list of `dimension:value` entries, stored in Neo4j as `["bu:electrical", "bu:roofing", "module:warranty"]` and written in records as `bu:electrical,roofing;module:warranty`. A dimension without entries is not stated (unknown, or not applicable). There are no rules between dimensions: a node can have a module and no business unit.
+- There is no value meaning "all units": an item shared by several units lists them, and a new unit is added to existing nodes later through review. A value without a dimension (`roofing`), an unknown dimension, or a value the dimension does not allow is a `scope` schema violation, so the record goes to review.
+- Scope guidance is split in two. The prompt file's SCOPE RULES hold only generic rules (syntax, independent dimensions, no "all" value, reading from the selected scope, update merging). Domain rules live in the schema: the `guidance` list of each `scope` field descriptor (one line per rule) is rendered as bullets into `{{SCOPE_GUIDANCE}}` right after them, for the kinds of scope switched on (`formatScopeGuidance()`), and each dimension's `description` appears in the field guidance. In the example schema the node guidance says that business-unit specific concepts are named with the unit as a prefix (`roofing_intake_screen`, `electrical_intake_screen`, because the same concept in two units is two nodes), that a screen's field is named unit, screen, field (`roofing_intake_mobile_number`), that shared technical artefacts get their type's name prefix and their API name without a unit prefix (see Node name prefixes), and that module items get the module dimension and no prefix. MindMesh never derives the scope from the name.
 - A switched-off kind keeps its column in the record format, but values in it are dropped with a warning (and the stored proposal text is rewritten without them). The prompt leaves out that kind's scope rules and field guidance and tells the model to leave the field empty (`{{#SCOPE_NODES}}` / `{{^SCOPE_NODES}}` and `SCOPE_RELATIONS` blocks in the template, rendered by `renderScopeSections()`). Filters ignore it, direct edits keep the stored value, the MCP tools do not offer that `scope` argument, and the UI hides the field (and, for nodes, the pickers); `/api/graph` and the HITL preview endpoints return `scopeSettings`. Stored scopes are never removed.
-- Filtering (Ask and the MCP read tools; not ingest) takes at most one value per dimension (`bu:uc;module:sbd`, or `{ "bu": "uc", "module": "sbd" }`). For each filtered dimension an item matches when it states that value or states no value for that dimension; dimensions not in the filter are ignored. So `bu = uc` keeps `bu:uc` and `bu:nc,uc` nodes and nodes with no `bu` (including module-only nodes such as `module:sbd`), and leaves out `bu:nc` nodes; `module = sbd` also keeps nodes with no module. A blank filter matches everything. Graph expansion does not follow a neighbour or a relation that fails the filter. When filtered results miss something, search without a scope.
-- Writes: in a payload apply (ingest, approval) each dimension a record states replaces that dimension, and the dimensions it leaves out keep their stored values (a blank scope keeps everything), like `description`. Direct reviewer edits set the scope exactly as submitted (an empty selection clears it). A record that replaces a non-empty dimension of an existing node gets an `AMBIGUITY:` signal (`bu of "x" changes from uc to nc`), so auto mode sends it to review; adding a dimension the node does not state is not flagged.
+- Filtering (Ask and the MCP read tools; not ingest) takes at most one value per dimension (`bu:roofing;module:warranty`, or `{ "bu": "roofing", "module": "warranty" }`). For each filtered dimension an item matches when it states that value or states no value for that dimension; dimensions not in the filter are ignored. So `bu = roofing` keeps `bu:roofing` and `bu:electrical,roofing` nodes and nodes with no `bu` (including module-only nodes such as `module:warranty`), and leaves out `bu:electrical` nodes; `module = warranty` also keeps nodes with no module. A blank filter matches everything. Graph expansion does not follow a neighbour or a relation that fails the filter. When filtered results miss something, search without a scope.
+- Writes: in a payload apply (ingest, approval) each dimension a record states replaces that dimension, and the dimensions it leaves out keep their stored values (a blank scope keeps everything), like `description`. Direct reviewer edits set the scope exactly as submitted (an empty selection clears it). A record that replaces a non-empty dimension of an existing node gets an `AMBIGUITY:` signal (`bu of "x" changes from roofing to electrical`), so auto mode sends it to review; adding a dimension the node does not state is not flagged.
 - The ingest scope (web pickers, MCP `scope`, CLI `--scope`) frames the reasoning; it does not filter the retrieved context. The model sees every unit's nodes, each labelled with its scope, so it can reuse the selected unit's own node and link to another unit's node only when the input refers to it. The scope is named in the prompt through `{{INGEST_SCOPE}}` and stored on the proposal; regeneration reuses it. It does not stamp a scope on records: the model (or reviewer) sets record scopes, following the SCOPE RULES in the extraction prompt.
-- With an ingest scope, a record that touches an existing node that fails it as a filter gets an `AMBIGUITY:` signal, so it always goes to review: a node record (`"uc_qde_screen" is scoped bu:uc, outside this input's scope bu:nc`) or a relation using such a node as an endpoint. Nodes that state no value in the ingest scope's dimensions are never flagged.
+- With an ingest scope, a record that touches an existing node that fails it as a filter gets an `AMBIGUITY:` signal, so it always goes to review: a node record (`"roofing_intake_screen" is scoped bu:roofing, outside this input's scope bu:electrical`) or a relation using such a node as an endpoint. Nodes that state no value in the ingest scope's dimensions are never flagged.
 - Chroma filters cannot match a missing metadata key, so every vector carries a `scoped:<dimension>` flag for each declared dimension (see Vector Index). After adding a dimension to the schema, run `npm run kg:reindex-vectors` before filtering on it.
 
 ### Property Descriptors (Schema-Driven Field Guidance)
@@ -356,9 +361,9 @@ stdout carries the MCP protocol, so the server sends all of its console output t
 ### Conventions
 
 - Tool names are `verb_noun` in snake_case. Descriptions carry the workflow; the agent needs no extra setup.
-- `node`, `from`, and `to` accept a node id (`node:ekyc_screen`) or a bare name (`ekyc_screen`); `ref` accepts a proposal id or a short ref (`#d964db`).
+- `node`, `from`, and `to` accept a node id (`node:booking_screen`) or a bare name (`booking_screen`); `ref` accepts a proposal id or a short ref (`#d964db`).
 - One node shape (`id`, `name`, `label`, `type`, `description`, `scope`) and one relation shape (`id`, `relation`, `sourceId`, `targetId`, `information`, `description`, `scope`).
-- `scope` arguments are an object with one string per scope dimension declared in the schema when the server starts (a `"bu:uc;module:sbd"` string when none are declared), and exist only for the kinds of scope switched on in config: node scopes add it to `search_context`, `search_nodes`, `explore_graph`, `list_proposals`, `get_ingest_prompt`, and `submit_ingest`; relation scopes add it to `search_relations`. On the read tools it is an optional filter (see Scope). On `get_ingest_prompt` and `submit_ingest` it is required with a value for every dimension, and the description tells the agent to ask the user for each dimension they have not given; `""` means none for that dimension. Semantic results come from Chroma, but records are always read from Neo4j; vectors whose node is gone are skipped.
+- `scope` arguments are an object with one string per scope dimension declared in the schema when the server starts (a `"bu:roofing;module:warranty"` string when none are declared), and exist only for the kinds of scope switched on in config: node scopes add it to `search_context`, `search_nodes`, `explore_graph`, `list_proposals`, `get_ingest_prompt`, and `submit_ingest`; relation scopes add it to `search_relations`. On the read tools it is an optional filter (see Scope). On `get_ingest_prompt` and `submit_ingest` it is required with a value for every dimension, and the description tells the agent to ask the user for each dimension they have not given; `""` means none for that dimension. Semantic results come from Chroma, but records are always read from Neo4j; vectors whose node is gone are skipped.
 - Pending proposals are unverified: every pending item carries `verified: false` and a `ref`.
 - Read tools are marked `readOnlyHint`; `submit_regeneration` and the review decisions are marked `destructiveHint` (and `submit_ingest` too in `auto` mode, where it can apply updates).
 - Errors for bad input or unknown ids are `InvalidParams`; an unknown node points the agent to `search_nodes`.
@@ -529,7 +534,7 @@ npm run kg:ingest
 Ingest CLI text:
 
 ```powershell
-npm run kg:ingest -- "EKYC Screen uses PAN Verification API."
+npm run kg:ingest -- "Booking Screen uses Permit Verification API."
 ```
 
 Ingest from a file:
@@ -547,8 +552,8 @@ npm run kg:ingest -- --interactive
 Ingest or ask for one scope (see Scope):
 
 ```powershell
-npm run kg:ingest -- --scope "bu:uc" "The UC QDE screen calls the PAN API."
-npm run kg:ask -- --scope "bu:uc;module:sbd" "What does the dedupe rule check?"
+npm run kg:ingest -- --scope "bu:roofing" "The Pest Intake screen calls the Permit API."
+npm run kg:ask -- --scope "bu:roofing;module:warranty" "What does the dedupe rule check?"
 ```
 
 Ask with the hardcoded fallback question:
@@ -560,7 +565,7 @@ npm run kg:ask
 Ask a CLI question:
 
 ```powershell
-npm run kg:ask -- "What does the EKYC screen use?"
+npm run kg:ask -- "What does the Booking screen use?"
 ```
 
 Build and start the web UI:
@@ -592,7 +597,7 @@ npm run kg:web:build
 Use a provider override for a single CLI run:
 
 ```powershell
-npm run kg:ask -- --provider ollama "What does the EKYC screen use?"
+npm run kg:ask -- --provider ollama "What does the Booking screen use?"
 ```
 
 Use the custom HTTP (bridge) provider. It is meant for networks where the LLM API must be reached through a local relay: MindMesh POSTs to `endpoint`, and the relay forwards the call to `bridgedEndpoint`. `subProvider` selects the request/response format (`gemini` or `openai`):
@@ -620,14 +625,14 @@ npm run kg:test-llm -- --provider custom
 
 The relay receives `{ endpoint, method, headers, body }`: `endpoint` is `bridgedEndpoint`, the headers carry the API key (`Authorization: Bearer` for `openai`, `X-goog-api-key` for `gemini`), and `body` is an OpenAI chat-completions request (`model`, system + user messages) or a Gemini `contents` request (system prompt and prompt joined into one text part). The relay returns the provider's JSON response; MindMesh reads `choices[0].message.content` (`openai`) or the first non-thought text part of `candidates[0]` (`gemini`). A plain-string response is also accepted. `config.example.json` contains ready-to-edit `openai` and `gemini` blocks.
 
-Use the hackathon hub provider:
+Use the hub provider (an OpenAI-compatible chat-completions proxy):
 
 ```json
 {
   "llm": {
     "provider": "hub",
     "hub": {
-      "baseUrl": "https://hub-proxy-service.thankfulfield-16b4d5d6.eastus.azurecontainerapps.io",
+      "baseUrl": "https://your-hub-proxy.example.com",
       "apiKey": "{{HUB_LLM_API_KEY}}",
       "model": "gpt-4.1-nano"
     }
@@ -637,7 +642,7 @@ Use the hackathon hub provider:
 
 ```json
 {
-  "HUB_LLM_API_KEY": "your-hackathon-hub-key"
+  "HUB_LLM_API_KEY": "your-hub-key"
 }
 ```
 
@@ -701,11 +706,11 @@ Priority order:
 3. `--interactive` or `-i`: prompts on stdin.
 4. Fallback text/question supplied by the caller.
 
-`--provider <name>` is parsed by the shared input helper and passed only to the LLM provider factory. `--scope <scope>` (`bu:uc` or `bu:uc;module:sbd`) sets the ingest scope (`kg:ingest`) or the scope filter (`kg:ask`).
+`--provider <name>` is parsed by the shared input helper and passed only to the LLM provider factory. `--scope <scope>` (`bu:roofing` or `bu:roofing;module:warranty`) sets the ingest scope (`kg:ingest`) or the scope filter (`kg:ask`).
 
 ## Graph Extraction Contract
 
-The ingestion pipeline now uses a single, custom line-oriented extraction format. Extraction prompt files are templates. Ingestion renders `{{GRAPH_SCHEMA}}`, `{{FIELD_GUIDANCE}}`, `{{EXISTING_GRAPH_CONTEXT}}`, `{{SCOPE_GUIDANCE}}` (the schema's domain scope rules, see Scope), `{{INGEST_SCOPE}}` (the selected scope, see Scope), `{{USER_INPUT}}`, and `{{REVIEWER_REVISION}}` into the custom extraction prompt before calling the LLM. `{{REVIEWER_REVISION}}` is empty for normal ingestion; when a HITL proposal is regenerated it holds the reviewer notes and the previous proposal (see HITL Regeneration). Existing graph context is retrieved from Chroma and expanded through Neo4j; pending HITL context is also retrieved from the Chroma HITL collection. Both context sources are intended for identity resolution, node-name reuse, disambiguation, and avoiding duplicate facts. New graph facts should still come from `{{USER_INPUT}}`.
+The ingestion pipeline now uses a single, custom line-oriented extraction format. Extraction prompt files are templates. Ingestion renders `{{GRAPH_SCHEMA}}`, `{{FIELD_GUIDANCE}}`, `{{EXISTING_GRAPH_CONTEXT}}`, `{{SCOPE_GUIDANCE}}` (the schema's domain scope rules, see Scope), `{{PROJECT_GUIDANCE}}` (the schema's project description, see Project guidance), `{{INGEST_SCOPE}}` (the selected scope, see Scope), `{{USER_INPUT}}`, and `{{REVIEWER_REVISION}}` into the custom extraction prompt before calling the LLM. `{{REVIEWER_REVISION}}` is empty for normal ingestion; when a HITL proposal is regenerated it holds the reviewer notes and the previous proposal (see HITL Regeneration). Existing graph context is retrieved from Chroma and expanded through Neo4j; pending HITL context is also retrieved from the Chroma HITL collection. Both context sources are intended for identity resolution, node-name reuse, disambiguation, and avoiding duplicate facts. New graph facts should still come from `{{USER_INPUT}}`.
 
 Records are one-per-line using `|` as an unescaped field separator. To include special characters inside a field you must use backslash escapes: `\n` for newline, `\r` for carriage return, `\t` for tab, `\|` for a literal pipe, and `\\` for a literal backslash. The parser decodes these escapes into their runtime characters.
 
@@ -730,15 +735,15 @@ Example:
 
 ```text
 <start#$#$>
-NODE|uc_ekyc_screen|EKYC Screen|screen|Screen that captures identity verification details.|bu:uc
-NODE|pan_api|PAN API|api|API used to verify PAN details.|
-RELATION|uc_ekyc_screen|pan_api|uses|during identity verification|Triggered during identity verification.|
+NODE|roofing_booking_screen|Booking Screen|screen|Screen that captures service visit bookings.|bu:roofing
+NODE|permit_api|Permit API|api|API used to verify permit details.|
+RELATION|roofing_booking_screen|permit_api|uses|during permit verification|Triggered during permit verification.|
 </end#$#$>
 ```
 
 A relation endpoint is either a node created in the same output or an existing node referenced by its exact name. The prompt tells the model not to emit `NODE_UPDATE` for an existing endpoint unless the input adds or changes information about it, so a relation on its own never rewrites an existing node's type or label. Nodes that exist only in pending HITL context still get a `NODE_UPDATE` record, because they are not in the graph yet.
 
-`scope` is a list of `dimension:values` groups (`bu:uc`, `bu:nc,uc;module:sbd`; empty for none), always the field before `metadata` (see Scope). There is no compatibility with the older format without the scope column.
+`scope` is a list of `dimension:values` groups (`bu:roofing`, `bu:electrical,roofing;module:warranty`; empty for none), always the field before `metadata` (see Scope). There is no compatibility with the older format without the scope column.
 
 The trailing `metadata` field only carries HITL review signals (`AMBIGUITY:<reason>` or `CONTRADICTION:<reason>`). It exists only inside proposals, where it drives review-signal counts, filters and badges, and is never persisted to Neo4j or Chroma when a proposal is applied.
 
@@ -849,7 +854,7 @@ Node metadata:
 - `name`
 - `type`
 - `description`
-- `scope` (text, `bu:nc,uc;module:sbd`), one `scoped:<dimension>` flag per dimension declared in the schema (false when the item states no value for it), and one flag per entry (`scope:bu:uc: true`), because Chroma metadata holds no lists and a filter cannot match a missing key. Chroma's upsert merges metadata keys, so an upsert sets the flags of entries and dimensions no longer in the scope to `false`. Scope filters query these flags; vectors written before a dimension was declared have no flag for it and are missed by filters on it until `npm run kg:reindex-vectors`.
+- `scope` (text, `bu:electrical,roofing;module:warranty`), one `scoped:<dimension>` flag per dimension declared in the schema (false when the item states no value for it), and one flag per entry (`scope:bu:roofing: true`), because Chroma metadata holds no lists and a filter cannot match a missing key. Chroma's upsert merges metadata keys, so an upsert sets the flags of entries and dimensions no longer in the scope to `false`. Scope filters query these flags; vectors written before a dimension was declared have no flag for it and are missed by filters on it until `npm run kg:reindex-vectors`.
 
 Relationship documents concatenate:
 
@@ -913,7 +918,7 @@ Behavior:
 3. The response must contain at least one record. The parser returns an empty graph for unparseable text, so an empty result is rejected and the proposal is left unchanged.
 4. The proposal is overwritten (no history), counts are recomputed, the notes are saved, and the regeneration fields are set. The original submitter and creation time are kept, and the proposal stays pending for approval.
 
-If ingestion context config is omitted, `contextTopK` and `contextDepth` fall back to the configured RAG `topK` and `depth`. For the hackathon POC, `contextDepth: 1` is recommended to keep extraction grounded and avoid context noise.
+If ingestion context config is omitted, `contextTopK` and `contextDepth` fall back to the configured RAG `topK` and `depth`. `contextDepth: 1` is recommended to keep extraction grounded and avoid context noise.
 
 ## RAG Flow
 
@@ -980,7 +985,7 @@ Layout and behavior:
 API endpoints:
 
 - `GET /api/graph?limit=150`: returns `{ nodes, relations, limit }`.
-- `GET /api/nodes/search?q=pan&limit=12`: searches all Neo4j nodes by id, label, name, type, or description.
+- `GET /api/nodes/search?q=permit&limit=12`: searches all Neo4j nodes by id, label, name, type, or description.
 - `GET /api/nodes/:id/neighborhood?depth=1`: returns a focused graph around a node.
 - `GET /api/nodes/:id/relations`: returns relationships attached to a node.
 - `POST /api/nodes`: creates a pending HITL node-create proposal. Node routes (here and under `/api/hitl/nodes`) require a type. A create for a node that already exists is stored as an update with an `AMBIGUITY:` signal.
@@ -989,8 +994,8 @@ API endpoints:
 - `POST /api/relations`: creates a pending HITL relation-create proposal. Relation create/update routes (here and under `/api/hitl/relations`) require a relation type and return 400 unless both endpoints already exist; endpoints accept a node id or a bare node name.
 - `PUT /api/relations/:id`: creates a pending HITL relation-update proposal.
 - `DELETE /api/relations/:id`: creates a pending HITL relation-delete proposal.
-- `POST /api/ask`: accepts `{ "text": "question", "sessionId": "...", "memoryMessages": [], "includeUnverifiedKnowledge": false, "scope": "" }` (`"bu:uc;module:sbd"` or `{ "bu": "uc" }`) and returns `{ answer, entryNodes, graph, depth, scope, sessionId }`. An invalid scope is a 400.
-- `POST /api/ingest`: accepts multipart `text`, `userName`, `scope` (optional ingest scope, `bu:uc;module:sbd`), and up to 10 `file`/`files` uploads, or JSON/form text; returns applied or pending HITL graph mutation details.
+- `POST /api/ask`: accepts `{ "text": "question", "sessionId": "...", "memoryMessages": [], "includeUnverifiedKnowledge": false, "scope": "" }` (`"bu:roofing;module:warranty"` or `{ "bu": "roofing" }`) and returns `{ answer, entryNodes, graph, depth, scope, sessionId }`. An invalid scope is a 400.
+- `POST /api/ingest`: accepts multipart `text`, `userName`, `scope` (optional ingest scope, `bu:roofing;module:warranty`), and up to 10 `file`/`files` uploads, or JSON/form text; returns applied or pending HITL graph mutation details.
 - `POST /api/jobs/scanner`: runs the scanner job over a selected/random graph neighborhood.
 - `POST /api/jobs/nugget`: runs the nugget job over a selected/random graph neighborhood.
 - `GET /api/schema`: returns the editable graph schema.

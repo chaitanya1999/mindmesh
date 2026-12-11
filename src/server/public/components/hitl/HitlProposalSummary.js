@@ -42,7 +42,7 @@ function findCurrentRelation(graph, record) {
 	)) ?? null;
 }
 
-// Scope chips for a record, one per dimension ("bu: nc, uc"); "unscoped" only where the reader needs to see that
+// Scope chips for a record, one per dimension ("bu: electrical, roofing"); "unscoped" only where the reader needs to see that
 // it is empty.
 function ScopeChips({ scope, showEmpty = false }) {
 	const groups = scopeLabel(scope).split(" · ").filter(Boolean);

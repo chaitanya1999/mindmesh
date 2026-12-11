@@ -2,7 +2,7 @@ import { getConfig, describeRuntime } from "../config.js";
 import { readInput } from "../input/readInput.js";
 import { createMindMesh } from "../mindmesh.js";
 
-const FALLBACK_QUESTION = "What does the EKYC screen use?";
+const FALLBACK_QUESTION = "What does the Booking screen use?";
 
 async function main() {
 	const input = await readInput({

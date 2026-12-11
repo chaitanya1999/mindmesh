@@ -1,7 +1,7 @@
 import { scopeDimensionValue, withScopeDimension } from "../../lib/scope.js";
 
 // One scope for the Ask and Ingest tabs, one select per scope dimension; `value` is the record form
-// ("bu:uc;module:sbd"). Ask: per chosen dimension, only knowledge stating that value or none. Ingest: the scope
+// ("bu:roofing;module:warranty"). Ask: per chosen dimension, only knowledge stating that value or none. Ingest: the scope
 // of the text (it frames the extraction; the context is not filtered).
 export function ScopePicker({ dimensions = [], disabled = false, onChange, value = "" }) {
 	const title = "Ask: per dimension, limits answers to knowledge in that scope or not scoped in it. Ingest: the scope of the text.";
@@ -10,7 +10,7 @@ export function ScopePicker({ dimensions = [], disabled = false, onChange, value
 		return (
 			<label class="scope-picker" title={title}>
 				<span>Scope</span>
-				<input value={value} disabled={disabled} placeholder="bu:uc;module:sbd" onChange={(event) => onChange(event.currentTarget.value)} />
+				<input value={value} disabled={disabled} placeholder="bu:roofing;module:warranty" onChange={(event) => onChange(event.currentTarget.value)} />
 			</label>
 		);
 	}

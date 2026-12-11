@@ -83,7 +83,8 @@ HybridRagService.answer()                          src/rag/hybridRagService.js
   -> ChromaVectorStore.queryNodes() -> Neo4jGraphStore.expandFromNodes()
   -> optional queryHitlNotes() for unverified context
   -> formatGraphContext()                          src/rag/graphContext.js
-  -> LLM generateAnswer()
+  -> LLM generateAnswer()                          system prompt: buildAnswerSystemPrompt() (promptRegistry.js),
+                                                   project guidance from the schema file per question
 ```
 
 Prompts: `prompts/answer-system.md`, `prompts/context-format.md`.
@@ -92,7 +93,7 @@ Prompts: `prompts/answer-system.md`, `prompts/context-format.md`.
 
 README: Graph Schema.
 
-- Load and format: `src/schema/graphSchema.js` (`loadGraphSchema`, `formatSchemaCatalog` -> `{{GRAPH_SCHEMA}}`, `formatFieldGuidance` -> `{{FIELD_GUIDANCE}}`, `mergeSchemaTypes`, `saveEditableGraphSchema`).
+- Load and format: `src/schema/graphSchema.js` (`loadGraphSchema`, `formatSchemaCatalog` -> `{{GRAPH_SCHEMA}}`, `formatFieldGuidance` -> `{{FIELD_GUIDANCE}}`, `formatProjectGuidance` -> `{{PROJECT_GUIDANCE}}` (extraction and answer prompts), `mergeSchemaTypes`, `saveEditableGraphSchema`).
 - Validation: `normalizeGraphPayload()` and optional `validatePropertyConstraints()` in `src/ingestion/graphPayload.js`.
 - Name prefixes (`nodeTypes[].namePrefix`): kept and validated by `normalizeEntry()` / `normalizeTypeEntries()`, rendered by `formatTypeList()`, helpers `nodeNamePrefix()` / `withNamePrefix()` (all `graphSchema.js`); marked by `normalizeGraphPayload()` (`missingNamePrefix`, from `buildSchemaRules().namePrefixes`), enforced for new nodes by `resolveGraphPayload()` (`graphResolution.js`); derived names in `normalizeManualNode()` (`hitlService.js`) and `NodeForm.js` (`nodeTypePrefixes` prop from `app.js`); editor column in `components/schema/SchemaEntryList.js` (`showNamePrefix`). Tests: `test/namePrefix.test.js`.
 - Editor: `GET`/`PUT /api/schema`, `components/schema/`.

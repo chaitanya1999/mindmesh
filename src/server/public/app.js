@@ -31,7 +31,7 @@ const ASK_MEMORY_STORAGE_KEY = "mindmesh.askMemory";
 const ASK_SESSION_STORAGE_KEY = "mindmesh.askSessionId";
 const WORKSPACE_USER_STORAGE_KEY = "mindmesh.workspaceUserName";
 const HITL_REVIEWER_STORAGE_KEY = "mindmesh.hitlReviewerName";
-// Record form, "bu:uc;module:sbd" (a new key: values stored before scope dimensions have none).
+// Record form, "bu:roofing;module:warranty" (a new key: values stored before scope dimensions have none).
 const WORKSPACE_SCOPE_STORAGE_KEY = "mindmesh.workspaceScopeDimensions";
 const DEFAULT_JOB_DEPTH = 2;
 const INGEST_WELCOME_MESSAGE = "Paste source text to extract nodes and relationships.";

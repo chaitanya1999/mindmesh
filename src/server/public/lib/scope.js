@@ -1,5 +1,5 @@
 // Client copy of the scope rules in src/schema/scope.js (parse and display only; the server validates).
-// A scope is a sorted list of "dimension:value" entries; its record form is "bu:nc,uc;module:sbd".
+// A scope is a sorted list of "dimension:value" entries; its record form is "bu:electrical,roofing;module:warranty".
 
 function scopeName(value) {
 	return String(value ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
@@ -28,7 +28,7 @@ export function parseScope(value) {
 	return [...new Set(entries)].sort();
 }
 
-// Map { "bu" => ["nc", "uc"], "module" => ["sbd"] }; bare values sit under "".
+// Map { "bu" => ["electrical", "roofing"], "module" => ["warranty"] }; bare values sit under "".
 export function scopeByDimension(value) {
 	const groups = new Map();
 	for (const entry of parseScope(value)) {
@@ -39,14 +39,14 @@ export function scopeByDimension(value) {
 	return groups;
 }
 
-// "bu:nc,uc;module:sbd": the pipe-record form, also sent as the Ask / Ingest scope.
+// "bu:electrical,roofing;module:warranty": the pipe-record form, also sent as the Ask / Ingest scope.
 export function formatScope(value) {
 	return [...scopeByDimension(value)]
 		.map(([dimension, values]) => (dimension ? `${dimension}:${values.join(",")}` : values.join(",")))
 		.join(";");
 }
 
-// "bu: nc, uc · module: sbd" for display; empty when unscoped.
+// "bu: electrical, roofing · module: warranty" for display; empty when unscoped.
 export function scopeLabel(value) {
 	return [...scopeByDimension(value)]
 		.map(([dimension, values]) => (dimension ? `${dimension}: ${values.join(", ")}` : values.join(", ")))

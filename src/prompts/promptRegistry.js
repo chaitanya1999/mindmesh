@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { formatFieldGuidance, formatSchemaCatalog, formatScopeGuidance, loadGraphSchema } from "../schema/graphSchema.js";
+import { formatFieldGuidance, formatProjectGuidance, formatSchemaCatalog, formatScopeGuidance, loadGraphSchema } from "../schema/graphSchema.js";
 import { scopeEnabled } from "../schema/scope.js";
 
 const GRAPH_SCHEMA_PLACEHOLDER = "{{GRAPH_SCHEMA}}";
@@ -10,6 +10,8 @@ const REVIEWER_REVISION_PLACEHOLDER = "{{REVIEWER_REVISION}}";
 const INGEST_SCOPE_PLACEHOLDER = "{{INGEST_SCOPE}}";
 // Domain scope rules from the schema (formatScopeGuidance()).
 const SCOPE_GUIDANCE_PLACEHOLDER = "{{SCOPE_GUIDANCE}}";
+// Project prose from the schema's `projectGuidance` (formatProjectGuidance()), in the extraction and answer prompts.
+const PROJECT_GUIDANCE_PLACEHOLDER = "{{PROJECT_GUIDANCE}}";
 
 // Conditional blocks for the scope switches: {{#SCOPE_NODES}}...{{/SCOPE_NODES}} is kept when node scopes are
 // on, {{^SCOPE_NODES}}...{{/SCOPE_NODES}} when they are off; the same for SCOPE_RELATIONS.
@@ -36,6 +38,10 @@ export function loadPrompts(config) {
 	const fieldGuidance = formatFieldGuidance(graphSchema);
 	const extractionSystemPath = config.prompts.extractionCustomSystemPath;
 	const extractionSystemFallback = "Extract graph nodes and relations using the custom line syntax.";
+	const answerSystemTemplate = readPrompt(
+		config.prompts.answerSystemPath,
+		"Answer using only the supplied graph context.",
+	);
 	const extractionSystemTemplate = readPrompt(
 		extractionSystemPath,
 		extractionSystemFallback,
@@ -46,15 +52,14 @@ export function loadPrompts(config) {
 			.replaceAll(GRAPH_SCHEMA_PLACEHOLDER, schemaCatalog)
 			.replaceAll(FIELD_GUIDANCE_PLACEHOLDER, fieldGuidance)
 			.replaceAll(SCOPE_GUIDANCE_PLACEHOLDER, formatScopeGuidance(graphSchema))
+			.replaceAll(PROJECT_GUIDANCE_PLACEHOLDER, formatProjectGuidance(graphSchema))
 			.replaceAll(EXISTING_GRAPH_CONTEXT_PLACEHOLDER, "No existing graph context was retrieved.")
 			.replaceAll(USER_INPUT_PLACEHOLDER, "")
 			.replaceAll(INGEST_SCOPE_PLACEHOLDER, formatIngestScope(""))
 			.replaceAll(REVIEWER_REVISION_PLACEHOLDER, ""),
 		extractionSystemTemplate,
-		answerSystem: readPrompt(
-			config.prompts.answerSystemPath,
-			"Answer using only the supplied graph context.",
-		),
+		answerSystem: buildAnswerSystemPrompt(answerSystemTemplate, graphSchema),
+		answerSystemTemplate,
 		contextFormat: readPrompt(
 			config.prompts.contextFormatPath,
 			"Format graph context compactly.",
@@ -89,6 +94,7 @@ export function buildExtractionPrompt(template, {
 		[GRAPH_SCHEMA_PLACEHOLDER]: formatSchemaCatalog(graphSchema),
 		[FIELD_GUIDANCE_PLACEHOLDER]: formatFieldGuidance(graphSchema),
 		[SCOPE_GUIDANCE_PLACEHOLDER]: formatScopeGuidance(graphSchema),
+		[PROJECT_GUIDANCE_PLACEHOLDER]: formatProjectGuidance(graphSchema),
 		[EXISTING_GRAPH_CONTEXT_PLACEHOLDER]: existingGraphContext,
 		[INGEST_SCOPE_PLACEHOLDER]: formatIngestScope(scope),
 		[USER_INPUT_PLACEHOLDER]: userInput,
@@ -129,6 +135,11 @@ export function formatReviewerRevision(reviewerRevision) {
 		"Previous proposal:",
 		previousProposal || "(none)",
 	].join("\n");
+}
+
+// The Ask system prompt with the schema's project guidance. Rendered per question, so a schema edit applies at once.
+export function buildAnswerSystemPrompt(template, graphSchema) {
+	return String(template).replaceAll(PROJECT_GUIDANCE_PLACEHOLDER, formatProjectGuidance(graphSchema));
 }
 
 export function buildExtractionSystemPrompt(template, graphSchema) {

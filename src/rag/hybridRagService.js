@@ -2,6 +2,7 @@ import { formatGraphContext } from "./graphContext.js";
 import { createDebugLogger } from "../logging/debugLogger.js";
 import { loadGraphSchema } from "../schema/graphSchema.js";
 import { normalizeScopeFilter } from "../schema/scope.js";
+import { buildAnswerSystemPrompt } from "../prompts/promptRegistry.js";
 
 function formatConversationHistory(messages) {
 	return messages
@@ -311,7 +312,9 @@ export class HybridRagService {
 				
 				logAsk(debugLogger, "[ask] Sending answer prompt to LLM...");
 				const answer = await this.llmProvider.generateAnswer({
-					systemPrompt: this.prompts.answerSystem,
+					systemPrompt: this.prompts.answerSystemTemplate
+						? buildAnswerSystemPrompt(this.prompts.answerSystemTemplate, loadGraphSchema({ schema: this.prompts.graphSchema }))
+						: this.prompts.answerSystem,
 					context,
 					query,
 					prompt: answerPrompt,

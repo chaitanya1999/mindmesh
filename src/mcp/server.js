@@ -137,7 +137,7 @@ const REGENERATE_INSTRUCTIONS = [
 const QUERY_CYPHER_DESCRIPTION = [
 	"Runs one read-only Cypher query on the approved graph, for questions the other tools would need many calls for (for example every screen with its sections and their fields). ",
 	"Graph model: (:KnowledgeNode {id, name, label, type, description, scope, createdAt, updatedAt})-[:RELATES_TO {id, relation, sourceId, targetId, information, description, scope}]->(:KnowledgeNode). ",
-	"`scope` is a list of \"dimension:value\" strings (for example [\"bu:uc\", \"module:sbd\"]), or absent when unscoped; a dimension with no entry is not stated. Nodes for bu uc: WHERE 'bu:uc' IN coalesce(n.scope, []) OR none(s IN coalesce(n.scope, []) WHERE s STARTS WITH 'bu:'). ",
+	"`scope` is a list of \"dimension:value\" strings (for example [\"bu:roofing\", \"module:warranty\"]), or absent when unscoped; a dimension with no entry is not stated. Nodes for bu roofing: WHERE 'bu:roofing' IN coalesce(n.scope, []) OR none(s IN coalesce(n.scope, []) WHERE s STARTS WITH 'bu:'). ",
 	"Every node has the label KnowledgeNode and every relationship the type RELATES_TO; the meaning is in the `type` and `relation` properties. Node ids are \"node:<name>\". ",
 	"Example: MATCH (s:KnowledgeNode {type: 'screen'})-[:RELATES_TO {relation: 'contains'}]->(x:KnowledgeNode) RETURN s.label, collect(x.label). ",
 	"Neo4j checks that the query only reads; writes, schema changes, LOAD CSV, dbms.* and apoc.* are refused. 10 second timeout, at most `limit` rows. Pending proposals are not in Neo4j.",
@@ -160,7 +160,7 @@ export function createMcpServer(services) {
 	};
 
 	// Scope arguments: an object with one value per dimension declared in the schema when the server is built
-	// (a "bu:uc;module:sbd" string when the schema declares none). They exist only for the kinds of scope
+	// (a "bu:roofing;module:warranty" string when the schema declares none). They exist only for the kinds of scope
 	// switched on in config (scope.nodes, scope.relations).
 	const nodeScopes = scopeEnabled("node");
 	const dimensions = scopeDimensions(hitlService.currentSchema(), "node");
@@ -201,7 +201,7 @@ export function createMcpServer(services) {
 				nodeScopes
 					? "Ingestion: `get_ingest_prompt` with the user's text and its scope (ask the user for the scope if they did not give it), look up any entity it did not retrieve, extract records, then `submit_ingest` with the same scope."
 					: "Ingestion: `get_ingest_prompt` with the user's text, look up any entity it did not retrieve, extract records, then `submit_ingest`.",
-				nodeScopes ? `Scope: nodes can carry a scope in independent dimensions${scopeSummary}, a list such as ["bu:uc", "module:sbd"]; a dimension a node does not state is unknown and matches every filter. When the user works on one scope, pass it as \`scope\` to the search tools; search without it when filtered results miss something.` : "",
+				nodeScopes ? `Scope: nodes can carry a scope in independent dimensions${scopeSummary}, a list such as ["bu:roofing", "module:warranty"]; a dimension a node does not state is unknown and matches every filter. When the user works on one scope, pass it as \`scope\` to the search tools; search without it when filtered results miss something.` : "",
 				"Reviewing: `list_proposals` and `get_proposal`; `save_reviewer_notes`; regenerate with `get_regenerate_prompt` then `submit_regeneration`.",
 				allowReviewDecisions
 					? "Decisions: `approve_proposal` and `reject_proposal` are enabled. Use them only when the user explicitly asks for that proposal."
@@ -302,7 +302,7 @@ export function createMcpServer(services) {
 	readTool(
 		"get_node",
 		"Get Node",
-		"One approved node by id (node:ekyc_screen) or exact name (ekyc_screen), with its relations grouped by direction (outgoing, incoming) and relation type. With includePending (default), also lists pending proposals that would change the node or its relations, marked unverified. If the node is not found, use search_nodes.",
+		"One approved node by id (node:booking_screen) or exact name (booking_screen), with its relations grouped by direction (outgoing, incoming) and relation type. With includePending (default), also lists pending proposals that would change the node or its relations, marked unverified. If the node is not found, use search_nodes.",
 		{
 			node: z.string().describe("Node id (node:...) or exact node name."),
 			includePending: z.boolean().optional().describe("Include pending proposals touching this node. Default true."),
@@ -714,7 +714,7 @@ export function createMcpServer(services) {
 		new ResourceTemplate("mindmesh://nodes/{nodeId}", { list: undefined }),
 		{
 			title: "Graph Node",
-			description: "A single graph node by node ID (e.g. node:ekyc_screen).",
+			description: "A single graph node by node ID (e.g. node:booking_screen).",
 			mimeType: "application/json",
 		},
 		async (uri, variables) => {

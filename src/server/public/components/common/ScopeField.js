@@ -1,7 +1,7 @@
 import { formatScope, parseScope } from "../../lib/scope.js";
 
 // Multi-value scope input for node and relation forms: one row of toggles per scope dimension, or a text field
-// ("bu:uc,nc;module:sbd") when the schema declares no dimensions. A dimension with nothing selected is not stated.
+// ("bu:roofing,electrical;module:warranty") when the schema declares no dimensions. A dimension with nothing selected is not stated.
 export function ScopeField({ dimensions = [], onChange, value = [] }) {
 	const selected = parseScope(value);
 

@@ -387,7 +387,7 @@ export class IngestionService {
 
 	// Extracts graph records from text. `submit` (HitlService.submit) decides whether to apply them or store
 	// a HITL proposal; it runs inside this flow so its steps and errors land in the same debug log.
-	// `scope`: the scope picked for this input ("bu:uc;module:sbd", at most one value per dimension, or empty).
+	// `scope`: the scope picked for this input ("bu:roofing;module:warranty", at most one value per dimension, or empty).
 	async ingestText({ text, source, userName, scope: requestedScope = "", submit }) {
 		if (typeof submit !== "function") {
 			throw new Error("ingestText() needs a submit function; use HitlService.ingestText().");

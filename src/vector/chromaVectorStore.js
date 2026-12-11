@@ -20,7 +20,7 @@ function relationDocument(relation) {
 	].filter(Boolean).join("\n");
 }
 
-// Chroma metadata holds no lists, so a scope is stored as one flag per entry ("scope:bu:uc": true), one
+// Chroma metadata holds no lists, so a scope is stored as one flag per entry ("scope:bu:roofing": true), one
 // "scoped:<dimension>" flag per dimension (false when the item states no value for it, so it matches every
 // filter on that dimension), and `scope` as text for display. The false flags are written for every dimension
 // the schema declares (a filter cannot match a missing key); after adding a dimension, reindex the vectors.

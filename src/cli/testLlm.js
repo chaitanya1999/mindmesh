@@ -4,7 +4,7 @@ import { createLlmProvider } from "../llm/providerFactory.js";
 import { buildExtractionPrompt, loadPrompts } from "../prompts/promptRegistry.js";
 import { normalizeGraphPayload } from "../ingestion/graphPayload.js";
 
-const SAMPLE_TEXT = "EKYC Screen uses PAN Verification API. PAN Verification API validates customer PAN details during onboarding.";
+const SAMPLE_TEXT = "Booking Screen uses Permit Verification API. Permit Verification API validates customer permits during onboarding.";
 
 async function runCheck(name, check) {
 	try {

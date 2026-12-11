@@ -39,7 +39,9 @@ export function createScriptedLlm() {
 			this.requests.push(request);
 			return { rawResponse: this.nextResponse, graph: parseGraphExtraction(this.nextResponse) };
 		},
-		async generateAnswer() {
+		answerRequests: [],
+		async generateAnswer(request) {
+			this.answerRequests.push(request);
 			return "scripted answer";
 		},
 	};
@@ -84,6 +86,7 @@ export function createTestServices({ mode = "auto", adminPassword = "", scope = 
 			vectorStore.reset();
 			llmProvider.nextResponse = records();
 			llmProvider.requests.length = 0;
+			llmProvider.answerRequests.length = 0;
 			services.ingestionService.ingestion.mode = mode;
 			writeSchema();
 		},

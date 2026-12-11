@@ -179,7 +179,7 @@ function normalizeManualNode(body, existingId = "", schema = null) {
 	};
 }
 
-// Accepts a node id ("node:ekyc_screen") or a bare name typed into the relation form.
+// Accepts a node id ("node:booking_screen") or a bare name typed into the relation form.
 function manualNodeId(value, fieldName) {
 	const text = requireString(value, fieldName);
 	return text.startsWith("node:") ? text : `node:${toSnakeCase(text)}`;

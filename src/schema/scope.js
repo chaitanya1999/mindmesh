@@ -1,7 +1,7 @@
 // Scope: which parts of the organisation a node or relation belongs to, in named dimensions declared by the
-// schema (for the LOS project `bu`: uc, nc, tw, cv, tr, and `module`: sbd, hzt, mandate, pai). A scope is a
-// sorted list of "dimension:value" entries (["bu:nc", "bu:uc", "module:sbd"]); its record form is
-// "bu:nc,uc;module:sbd". A dimension without entries is not stated: it matches every filter on that dimension.
+// schema (for example `bu`: roofing, electrical, plumbing, appliance, pest, and `module`: warranty, billing, dispatch, payments). A scope is a
+// sorted list of "dimension:value" entries (["bu:electrical", "bu:roofing", "module:warranty"]); its record form is
+// "bu:electrical,roofing;module:warranty". A dimension without entries is not stated: it matches every filter on that dimension.
 // Dimensions are independent; the engine knows no rules between them.
 
 // Which kinds of scope are in use (config `scope.nodes`, `scope.relations`; set once by createMindMesh()).
@@ -40,7 +40,7 @@ function scopeName(value) {
 		.replace(/^_+|_+$/g, "");
 }
 
-// The dimension of an entry ("bu" for "bu:uc"); "" for a value written without one.
+// The dimension of an entry ("bu" for "bu:roofing"); "" for a value written without one.
 export function scopeDimension(entry) {
 	const index = String(entry).indexOf(":");
 	return index < 0 ? "" : String(entry).slice(0, index);
@@ -52,7 +52,7 @@ function scopeEntryValue(entry) {
 }
 
 // Entries of one text: groups separated by ";", values by "," or spaces; a value takes the dimension written
-// before it in its group ("bu:uc,nc"). A value with no dimension stays bare, and scopeProblems() reports it.
+// before it in its group ("bu:roofing,electrical"). A value with no dimension stays bare, and scopeProblems() reports it.
 function parseScopeText(text) {
 	const entries = [];
 	for (const group of String(text ?? "").split(";")) {
@@ -70,7 +70,7 @@ function parseScopeText(text) {
 	return entries;
 }
 
-// "bu:uc,NC; module:sbd", ["bu:uc", "bu:nc"], or { bu: "uc", module: ["sbd"] } -> ["bu:nc", "bu:uc", "module:sbd"].
+// "bu:roofing,Electrical; module:warranty", ["bu:roofing", "bu:electrical"], or { bu: "roofing", module: ["warranty"] } -> ["bu:electrical", "bu:roofing", "module:warranty"].
 export function parseScope(value) {
 	let entries;
 	if (Array.isArray(value)) {
@@ -85,7 +85,7 @@ export function parseScope(value) {
 	return [...new Set(entries)].sort();
 }
 
-// Entries grouped by dimension, in sorted order: Map { "bu" => ["nc", "uc"], "module" => ["sbd"] }.
+// Entries grouped by dimension, in sorted order: Map { "bu" => ["electrical", "roofing"], "module" => ["warranty"] }.
 export function scopeByDimension(scope) {
 	const groups = new Map();
 	for (const entry of parseScope(scope)) {
@@ -95,7 +95,7 @@ export function scopeByDimension(scope) {
 	return groups;
 }
 
-// The pipe-record form: "bu:nc,uc;module:sbd".
+// The pipe-record form: "bu:electrical,roofing;module:warranty".
 export function formatScope(scope) {
 	return [...scopeByDimension(scope)]
 		.map(([dimension, values]) => (dimension ? `${dimension}:${values.join(",")}` : values.join(",")))
@@ -177,7 +177,7 @@ export function matchesScope(itemScope, filter, kind = "node") {
 	});
 }
 
-// A filter or ingest scope from a request (text "bu:uc;module:sbd", a list, or { bu: "uc", module: "" }) in
+// A filter or ingest scope from a request (text "bu:roofing;module:warranty", a list, or { bu: "roofing", module: "" }) in
 // its record form, at most one value per dimension; "" for none (always "" when every kind of scope is off).
 // Problems are a 400 error.
 export function normalizeScopeFilter(value, schema) {

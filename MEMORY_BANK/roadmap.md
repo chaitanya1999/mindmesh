@@ -10,67 +10,124 @@ Status legend: **Next** (resume this first), **Planned** (direction agreed), **I
 
 ## Background (from the October v2 planning)
 
-- **Primary use (P1): the owner's own impact analysis.** When a user story is groomed, the owner refreshes knowledge of the impacted area and asks a coding agent (Agentforce or SASVA in VS Code, through MCP) for impact analysis using the graph, to catch indirect functional and technical dependencies he may have forgotten. **P2: the team**, blocked by hosting (no reachable server inside the org network). The owner may later cover several business-unit projects.
+- **Primary use (P1): the owner's own impact analysis.** When a user story is groomed, the owner refreshes knowledge of the impacted area and asks a coding agent (for example Agentforce in VS Code, through MCP) for impact analysis using the graph, to catch indirect functional and technical dependencies he may have forgotten. **P2: the team**, blocked by hosting (no reachable server inside the owner's corporate network). The owner may later cover several business-unit projects.
 - **Why v1 went unused (diagnosis):** HITL friction (every fact gated, review on a separate page in small cards); precision (colloquial prose gives "commonly true, technically wrong" edges); fear of wipe-and-reingest on schema changes; source starvation (documentation lives in OneNote); vectors used only as an entry point; the owner did not understand the code. Since then the code was refactored, tested, documented and is owner-reviewed, so the planned Angular v2 rewrite is replaced by incremental work on v1 unless the owner reopens it (see UI revamp).
-- **Usage split:** MCP is the main path (the agent does the LLM work; a server LLM key is hard to get at work). The UI is for seeing and deciding: graph, review, schema, maintenance.
+- **Usage split:** MCP is the main path (the agent does the LLM work; a server LLM key is hard to get in the owner's main environment). The UI is for seeing and deciding: graph, review, schema, maintenance.
 - **Two knowledge layers:** a technical layer (Apex, Aura, LWC, flows, objects, fields and their references) that should be parsed from Salesforce metadata, exact and shared across units; a functional layer (rules, journeys, rationale, defects, unit-specific behavior) extracted from prose with HITL. Functional nodes are unit-specific; technical nodes are shared because there is one artefact. One graph. Vector similarity never creates edges.
-- **Long-term vision:** an evolving knowledge-management engine usable across projects and domains (see Spaces).
-- **Positioning (owner, 2026-12-11):** MindMesh is a hybrid GraphRAG product, not a vector RAG one; plenty of vector RAG tools exist. Vectors (and full-text search) find the entry points; the curated graph carries the knowledge. Retrieval work improves how entry points are found, not how much prose is retrieved.
+- **Positioning (owner, 2026-12-11):** MindMesh is a hybrid GraphRAG product, not a vector RAG one; plenty of vector RAG tools exist. Vectors and full-text search find the entry points; the curated graph carries the knowledge. Retrieval work improves how entry points are found, not how much prose is retrieved.
+- **Three deployment scales (owner, 2026-12-11).** Individual (one machine, or a client VM where npm packages, database servers and embedding models may be unavailable), team (about 10 people on a corporate VM or server), global (a hosted product; distant). One engine for all three; only the store providers and their capabilities differ. Long-term vision: an evolving knowledge-management engine, open-source utility or platform (see Spaces).
 
-## Suggested order
+## Order (agreed 2026-12-12)
 
-1. Remove the Sigma renderer (small, decided).
-2. Safe schema file writes (small).
-3. Full-text (BM25) search in hybrid retrieval.
-4. Move HITL proposals out of Chroma (**Next** for larger work).
-5. Split `App()` into hooks and pages.
-6. Validate on one real groomed story, with the metadata parser. Its result decides how much of the product items below to build, and in which order.
-7. Then, by need: Lower HITL friction, Agent skills, Sources as truth, UI revamp, Users and roles, Folder restructure. Edge ordering and Spaces only when needed.
+**Phase 0: cleanup**
+
+1. Remove the Sigma renderer: **Next**.
+2. Safe schema file writes.
+
+**Phase 1: restructure and TypeScript** (no new features; tests green after every step)
+
+3. Folder restructure (moves only).
+4. Backend TypeScript and store contracts.
+5. Modularize the backend.
+6. Split `App()` into hooks and pages (only if Preact stays; see UI revamp).
+
+Why this order (owner, 2026-12-12): the moves come first because they are mechanical and git keeps each file's history through a pure move. TypeScript comes before the deeper refactor, so the compiler catches broken call sites while services are split; refactoring first and converting afterwards would touch every file twice, the risky time without the safety net.
+
+**Phase 2: features on the new base**
+
+7. Move HITL proposals out of Chroma (SQLite).
+8. Full-text (BM25) search in hybrid retrieval.
+9. SQLite lite store.
+
+**Phase 3: by need**: Lower HITL friction, Agent skills, Sources as truth, UI revamp (with Frontend TypeScript), Users and roles. **Later, low priority**: Config revamp (the current config works). **Deferred**: Edge ordering, Spaces.
+
+**Alongside, any time:** Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter.
 
 ---
 
-## Remove the Sigma renderer: **Planned**
+## Remove the Sigma renderer: **Next**
 
 **Goal.** Drop the Graphology + Sigma renderer and keep NeoVis only. Decided by the owner on 2026-11-19: Sigma is no longer maintained (it already lacks the hover tooltip, so it shows no scope), and new graph features target NeoVis only.
 
-**Steps.** Delete `components/graph/GraphPreview.js` and `GraphRendererToggle.js`, the renderer state and toggle in `app.js` (and the four renderer blocks, or do this together with Split `App()` step 2), the Sigma/Graphology dependencies in `package.json` (`sigma`, `@sigma/edge-curve`, `graphology*`), the Sigma styles in `styles.css`; update README (Runtime Stack, Web UI) and codeMap (Web UI). Check: bundle builds and shrinks, lint, the jsdom render of all routes, manual click-through on `/` and `/hitl`.
+**Steps.** Delete `components/graph/GraphPreview.js` and `GraphRendererToggle.js`, the renderer state and toggle in `app.js` and the Sigma branch of the four renderer blocks, the Sigma/Graphology dependencies in `package.json` (`sigma`, `@sigma/edge-curve`, `graphology*`), the Sigma styles in `styles.css`; update README (Runtime Stack, Web UI) and codeMap (Web UI). Check: bundle builds and shrinks, lint, the jsdom render of all routes, manual click-through on `/` and `/hitl`.
 
 ---
 
 ## Safe schema file writes: **Planned**
 
-**Goal.** `src/schema/graphSchema.js` writes the schema file with a plain `writeFileSync` (two places). Three paths write it: the schema editor, approval (merging type suggestions) and admin restore, from the web process and the MCP process. A crash mid-write can leave a broken file, and the last writer wins. (Architecture review finding E.)
+**Goal.** `src/schema/graphSchema.js` writes the schema file with a plain `writeFileSync` in two places: `saveEditableGraphSchema()` (schema editor, admin restore) and `mergeSchemaTypes()` (approval merging type suggestions), from the web process and the MCP process. A crash mid-write can leave a broken file, and the last writer wins. (Architecture review finding E.)
 
-**Steps.** Write to a temp file in the same folder and rename it over the schema file; one helper used by both write sites. Optional: re-read and compare before writing to detect a concurrent change. The other half of finding E (reporting types in the graph that the schema no longer has) is done: admin Schema health and MCP `get_schema` (`unapprovedTypesInGraph`).
+**Why now** (agreed 2026-12-12), although the schema may move to SQLite one day: that is distant, the fix is under an hour, and `schema/graphSchema.json` is gitignored, so a broken file is recoverable only from an admin backup.
+
+**Plan.**
+
+1. `writeFileAtomic(path, text)`: write a temp file in the same folder, fsync it, rename it over the target. On Windows, retry the rename a few times with a short pause when another process holds the file (`EPERM` / `EBUSY` / `EACCES`); on final failure remove the temp file and throw.
+2. Both write sites use it.
+3. Optional (can be split off): stale-save check for the schema editor: `GET /api/schema` returns a hash of the file content, `PUT` sends it back, and a changed file is refused with 409 ("the schema changed since you opened it; reload"). The editor shows the message.
+4. Approval re-reads the file right before merging, so read-merge-write is one synchronous step and an editor change made just before is kept. Admin restore overwrites deliberately (no check).
+5. Tests: no temp file left; a failed rename keeps the original intact; a stale editor save gets 409; an approval keeps an editor change made before it. README (schema editor API) and codeMap.
+
+The other half of finding E (reporting types in the graph that the schema no longer has) is done: admin Schema health and MCP `get_schema` (`unapprovedTypesInGraph`).
 
 ---
 
-## Full-text (BM25) search in hybrid retrieval: **Planned**
+## Folder restructure: **Planned**
 
-**Goal.** Retrieval is vector-only today (Chroma entry nodes; MCP `search_nodes` text mode is a `CONTAINS` scan). Embeddings match exact identifiers badly: Apex class and component API names (`AccountHelper`), field names, error codes. Since node name prefixes, ingest must find an existing `apex_…` node to reuse its name, so missing it creates a duplicate. Marked very important in `TODO.md`.
+**Goal.** A clearer structure before the TypeScript conversion. Moves only: no logic changes, no renames to `.ts` yet.
 
-**Direction (proposed).** A Neo4j full-text index (Lucene, BM25 scoring) on `KnowledgeNode` `label`, `name` and `description`, created with the constraints. Merge its hits with the vector hits (for example reciprocal rank fusion) for Ask entry nodes, ingest context, and MCP `search_context` / `search_nodes`. Honour the scope filter. No new service.
+```text
+core/       ingestion, rag, schema, proposals, contracts
+adapters/   neo4j, chroma, sqlite, embedding, llm
+apps/api/   Express server
+apps/mcp/   MCP server
+apps/cli/   commands only; smoke tests to tests/
+apps/web/   frontend
+prompts/  schema/  skills/  docs/
+```
 
-**Open questions.** Fusion method and weights; whether relations get a full-text index too; whether the admin vector-match console gets a full-text tab.
+**Steps.** On a branch, one module per commit: `git mv` the files, fix the imports, run `npm test`, `npm run kg:test-parser` and the bundle build. Keep each commit a pure move so git's rename detection keeps the history. Update `package.json` scripts, codeMap paths and README paths in the same commits.
+
+**Done when.** Nothing is left under the old folders; all tests pass; the MCP tool list and the web routes are unchanged.
 
 ---
 
-## Move HITL proposals out of Chroma: **Next**
+## Backend TypeScript and store contracts: **Planned**
 
-**Goal.** Proposals live as Chroma documents parsed by section markers, with flat metadata. That is awkward for batches, provenance, history, and agent feedback, and proposals cannot be rebuilt if the collection is lost. Also the LLM's pipe text is the storage format: every read parses it again, and any change to the record syntax becomes a data migration (review finding B).
+**Goal.** The whole backend in TypeScript: server, services, stores, MCP server, CLIs and tests. The frontend is a separate decision tied to the UI framework (see Frontend TypeScript). Store contracts come first, and stores declare what they can do, so new stores (SQLite, JSON) can be written safely and the MCP server, API and UI offer only what the configured stores support.
 
-**Direction.** A small proposal store, for example SQLite through Node's built-in `node:sqlite` (no native module, no server; check its stability status in the installed Node version) or JSON files. Store structured records; render pipe text only for prompts and display. Keep embedding pending proposals in Chroma only for the pending-context retrieval. Behind a store interface picked by config, like the graph and vector providers. Backups already carry proposals (backup v2); the restore path must write to the new store. No space id for now (see Spaces).
+**Why.** As the code grows, TypeScript is needed for maintainability (owner, 2026-12-11), and the whole backend should be TypeScript, not only the pluggable parts (owner, 2026-12-12). Today the services and MCP tools already call store methods, not Neo4j (the in-memory test store in `test/helpers/memoryStores.js` runs the whole app without Neo4j or Chroma), but the contract is only a list in the README and every method is assumed to exist.
 
-**Steps.** Define the store interface (the existing `upsertHitlNote` / `listHitlNotes` / `getHitlNote` / `deleteHitlNotes` / `queryHitlNotes` set plus batches), implement it, migrate existing notes, switch `HitlService` (web and MCP go through it), backup and restore.
+**Tooling.** Node 24 runs `.ts` files directly (type stripping, checked on v24.18.1), so the server needs no build step; `tsc --noEmit` checks types; esbuild already bundles `.ts` for a single-file build. Only erasable syntax (`erasableSyntaxOnly`: no enums, namespaces or parameter properties), `.ts` extensions in imports (`allowImportingTsExtensions`), `import type`. During the conversion, `allowJs` lets converted and unconverted files import each other. Dev dependencies: `typescript`, `@types/node`, `@types/express`. Script `npm run typecheck`.
 
-**What a real store enables (decide which to build with it).**
+**Steps.**
 
-- **Provenance**: approved proposals are kept, and nodes and relations record the proposal ids that created or changed them, so "which ingestion produced this node" can be answered (owner's note, 2026-12-11).
-- Regeneration history (original + latest variant was discussed) and the reject reason kept (MCP `reject_proposal` logs it to stderr only).
-- **Batches**: a source document and topic label per submission, grouped in review.
-- **Seeding modes** on MCP `submit_ingest`: `nodes` / `relations` / `full`, rejecting records that do not match. A skill can ask for nodes only, but the tool must enforce it. Supports nodes-first seeding: first what exists, later how it connects.
-- **Send back with comment**: reviewer notes exist; an agent-side listing of sent-back proposals (`get_feedback`) lets a rework skill pick them up.
-- Proposer on every proposal (already stored as the author) and, with Users and roles, the role.
+1. Tooling: `tsconfig.json`, `npm run typecheck`, `npm test` picking up `.ts` tests.
+2. Contract types: `GraphStore`, `SearchStore` (today's vector store without proposals), `ProposalStore` (today's HITL methods of the vector store), `LlmProvider`, `EmbeddingProvider`, and the record types (node, relation, graph payload, proposal, scope).
+3. Capabilities: each store exposes `capabilities` (for example `cypher`, `semanticSearch`, `fullTextSearch`, `paths`, `relationSearch`). Core methods are required; capability methods are optional.
+4. `createMcpServer` registers only the tools whose capabilities exist (`query_cypher` needs `cypher`, `search_relations` needs `relationSearch`, ...); the HTTP API answers 501 for the rest and reports capabilities so the UI hides them (admin query console, Cypher tab); the MCP server instructions are built from the capabilities (no fixed "Neo4j + Chroma").
+5. Lazy drivers: the provider factories `import()` only the configured provider, so `neo4j-driver`, `chromadb` and the embedding SDKs are needed only when configured (move them to `optionalDependencies`). `createMindMesh()` becomes async; every entry point awaits it.
+6. Convert the rest, one module per commit (adapters, core, apps, then tests): rename to `.ts`, add types against the contracts, fix imports. No behavior change.
+
+**Done when.** No `.js` left in the backend or tests; `npm test` and `npm run typecheck` pass; a test proves a store without `cypher` hides `query_cypher`; the MCP tool list is unchanged for Neo4j + Chroma; README (Provider Interfaces, commands) and codeMap updated.
+
+---
+
+## Modularize the backend: **Planned**
+
+**Goal.** Split the large backend files into smaller modules with one job each, with the compiler's help. `MODULARIZE EVERYTHING` in `TODO.md`.
+
+**Candidates** (line counts on 2026-12-12):
+
+- `hitlService.js` (1,119): proposal listing and parsing, review decisions, regeneration, direct edits.
+- `neo4jGraphStore.js` (1,031): reads, writes, search, admin queries.
+- `mcp/server.js` (792): one file per tool group (search, graph, proposals, schema), instructions built separately.
+- `graphPayload.js` (743): parsing, normalization, validation.
+- `server/server.js` (596): one route file per area (graph, ask, ingest, hitl, schema, jobs, admin).
+- `src/cli/testParser.js` (1,057): move its assertions into `test/` and keep only what is a CLI (`TESTS` in `TODO.md`).
+
+**Rules.** No behavior change; one split per commit; `npm test`, `npm run typecheck` and the parser checks after each. Service boundaries stay as in `core.md` (transport, `HitlService`, `GraphWriteService`, `IngestionService`). Update codeMap in the same commits.
+
+**Done when.** No backend file over about 400 lines without a reason; MCP tool list, API routes and test results unchanged; live smoke test (`node src/mcp/smokeTest.js` or its new path) passes against the real stores.
 
 ---
 
@@ -78,9 +135,11 @@ Status legend: **Next** (resume this first), **Planned** (direction agreed), **I
 
 **Goal.** `src/server/public/app.js` still holds a ~1,700-line `App()` with about 40 `useState` hooks and 50 handlers for every route. Components were already moved into one file each (commit `5a1fefd`); this is the second phase. `MODULARIZE EVERYTHING` in `TODO.md`.
 
+**Only if Preact stays** (see UI revamp); a new framework replaces this work.
+
 **Why.** The owner must be able to read and own the frontend. A single huge component makes every HITL or UI change risky.
 
-**Target structure** (inside `src/server/public`):
+**Target structure** (inside `src/server/public`; moves under `apps/web/` with the folder restructure):
 
 ```text
 app.js                     render(<App/>) + route switch only (~40 lines)
@@ -109,7 +168,7 @@ pages/
 2. `GraphView.js`, replacing the four renderer blocks.
 3. Hooks, one per commit, `useGraph` first because almost everything depends on it. This is the only risky step: state shared inside `App` must be passed explicitly.
 4. `WorkspaceLayout` and the pages; `App` becomes a route switch.
-5. Replace the client-side parser `lib/hitlProposal.js` with the server's parsed `records` (review finding F), or do it with Move HITL proposals out of Chroma.
+5. Replace the client-side parser `lib/hitlProposal.js` with the server's parsed `records` (review finding F).
 
 **Verification** (same method as the component split):
 
@@ -120,7 +179,48 @@ pages/
 **Open questions.**
 
 - Per-component CSS files (LWC-style folders) or keep one `styles.css`? esbuild can bundle CSS imports.
-- Keep the Jobs page? Its jobs need the server LLM, which is unavailable at work.
+- Keep the Jobs page? Its jobs need the server LLM, which is unavailable in the owner's main environment.
+
+---
+
+## Move HITL proposals out of Chroma: **Planned**
+
+**Goal.** Proposals live as Chroma documents parsed by section markers, with flat metadata. That is awkward for batches, provenance, history, and agent feedback, and proposals cannot be rebuilt if the collection is lost. Also the LLM's pipe text is the storage format: every read parses it again, and any change to the record syntax becomes a data migration (review finding B).
+
+**Direction.** A `ProposalStore` (contract from Backend TypeScript and store contracts) on SQLite through Node's built-in `node:sqlite` (no npm package, no server; works on v24.18.1, check its stability status). Store structured records; render pipe text only for prompts and display. Keep embedding pending proposals in the search store only for the pending-context retrieval. Backups already carry proposals (backup v2); the restore path writes to the new store. No space id for now (see Spaces).
+
+**Steps.** Implement the store, migrate existing notes from Chroma, switch `HitlService` (web and MCP go through it), backup and restore.
+
+**What a real store enables (decide which to build with it).**
+
+- **Provenance**: approved proposals are kept, and nodes and relations record the proposal ids that created or changed them, so "which ingestion produced this node" can be answered (owner's note, 2026-12-11).
+- Regeneration history (original + latest variant was discussed) and the reject reason kept (MCP `reject_proposal` logs it to stderr only).
+- **Batches**: a source document and topic label per submission, grouped in review.
+- **Seeding modes** on MCP `submit_ingest`: `nodes` / `relations` / `full`, rejecting records that do not match. A skill can ask for nodes only, but the tool must enforce it. Supports nodes-first seeding: first what exists, later how it connects.
+- **Send back with comment**: reviewer notes exist; an agent-side listing of sent-back proposals (`get_feedback`) lets a rework skill pick them up.
+- Proposer on every proposal (already stored as the author) and, with Users and roles, the role.
+
+---
+
+## Full-text (BM25) search in hybrid retrieval: **Planned**
+
+**Goal.** Retrieval is vector-only today (Chroma entry nodes; MCP `search_nodes` text mode is a `CONTAINS` scan). Embeddings match exact identifiers badly: Apex class and component API names (`AccountHelper`), field names, error codes. Since node name prefixes, ingest must find an existing `apex_…` node to reuse its name, so missing it creates a duplicate. Marked very important in `TODO.md`.
+
+**Direction (proposed).** The `fullTextSearch` capability. Neo4j: a full-text index (Lucene, BM25 scoring) on `KnowledgeNode` `label`, `name` and `description`, created with the constraints. SQLite lite store: FTS5 with `bm25()` (checked on v24.18.1). Merge full-text and vector hits (for example reciprocal rank fusion) for Ask entry nodes, ingest context, and MCP `search_context` / `search_nodes`; with full-text only (no embeddings), use it alone. Honour the scope filter.
+
+**Open questions.** Fusion method and weights; whether relations get a full-text index too; whether the admin query console gets a full-text tab.
+
+---
+
+## SQLite lite store: **Planned**
+
+**Goal.** Run MindMesh with no database server, no npm database driver and no embedding model: the individual scale and client VMs (owner, 2026-12-11).
+
+**Direction.** One SQLite file through `node:sqlite`: nodes and relations tables (graph store; graph walks and paths through recursive CTEs, checked on v24.18.1), FTS5 for search (BM25, no embeddings), and the proposal store. Capabilities: no `cypher` (so no `query_cypher`; a read-only SQL tool may come later), no `semanticSearch` unless an embedding provider is configured. Chosen over JSON files with an in-memory cache: SQLite gives atomic writes and indexes without writing cache-sync and crash-safety code.
+
+**Deployment.** esbuild bundles the server and the MCP server into one JS file; the lazy driver loading keeps Neo4j and Chroma out of it. A client VM then needs Node (24 recommended; `node:sqlite` needs 22.13 or later), the bundle, the `public` folder, a config and the schema. Check the client VM's Node version early.
+
+**Steps.** Implement `GraphStore` and `SearchStore` on SQLite against the contracts, run the existing test suite against it (the tests already run on an in-memory store), the bundle script, a README section per deployment scale. Admin backup and restore work unchanged (they go through the contracts).
 
 ---
 
@@ -134,7 +234,7 @@ pages/
 2. Add the functional knowledge for that area through ingest + HITL (MCP agent, nodes first).
 3. Run the agent's impact analysis with and without the knowledge graph and compare what each catches. If the graph catches at least one missed indirect dependency, continue with the product items; if not, rethink before building more.
 
-**Open question.** Timing: now with the current MCP tools (they already cover dependency walks: `explore_graph` with `direction`, `find_paths`), or after Full-text search.
+Needs no code change: the current MCP tools cover dependency walks (`explore_graph` with `direction`, `find_paths`). Can run during any phase.
 
 ---
 
@@ -154,7 +254,7 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 
 **Goal.** Keep the MCP tools thin and put workflows into agent skills / prompt templates that call them: `seed-entities` (nodes only), `seed-relations` (relations between existing nodes), `impact-analysis` (dependency walk for a story), `rework-feedback` (pick up sent-back proposals, regenerate, resubmit), `ask`. Skills are cheap to change while the owner learns what he needs. A skill only suggests; enforcement stays in the tools (seeding modes, see Move HITL proposals out of Chroma). Lives in `skills/` (see Folder restructure).
 
-**Open question.** Which agent hosts them (Agentforce, SASVA, Claude Code) and in what format each one loads skills.
+**Open question.** Which agent hosts them (Agentforce, Claude Code, others) and in what format each one loads skills.
 
 ---
 
@@ -179,33 +279,43 @@ From the v2 design ("sources as truth; graph is derived").
 - **Review**: table-first proposal review grouped by batch (approve, edit inline, merge into an existing node, reject, send back with notes, approve all clean), with an optional "show in graph" split for relation batches. Collapses to one column for live review next to VS Code.
 - **Explore**: dependency-focused view (pick an entity such as Mobile Number; dependents grouped by relation type and layer, depth, scope filter), plus an **entity page** (description, grouped relations, backlinks, source excerpts, pending changes), wiki-style. A free force graph becomes a hairball past ~50 nodes, so it stays a secondary toggle.
 
-**Open questions.** Framework: stay on Preact, or Lit / Angular / LWC open source (the owner prefers separated HTML/CSS/JS files as in LWC; Lit maps closely to LWC but keeps templates in the class). The October plan was a full Angular v2 rewrite; since then v1 was refactored and is owner-reviewed, so decide whether the revamp is a rewrite or an incremental change, after using the current UI more.
+**Open questions.** Framework: stay on Preact, or Lit / Angular / LWC open source (the owner prefers separated HTML/CSS/JS files as in LWC; Lit maps closely to LWC but keeps templates in the class). The October plan was a full Angular v2 rewrite; since then v1 was refactored and is owner-reviewed, so decide whether the revamp is a rewrite or an incremental change, after using the current UI more. Decides whether Frontend TypeScript is worth doing.
+
+---
+
+## Frontend TypeScript: **Idea**
+
+**Goal.** The UI in `.ts` / `.tsx`. esbuild already handles both; add the framework's types and include the frontend in `npm run typecheck`.
+
+**Decide with the UI revamp.** The frontend is a separate architectural component (owner, 2026-12-12). If Preact stays, convert after the `App()` split; if the framework changes, the new UI is written in TypeScript from the start and this item goes away.
 
 ---
 
 ## Users and roles: **Idea**
 
-**Direction from the v2 discussion.** Owner (ask, ingest, approve, edit, schema), contributor (ask and ingest; every ingest becomes a proposal; sees a pending marker on own submissions), agent (MCP; treated as a contributor, never owner, so agent writes always queue). Users in config with a role and a hashed password or token, one API middleware, no SSO or user-management UI; enforce at the API layer so MCP cannot bypass it. Record the proposer and role on every proposal.
+**Direction from the v2 discussion.** Owner (ask, ingest, approve, edit, schema), contributor (ask and ingest; every ingest becomes a proposal; sees a pending marker on own submissions), agent (MCP; treated as a contributor, never owner, so agent writes always queue). Users in config with a role and a hashed password or token, one API middleware, no SSO or user-management UI; enforce at the API layer so MCP cannot bypass it. Record the proposer and role on every proposal. Needed for the team scale.
 
-Also closes architecture review bug 3: the write API has no auth and the server listens on all interfaces (the owner chose user management over a bind-address fix; a `127.0.0.1` bind option is a minutes-long stopgap if wanted earlier). The admin panel already has its own password (scrypt hash, sessions, lockout); reuse that code. Users owning several spaces belongs to Spaces.
+Also closes architecture review bug 3: the write API has no auth and the server listens on all interfaces (the owner chose user management over a bind-address fix; the Config revamp's `server.host` gives a `127.0.0.1` stopgap). The admin panel already has its own password (scrypt hash, sessions, lockout); reuse that code. Users owning several spaces belongs to Spaces.
 
 ---
 
-## Folder restructure: **Planned**
+## Config revamp: **Later, low priority**
 
-**Goal.** Clearer structure, after Split `App()` and Move HITL proposals out of Chroma so files are not moved twice.
+Parked by the owner on 2026-12-12 until the refactor is complete: the current config works. Not discussed in detail yet; the notes below are a starting point, not an agreed design.
 
-```text
-core/       ingestion, rag, schema, proposals
-adapters/   neo4j, chroma, embedding, llm
-apps/api/   Express routes (split out of server.js)
-apps/mcp/   MCP server
-apps/cli/   commands only; smoke tests to tests/
-apps/web/   frontend
-prompts/  schema/  skills/  docs/
-```
+**Goal.** A typed, validated config that is short for the simple case and fits pluggable stores and the three deployment scales.
 
-Do it with `git mv` on a branch, with no behavior change; run the tests before and after each move. Move the remaining assertions of `src/cli/testParser.js` into `test/` on the way (`TESTS` in `TODO.md`).
+**Problems today** (`config.example.json`).
+
+- No validation: a mistyped key is ignored, a missing key crashes deep inside a service.
+- No defaults (an earlier decision), so the file lists every provider block, used or not, with placeholder text as values (`"leave-empty-to-use-llm-key"`).
+- Misplaced or missing settings: the proposals collection (`hitlCollection`) is under `vector`; the port is an environment variable only and there is no listen address; retrieval settings are split between `rag` and `ingestion` (`contextTopK` falls back to `topK`); review settings are spread over `ingestion.mode` and `mcp.allowReviewDecisions`.
+- The app writes its own config: `kg:admin:password` writes `admin.passwordHash` into the hand-edited `config.json`.
+- No `version`, so shape changes cannot be migrated.
+
+**Direction.** A TypeScript type plus zod validation at startup (zod is already a dependency of the MCP server), failing with the key path and the problem. Sections along the lines of `version`, `server` (port, host), `stores` (`graph`, `search`, `proposals`, each `{ provider, ...options }`), `llm`, `embedding`, `retrieval` (`ask`, `ingest`), `review` (mode, MCP decisions), `scope`, `paths` (schema, prompts), `logging`, `admin`. Keep the `{{KEY}}` replacements model; secrets only through placeholders. A one-off migration converts an existing `config.json` (or startup names each old key and its new place). README Configuration rewritten.
+
+**Open questions.** Defaults in code for optional settings (reverses the "no hardcoded defaults" rule, but a minimal config becomes about ten lines)? Where the admin password hash lives (a separate local file the CLI owns)? Per-space config belongs to Spaces.
 
 ---
 
@@ -227,34 +337,35 @@ From `TODO.md` ("edges ordering / sequence"): ordered steps such as flow step 1 
 
 Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (a proposal store, users and roles, a database and architecture design). Kept here so the thinking is not lost.
 
-**What it is.** One MindMesh engine serving several disconnected projects or domains, each a space with its own knowledge. The long-term vision is an evolving knowledge-management engine, a product that does not exist in the market yet. Business units inside one project are not spaces: scope dimensions already separate them within one graph (UC, NC).
+**What it is.** One MindMesh engine serving several disconnected projects or domains, each a space with its own knowledge. The long-term vision is an evolving knowledge-management engine, a product that does not exist in the market yet. Business units inside one project are not spaces: scope dimensions already separate them within one graph (Roofing, Electrical).
 
 **Owner's notes (2026-12-11).**
 
-- Different spaces could use different databases (LOS on a local Neo4j and Chroma, another project on remote ones). Per-space databases would complicate things, so the first version uses one shared set of databases for all spaces. The design must keep the stores pluggable for MindMesh as a whole (today: the `providerFactory.js` per store kind); per-space databases, if ever needed, are built separately.
+- Different spaces could use different databases (the current project on a local Neo4j and Chroma, another project on remote ones). Per-space databases would complicate things, so the first version uses one shared set of databases for all spaces. The design must keep the stores pluggable for MindMesh as a whole (see Backend TypeScript and store contracts); per-space databases, if ever needed, are built separately.
 - A SQL store (SQLite) holds the HITL proposals, and each proposal id is linked to the nodes and relations it created, for provenance (see Move HITL proposals out of Chroma).
 - The schema and the customised prompts move into that SQL store too, customisable per space; the config may also be per space.
 - Spaces imply user management: each user (today only the owner) has several spaces (see Users and roles).
 - The whole database and architecture design needs to be thought through before building.
 
-**Until then.** Nothing carries a space id; the proposal store and the other stores stay behind provider interfaces so a space dimension can be added later. The migration that adds it later is accepted.
+**Until then.** Nothing carries a space id; the stores stay behind the contracts so a space dimension can be added later. The migration that adds it later is accepted.
 
 ---
 
 ## Open Risks
 
 - **How Agentforce reaches the knowledge graph.** Agentforce for Developers in VS Code can use a local MCP server; an org-side Agentforce agent would need a hosted endpoint, which makes hosting a priority.
-- **Hosting for the team (P2).** No local server is reachable inside the org network (port forwarding blocked); a VM accepting HTTP is possible but slow to get. The backend is already headless (HTTP API + MCP), so hosting is a deployment task plus Users and roles.
-- **OneNote ingestion.** The bank tenant likely blocks Microsoft Graph app consent; the fallback is periodic export (PDF/Word) plus diff, handed to the MCP agent.
+- **Hosting for the team (P2).** No local server is reachable inside the owner's corporate network (port forwarding blocked); a VM accepting HTTP is possible but slow to get. The backend is already headless (HTTP API + MCP), so hosting is a deployment task plus Users and roles.
+- **Client VMs.** npm packages, database servers and embedding models may be unavailable; the SQLite lite store and the single-file bundle answer this, if the VM has a recent Node.
+- **OneNote ingestion.** The corporate Microsoft 365 tenant likely blocks Microsoft Graph app consent; the fallback is periodic export (PDF/Word) plus diff, handed to the MCP agent.
 
 ---
 
 ## Ideas Without A Plan Yet
 
 - **LLM query rewriting for Ask follow-ups.** Removed as dead code. If wanted, do it agent-side for MCP, or as an optional server step when an LLM is configured.
-- **Domain-neutral extraction prompt.** `prompts/extraction-system-custom.md` still has LOS wording outside the scope rules (examples, Salesforce wording). Move domain guidance into the schema (field and dimension descriptions, scope guidance, type name prefixes) so the prompt keeps only generic rules. Agreed direction on 2026-11-17; scope rules done on 2026-11-17 and type name prefixes on 2026-12-06. Also a prerequisite for Spaces (per-space prompts).
-- **Open scope marker.** A per-dimension "others possible" flag (record token such as `bu:uc,more`), so a node known to be UC but maybe also NC still matches NC filters. Dropped on 2026-11-17 because an unscoped search covers it; build only if filtered searches keep missing such nodes.
+- **Open scope marker.** A per-dimension "others possible" flag (record token such as `bu:roofing,more`), so a node known to be Roofing but maybe also Electrical still matches Electrical filters. Dropped on 2026-11-17 because an unscoped search covers it; build only if filtered searches keep missing such nodes.
 - **Scope review job.** An on-demand job on `/jobs` listing scope curation work (for example nodes to extend when a new business unit is added), each row fixed by a direct reviewer edit. Deferred on 2026-11-17.
 - **Source sentence per proposed record.** Shown next to the record in review. The owner judged name, type and description enough for now (more output tokens may hurt extraction); a later enhancement, or covered by Sources as truth.
+- **Read-only SQL tool for the SQLite store.** The `query_cypher` counterpart for stores without Cypher; enforce read-only through the database (read-only connection), not keyword checks.
 - **Agentic Ask on the server.** Covered by MCP (owner, 2026-12-11): the agent plans its own retrieval with `search_context`, `explore_graph`, `find_paths` and read-only `query_cypher`. Only if a server LLM is ever used for Ask: parameterized Cypher templates over free-form Cypher, GraphRAG techniques (Microsoft GraphRAG, AgentiGraph; community summaries, local and global search).
 - **Fact versioning: Deferred.** Past values queryable over time. Too complex for now; build only if needed.
