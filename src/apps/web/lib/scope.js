@@ -1,4 +1,4 @@
-// Client copy of the scope rules in src/schema/scope.js (parse and display only; the server validates).
+// Client copy of the scope rules in src/core/schema/scope.js (parse and display only; the server validates).
 // A scope is a sorted list of "dimension:value" entries; its record form is "bu:electrical,roofing;module:warranty".
 
 function scopeName(value) {

@@ -3,7 +3,7 @@ import { normalizeEditableGraphSchema, readEditableGraphSchema, saveEditableGrap
 
 // Admin panel logic: overview, consistency check and repair, backup, wipes, reindex, and trial queries.
 // Access control (session; password re-entry and the confirmation word for wipes) is enforced by the routes in
-// src/server/adminRoutes.js; graph and vector writes go through GraphWriteService.
+// src/apps/api/adminRoutes.js; graph and vector writes go through GraphWriteService.
 
 // Typed confirmation word a wipe needs, in addition to the password. Reindex and repair only rebuild derived
 // vectors, so a session is enough for them.

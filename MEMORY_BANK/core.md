@@ -45,7 +45,7 @@ Stack: Node.js ES modules, Express, Preact (NeoVis graph renderer), Neo4j 5.23+ 
 
 ## Working Conventions
 
-- Prefer existing service boundaries over new abstractions; for small tasks, change only the relevant pathway. Layers: `server.js` / `mcp/server.js` are transport only; `HitlService` decides whether something may be written; `GraphWriteService` decides how; `IngestionService` extracts. Services are built once in `createMindMesh()`.
+- Prefer existing service boundaries over new abstractions; for small tasks, change only the relevant pathway. Layers: `src/core` is the engine, `src/adapters` talk to outside systems, `src/apps` are the interfaces; `apps/api/server.js` / `apps/mcp/server.js` are transport only; `HitlService` decides whether something may be written; `GraphWriteService` decides how; `IngestionService` extracts. Services are built once in `createMindMesh()`.
 - Behavior changes come with a test in `test/` (`npm test`, no services needed).
-- Frontend: keep the existing Preact UI; one component per file under `src/server/public/components`; `app.bundle.js` is a gitignored build output (`npm run kg:web` builds it).
+- Frontend: keep the existing Preact UI; one component per file under `src/apps/web/components`; `app.bundle.js` is a gitignored build output (`npm run kg:web` builds it).
 - Keep docs single-sourced: behavior -> `README.md`, code locations -> `codeMap.md`, rules -> this file, current task -> `activeContext.md`, planned work -> `roadmap.md`.

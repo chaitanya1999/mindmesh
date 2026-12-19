@@ -15,10 +15,18 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-- Goal: Folder restructure (roadmap Phase 1, step 1; the agreed layout table is in the roadmap item). Moves only, on branch `refactor/folder-restructure`.
-- Plan (one commit each, tests green after each): 1. this plan and the roadmap; 2. adapters (`neo4j`, `chroma`, `llm`, `embedding`); 3. core; 4. apps (`api`, `mcp`, `cli`, `web`); 5. `testParser.js` and the MCP smoke test to `test/`; 6. README, codeMap, CLAUDE.md, core.md paths, and the MCP connection through `npm run kg:mcp` in the README.
-- Files: every backend file moves; imports, runtime paths (`config.js`, `adminPassword.js`, API static folder, smoke test, write-gate test), `package.json` scripts, `.gitignore` (bundle path).
-- Done when: nothing under the old folders; `npm test`, parser test, bundle build, server and MCP start; MCP tool list and web routes unchanged; docs name the new paths; owner reviews the branch, then merge.
+- Goal: merge branch `refactor/folder-restructure` into `master` once the owner has reviewed it. Then Backend TypeScript and store contracts (roadmap, **Next**).
+- Done when: the owner approves the branch; merged and pushed; the owner's MCP client and web server restarted on the new paths.
+
+## Last Completed (2026-12-19, branch `refactor/folder-restructure`, not merged yet)
+
+Folder restructure (roadmap Phase 1, step 1): moves only, no logic changes, one area per commit (`e099af9` plan, `9e06591` adapters, `470c8a4` core, `59200ae` apps, `8920504` smoke tests to `test/`, then docs). Layout: README Important Files; locations: codeMap; layer rule: core.md Working Conventions.
+
+- `src/core` (engine: services, schema, prompts, ingestion, RAG, proposals, admin, jobs, config), `src/adapters` (`neo4j`, `chroma`, `llm`, `embedding`), `src/apps` (`api`, `mcp`, `cli`, `web`). `test/testParser.js` and `test/mcpSmokeTest.js` moved as they are; splitting them is in roadmap Modularize the backend.
+- Runtime paths fixed: project root in `src/core/config.js` and `src/apps/cli/adminPassword.js`, the web folder in `src/apps/api/server.js`, the server path in the smoke test, the write-gate test's allowed files and skipped folder. `package.json` scripts, the esbuild entry and `.gitignore` (bundle path) updated.
+- README MCP Server gained "Connecting an agent": agents start the server with `npm run --silent --prefix <repo> kg:mcp`, so their config names no file inside the repo. `--silent` is required (checked: without it the first stdout line is npm's banner, with it the first line is the JSON-RPC reply).
+- Checks after every move commit: `npm test` 157 pass, `npm run kg:test-parser`, bundle build, both servers import. After the apps move: real web server on port 3100 (stopped) served every route and API checked with 200; frontend lint 0 messages; jsdom routes and two-tab check pass. After the test move: live `node test/mcpSmokeTest.js` passed with cleanup OK (counts unchanged: 0 nodes, 0 relations, 0 proposals).
+- Older entries below name paths from before the restructure; git history (`git log --follow`) and the codeMap give the new locations.
 
 ## Last Completed (2026-12-19, `9198fc6`)
 
@@ -138,7 +146,7 @@ Earlier (2026-10-11, pushed): review bugs 1, 2, 5, 6, the Neo4j 5.23+ cleanup, t
 - Admin panel: sessions are in memory (a restart logs out). Over plain HTTP the password travels unencrypted; HTTPS or a trusted network is needed for use from other machines. Run wipe and reindex once live on throwaway data when convenient.
 - After pulling on the other machine, restart the MCP server in the agent's IDE so the agent sees the new tools; agent setups or saved prompts naming the old tools need the new names.
 - The client-side parser `lib/hitlProposal.js` can now be replaced by the server's `records` (review finding F; roadmap: Split `App()`).
-- `src/cli/testParser.js` still holds many assertions in one script; move them into `test/` gradually.
+- `test/testParser.js` still holds many assertions in one script; split it into `test/*.test.js` (roadmap Modularize the backend).
 - If a relation references a node that exists only in another pending proposal, with no node record in its own payload, approval fails until that other proposal is approved (no ordering across proposals).
 - The HITL preview does not show `relationEndpoint` violations; they appear as the `AMBIGUITY:` signal on the card and as the approve error.
 - `NODE_UPDATE` for a node that does not exist still creates it (operations as enforced checks is still open).

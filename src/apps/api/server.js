@@ -532,7 +532,7 @@ export function createApp(services) {
 		});
 	}));
 
-	// Admin panel API (session, password re-entry, audit log): src/server/adminRoutes.js. Tests pass
+	// Admin panel API (session, password re-entry, audit log): src/apps/api/adminRoutes.js. Tests pass
 	// `adminRouteOptions` (sessions, audit log) through the services.
 	registerAdminRoutes(app, { config, adminService, asyncRoute, ...services.adminRouteOptions });
 

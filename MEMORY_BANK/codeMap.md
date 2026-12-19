@@ -4,39 +4,39 @@ Where things live in the code. One entry per recurring pathway: entry points, ca
 
 ## Composition Root and Tests
 
-- `src/mindmesh.js`: `createMindMesh(config, overrides)` builds stores, `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once; used by `server.js` (`createApp(services)`), `mcp/server.js` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask CLIs. `isMainModule()` starts a module only when run directly.
+- `src/core/mindmesh.js`: `createMindMesh(config, overrides)` builds stores, `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once; used by `server.js` (`createApp(services)`), `mcp/server.js` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask CLIs. `isMainModule()` starts a module only when run directly.
 - Tests: `test/*.test.js` (`npm test`). `test/helpers/testServices.js` builds services over `test/helpers/memoryStores.js` (in-memory graph store; real `ChromaVectorStore` on a fake Chroma client with `failNext()`), a scripted LLM, and a temp schema. `test/writeGate.test.js` enforces the write gate.
 
 ## Ingestion
 
 README: Graph Extraction Contract, Ingestion Context Flow.
 
-Entry points: `src/cli/ingest.js`, `POST /api/ingest` in `src/server/server.js` (text and PDF/DOCX/DOC uploads), MCP `get_ingest_prompt` + `submit_ingest` in `src/mcp/server.js`.
+Entry points: `src/apps/cli/ingest.js`, `POST /api/ingest` in `src/apps/api/server.js` (text and PDF/DOCX/DOC uploads), MCP `get_ingest_prompt` + `submit_ingest` in `src/apps/mcp/server.js`.
 
 ```text
-HitlService.ingestText()                           src/hitl/hitlService.js
-  -> IngestionService.ingestText({ submit })       src/ingestion/ingestionService.js
+HitlService.ingestText()                           src/core/proposals/hitlService.js
+  -> IngestionService.ingestText({ submit })       src/core/ingestion/ingestionService.js
        -> retrieveExistingContext()                Chroma queryNodes + Neo4j expandFromNodes
             -> retrievePendingHitlContext()        pending notes, parsed as unverified context
-       -> buildExtractionPrompt()                  src/prompts/promptRegistry.js
-       -> extractGraphWithRawResponse()            src/llm/*Provider.js
+       -> buildExtractionPrompt()                  src/core/prompts/promptRegistry.js
+       -> extractGraphWithRawResponse()            src/adapters/llm/*Provider.js
        -> prepareExtraction()                      reconcileExtractionWithPendingHitl() + normalizeGraphPayload()
-                                                   + resolveGraphPayload() (src/ingestion/graphResolution.js)
+                                                   + resolveGraphPayload() (src/core/ingestion/graphResolution.js)
   -> HitlService.submit()                          reviewReasons() gate
        -> storeProposal()                          ChromaVectorStore.upsertHitlNote()
-          or GraphWriteService.applyPayload()      src/graph/graphWriteService.js: resolveGraphPayload() again,
+          or GraphWriteService.applyPayload()      src/core/graph/graphWriteService.js: resolveGraphPayload() again,
                                                    Neo4jGraphStore.applyGraph() (one transaction), vector sync;
                                                    a sync failure is vectorSyncError() (503 VECTOR_SYNC_FAILED, expose)
 MCP submit_ingest -> HitlService.submitRecords() -> prepareExtraction() -> submit()
 ```
 
-Also: `src/ingestion/reviewSignals.js` (signal counts, `reviewReasons()`), `formatGraphRecords()` in `graphPayload.js` (payload -> stored proposal text), `src/rag/graphContext.js::formatExtractionGraphContext()`, `prompts/extraction-system-custom.md`.
+Also: `src/core/ingestion/reviewSignals.js` (signal counts, `reviewReasons()`), `formatGraphRecords()` in `graphPayload.js` (payload -> stored proposal text), `src/core/rag/graphContext.js::formatExtractionGraphContext()`, `prompts/extraction-system-custom.md`.
 
 ## HITL Review
 
 README: Web UI (HITL workspace), Chroma Schema (HITL notes).
 
-Entry points: `/hitl` UI, `/api/hitl/*` and `/api/nodes|relations` in `src/server/server.js` (HTTP only); logic in `src/hitl/hitlService.js`.
+Entry points: `/hitl` UI, `/api/hitl/*` and `/api/nodes|relations` in `src/apps/api/server.js` (HTTP only); logic in `src/core/proposals/hitlService.js`.
 
 ```text
 GET /api/hitl/notes, /api/hitl/notes/:id           HitlService.listProposals() / getProposal() + noteDetail() (pipe text + records)
@@ -54,8 +54,8 @@ Frontend:
 
 - `components/hitl/HitlReviewPanel.js`: list, filters, card counts, detail, reviewer notes, approve/reject/regenerate.
 - `components/hitl/HitlProposalSummary.js`: Create/Update/Delete tree, Current vs Proposed. Row click -> `onRowFocus` -> `focusHitlProposalRecord()` in `app.js` (highlight + camera); double click -> `onRowOpen` -> `openHitlProposalRecord()` -> `handleHitlOpenItem()` (the graph's edit dialog).
-- `lib/hitlProposal.js`: client-side proposal parser and counts. Keep it consistent with `src/ingestion/graphPayload.js` (the server now also returns `records`, so this parser can be retired).
-- Draft editing of proposal text from graph/detail edits: pipeline helpers in `src/server/public/app.js`.
+- `lib/hitlProposal.js`: client-side proposal parser and counts. Keep it consistent with `src/core/ingestion/graphPayload.js` (the server now also returns `records`, so this parser can be retired).
+- Draft editing of proposal text from graph/detail edits: pipeline helpers in `src/apps/web/app.js`.
 
 ## HITL Regeneration
 
@@ -64,10 +64,10 @@ README: HITL Regeneration.
 ```text
 Web:  POST /api/hitl/notes/:id/regenerate  -> HitlService.regenerate()
       PUT  /api/hitl/notes/:id/reviewer-notes -> HitlService.saveReviewerNotes()
-MCP:  get_regenerate_prompt / submit_regeneration in src/mcp/server.js
+MCP:  get_regenerate_prompt / submit_regeneration in src/apps/mcp/server.js
 Both: IngestionService.buildHitlRegenerationPrompt() -> retrieveExistingContext({ excludeNoteIds })
       HitlService.storeRegeneration() -> prepareExtraction() -> ChromaVectorStore.upsertHitlNote()
-Prompt section: formatReviewerRevision() in src/prompts/promptRegistry.js
+Prompt section: formatReviewerRevision() in src/core/prompts/promptRegistry.js
 Short refs: HitlService.resolveRef(); UI hitlShortRef() in lib/hitlProposal.js
 ```
 
@@ -75,14 +75,14 @@ Short refs: HitlService.resolveRef(); UI hitlShortRef() in lib/hitlProposal.js
 
 README: RAG Flow.
 
-Entry points: `src/cli/ask.js`, `POST /api/ask`, MCP `search_context` (retrieval only).
+Entry points: `src/apps/cli/ask.js`, `POST /api/ask`, MCP `search_context` (retrieval only).
 
 ```text
-HybridRagService.answer()                          src/rag/hybridRagService.js
+HybridRagService.answer()                          src/core/rag/hybridRagService.js
   (MCP uses retrieveContext(): same retrieval, no LLM)
   -> ChromaVectorStore.queryNodes() -> Neo4jGraphStore.expandFromNodes()
   -> optional queryHitlNotes() for unverified context
-  -> formatGraphContext()                          src/rag/graphContext.js
+  -> formatGraphContext()                          src/core/rag/graphContext.js
   -> LLM generateAnswer()                          system prompt: buildAnswerSystemPrompt() (promptRegistry.js),
                                                    project guidance from the schema file per question
 ```
@@ -93,8 +93,8 @@ Prompts: `prompts/answer-system.md`, `prompts/context-format.md`.
 
 README: Graph Schema.
 
-- Load and format: `src/schema/graphSchema.js` (`loadGraphSchema`, `formatSchemaCatalog` -> `{{GRAPH_SCHEMA}}`, `formatFieldGuidance` -> `{{FIELD_GUIDANCE}}`, `formatProjectGuidance` -> `{{PROJECT_GUIDANCE}}` (extraction and answer prompts), `mergeSchemaTypes`, `saveEditableGraphSchema`). Writes: `writeFileAtomic()` (temp file + rename, retried on Windows lock errors) for all three writers; stale-save check `schemaContentHash()` in `readEditableGraphSchema` / `saveEditableGraphSchema({ expectedHash })`, sent by `SchemaPanel` through `PUT /api/schema` (required there: 428 without it, 409 when stale; `SchemaPanel` disables Save when the load had no hash).
-- Validation: `normalizeGraphPayload()` and optional `validatePropertyConstraints()` in `src/ingestion/graphPayload.js`.
+- Load and format: `src/core/schema/graphSchema.js` (`loadGraphSchema`, `formatSchemaCatalog` -> `{{GRAPH_SCHEMA}}`, `formatFieldGuidance` -> `{{FIELD_GUIDANCE}}`, `formatProjectGuidance` -> `{{PROJECT_GUIDANCE}}` (extraction and answer prompts), `mergeSchemaTypes`, `saveEditableGraphSchema`). Writes: `writeFileAtomic()` (temp file + rename, retried on Windows lock errors) for all three writers; stale-save check `schemaContentHash()` in `readEditableGraphSchema` / `saveEditableGraphSchema({ expectedHash })`, sent by `SchemaPanel` through `PUT /api/schema` (required there: 428 without it, 409 when stale; `SchemaPanel` disables Save when the load had no hash).
+- Validation: `normalizeGraphPayload()` and optional `validatePropertyConstraints()` in `src/core/ingestion/graphPayload.js`.
 - Name prefixes (`nodeTypes[].namePrefix`): kept and validated by `normalizeEntry()` / `normalizeTypeEntries()`, rendered by `formatTypeList()`, helpers `nodeNamePrefix()` / `withNamePrefix()` (all `graphSchema.js`); marked by `normalizeGraphPayload()` (`missingNamePrefix`, from `buildSchemaRules().namePrefixes`), enforced for new nodes by `resolveGraphPayload()` (`graphResolution.js`); derived names in `normalizeManualNode()` (`hitlService.js`) and `NodeForm.js` (`nodeTypePrefixes` prop from `app.js`); editor column in `components/schema/SchemaEntryList.js` (`showNamePrefix`). Tests: `test/namePrefix.test.js`.
 - Editor: `GET`/`PUT /api/schema`, `components/schema/`.
 - File: `schema/graphSchema.json` (gitignored; template `schema/graphSchema.example.json`).
@@ -103,13 +103,13 @@ README: Graph Schema.
 
 README: Graph Schema (Scope).
 
-- Rules: `src/schema/scope.js` (`parseScope`, `formatScope`, `scopeByDimension`, `scopeDimensions` (declared dimensions from the schema), `scopeProblems`, `mergeScope`, `scopeFilterEntries`, `matchesScope`, `normalizeScopeFilter`; `rememberScopeDimensions()` is called by `loadGraphSchema()` so `knownScopeDimensions()` feeds the Chroma flags); client copy for display and the pickers in `src/server/public/lib/scope.js`.
-- Switches (config `scope.nodes` / `scope.relations`): `setScopeSettings()` in `createMindMesh()`, `scopeEnabled(kind)` / `getScopeSettings()` in `scope.js`; consulted by `recordScope()` (`graphPayload.js`), `scopeFilterEntries()`, `renderScopeSections()` (`promptRegistry.js`), `formatFieldGuidance()` (`graphSchema.js`), `normalizeManualNode/Relation` + `editNode/editRelation` (`hitlService.js`), the MCP argument objects in `src/mcp/server.js`, and `withGraphSchema()` (`scopeSettings` for the UI; `nodeScopeDimensions` / `relationScopeDimensions` are `null` when off in `app.js`). Tests: `test/scopeRelationsOff.test.js`, `test/scopeOff.test.js`.
+- Rules: `src/core/schema/scope.js` (`parseScope`, `formatScope`, `scopeByDimension`, `scopeDimensions` (declared dimensions from the schema), `scopeProblems`, `mergeScope`, `scopeFilterEntries`, `matchesScope`, `normalizeScopeFilter`; `rememberScopeDimensions()` is called by `loadGraphSchema()` so `knownScopeDimensions()` feeds the Chroma flags); client copy for display and the pickers in `src/apps/web/lib/scope.js`.
+- Switches (config `scope.nodes` / `scope.relations`): `setScopeSettings()` in `createMindMesh()`, `scopeEnabled(kind)` / `getScopeSettings()` in `scope.js`; consulted by `recordScope()` (`graphPayload.js`), `scopeFilterEntries()`, `renderScopeSections()` (`promptRegistry.js`), `formatFieldGuidance()` (`graphSchema.js`), `normalizeManualNode/Relation` + `editNode/editRelation` (`hitlService.js`), the MCP argument objects in `src/apps/mcp/server.js`, and `withGraphSchema()` (`scopeSettings` for the UI; `nodeScopeDimensions` / `relationScopeDimensions` are `null` when off in `app.js`). Tests: `test/scopeRelationsOff.test.js`, `test/scopeOff.test.js`.
 - Records and validation: scope column in `extractCustomGraph()` / `formatGraphRecords()`, `scope` violations in `normalizeGraphPayload()` (`graphPayload.js`); client parser `lib/hitlProposal.js`; draft writers `pipelineNodeLine()` / `pipelineRelationLine()` in `app.js`.
 - Signals in `resolveGraphPayload(payload, graphStore, { scope })` (`graphResolution.js`): per-dimension scope change of an existing node, and records touching nodes outside the ingest scope (`outsideScope()`); the ingest scope reaches it through `IngestionService.prepareExtraction({ scope })`. Form edits: `HitlService.requireValidScope()`.
 - Storage: `Neo4jGraphStore` (`formatNode`/`formatRelationship`, `scopeCondition()` in `expandFromNodes` and `searchNodes`, per-dimension merge `mergedScope()` / `scopeParameters()` in `applyGraph`); `ChromaVectorStore` (`scopeMetadata()`, `staleScopeFlags()` in `upsertGraphIndex`, `scopeWhere()`, `combineWhere()`; `queryHitlNotes()` filters the HITL note `scope` text with `matchesScope()`; the test fake merges metadata on upsert like Chroma); `MemoryGraphStore.inScope()` and `mergeScope()` in tests. Field guidance lists the dimensions (`formatPropertyGuidance()` in `graphSchema.js`); the schema's scope `guidance` lines render into `{{SCOPE_GUIDANCE}}` through `formatScopeGuidance()` (`graphSchema.js`), called by `loadPrompts()` / `buildExtractionPrompt()` (`promptRegistry.js`).
 - Ingest scope: `IngestionService.ingestText({ scope })` -> `formatIngestScope()` (`{{INGEST_SCOPE}}`, `promptRegistry.js`) and `prepareExtraction({ scope })`; retrieval is not filtered; `HitlService.submit/storeProposal({ scope })`; regeneration reads `note.scope`.
-- Read filters: `HybridRagService.scopeFilter()`, `GraphReadService.scopeFilter()`; MCP `scopeArgument()` (one string per dimension) -> `scopeFilter` / `ingestScope` in `src/mcp/server.js`; `smokeTest.js` builds a blank scope object from the tool schema.
+- Read filters: `HybridRagService.scopeFilter()`, `GraphReadService.scopeFilter()`; MCP `scopeArgument()` (one string per dimension) -> `scopeFilter` / `ingestScope` in `src/apps/mcp/server.js`; `smokeTest.js` builds a blank scope object from the tool schema.
 - UI: `components/common/ScopePicker.js` (one select per dimension, in `ChatPanel`, state `workspaceScope` in `app.js`), `components/common/ScopeField.js` (toggle rows per dimension, in `NodeForm`, `RelationForm`), `components/hitl/HitlReviewChecklist.js`, scope chips in `HitlProposalSummary.js`, tooltip rows in `NeoVisGraphPreview.js`.
 - Tests: `test/scope.test.js`.
 
@@ -117,44 +117,44 @@ README: Graph Schema (Scope).
 
 README: Neo4j Schema (Identity and uniqueness, Write behavior), Commands (reindex).
 
-- Write gate: `src/graph/graphWriteService.js` is the only caller of store write methods (`applyPayload`, `writeNode`, `deleteNode`, `writeRelation`, `deleteRelation`, and the maintenance methods `wipeGraph`, `clearGraphVectors`, `reindexVectors`, `repairVectorIndex`, `restoreGraph`); `test/writeGate.test.js` lists the allowed exceptions.
-- Ids: built in `src/ingestion/graphPayload.js` (normalization) and `normalizeManualNode()` / `normalizeManualRelation()` in `src/hitl/hitlService.js` (manual and reviewer edits).
-- Constraints: `Neo4jGraphStore.ensureConstraints()` in `src/graph/neo4jGraphStore.js`, called by `applyGraph`, `upsertNode`, `upsertRelation`.
+- Write gate: `src/core/graph/graphWriteService.js` is the only caller of store write methods (`applyPayload`, `writeNode`, `deleteNode`, `writeRelation`, `deleteRelation`, and the maintenance methods `wipeGraph`, `clearGraphVectors`, `reindexVectors`, `repairVectorIndex`, `restoreGraph`); `test/writeGate.test.js` lists the allowed exceptions.
+- Ids: built in `src/core/ingestion/graphPayload.js` (normalization) and `normalizeManualNode()` / `normalizeManualRelation()` in `src/core/proposals/hitlService.js` (manual and reviewer edits).
+- Constraints: `Neo4jGraphStore.ensureConstraints()` in `src/adapters/neo4j/neo4jGraphStore.js`, called by `applyGraph`, `upsertNode`, `upsertRelation`.
 - Rename guard: `normalizeManualNode()` (HitlService) and `isNameLocked` in `components/entity/NodeForm.js`.
 - Relation re-id on edit: `HitlService.editRelation()` -> `GraphWriteService.writeRelation(relation, { replaceId })` -> `Neo4jGraphStore.upsertRelation()` (one transaction).
-- Vector documents: `nodeDocument()` / `relationDocument()` / `upsertGraphIndex()` in `src/vector/chromaVectorStore.js`.
-- Reindex: `src/cli/reindexVectors.js` and the admin panel -> `GraphWriteService.reindexVectors()` (`fresh` -> `ChromaVectorStore.clearGraphIndex()`); repair of missing/orphan vectors: `GraphWriteService.repairVectorIndex()`; graph wipe: `GraphWriteService.wipeGraph()` (`Neo4jGraphStore.deleteAllKnowledge()` + `clearGraphIndex()`); full Chroma wipe: `src/cli/clearChroma.js`.
+- Vector documents: `nodeDocument()` / `relationDocument()` / `upsertGraphIndex()` in `src/adapters/chroma/chromaVectorStore.js`.
+- Reindex: `src/apps/cli/reindexVectors.js` and the admin panel -> `GraphWriteService.reindexVectors()` (`fresh` -> `ChromaVectorStore.clearGraphIndex()`); repair of missing/orphan vectors: `GraphWriteService.repairVectorIndex()`; graph wipe: `GraphWriteService.wipeGraph()` (`Neo4jGraphStore.deleteAllKnowledge()` + `clearGraphIndex()`); full Chroma wipe: `src/apps/cli/clearChroma.js`.
 
 ## Providers
 
 README: Provider Interfaces, Commands (provider configs).
 
-- Factories: `src/llm/providerFactory.js`, `src/embedding/providerFactory.js`, `src/graph/providerFactory.js`, `src/vector/providerFactory.js`.
-- LLM: `src/llm/geminiProvider.js`, `ollamaProvider.js`, `customHttpProvider.js` (relay bridge), `hubChatProvider.js`.
-- Embedding: `src/embedding/geminiEmbeddingProvider.js`, `hubEmbeddingProvider.js`; `chroma` uses Chroma's default embedder.
-- Stores: `src/graph/neo4jGraphStore.js`, `src/vector/chromaVectorStore.js`.
+- Factories: `src/adapters/llm/providerFactory.js`, `src/adapters/embedding/providerFactory.js`, `src/adapters/neo4j/providerFactory.js`, `src/adapters/chroma/providerFactory.js`.
+- LLM: `src/adapters/llm/geminiProvider.js`, `ollamaProvider.js`, `customHttpProvider.js` (relay bridge), `hubChatProvider.js`.
+- Embedding: `src/adapters/embedding/geminiEmbeddingProvider.js`, `hubEmbeddingProvider.js`; `chroma` uses Chroma's default embedder.
+- Stores: `src/adapters/neo4j/neo4jGraphStore.js`, `src/adapters/chroma/chromaVectorStore.js`.
 
 ## Config and Logging
 
 README: Configuration, Debug Logging.
 
-- `src/config.js` (`getConfig`, `describeRuntime`; `applyPlaceholders` replaces `{{KEY}}` in parsed values, `readReplacementsFile`), local `config.json` / `config.replacements.json`, templates `config.example.json` / `config.replacements.example.json`.
-- `src/logging/debugLogger.js`: `createDebugLogger({ name, scope })`; `scope` is matched against `logging.scopes`.
+- `src/core/config.js` (`getConfig`, `describeRuntime`; `applyPlaceholders` replaces `{{KEY}}` in parsed values, `readReplacementsFile`), local `config.json` / `config.replacements.json`, templates `config.example.json` / `config.replacements.example.json`.
+- `src/core/logging/debugLogger.js`: `createDebugLogger({ name, scope })`; `scope` is matched against `logging.scopes`.
 
 ## Web UI
 
 README: Web UI.
 
-- Server: `src/server/server.js` (HTTP only: routes, uploads, static files; `createApp(services)`; port from `KG_WEB_PORT` / `PORT`). Tests: `test/webIngest.test.js`, `test/webHitl.test.js`.
-- Frontend (`src/server/public`): `app.js` (App state, handlers, routes; `/admin` renders `AdminApp` instead); `components/common`, `graph` (`NeoVisGraphPreview`, `GraphPanelHeader`, `graphStyle.js`), `chat`, `entity`, `hitl`, `schema`, `jobs`, `admin`; `lib/` (`api.js`, `graphData.js`, `utils.js`, `hitlProposal.js`); `styles.css`.
+- Server: `src/apps/api/server.js` (HTTP only: routes, uploads, static files; `createApp(services)`; port from `KG_WEB_PORT` / `PORT`). Tests: `test/webIngest.test.js`, `test/webHitl.test.js`.
+- Frontend (`src/apps/web`): `app.js` (App state, handlers, routes; `/admin` renders `AdminApp` instead); `components/common`, `graph` (`NeoVisGraphPreview`, `GraphPanelHeader`, `graphStyle.js`), `chat`, `entity`, `hitl`, `schema`, `jobs`, `admin`; `lib/` (`api.js`, `graphData.js`, `utils.js`, `hitlProposal.js`); `styles.css`.
 - Build: `npm run kg:web:build` -> `app.bundle.js` (gitignored; `npm run kg:web` builds it on start).
 
 ## MCP Server
 
 README: MCP Server.
 
-- `src/mcp/server.js`: `createMcpServer(services)`; `registerTool()` / `readTool()` helpers; tools grouped as graph reads (`search_context` -> `HybridRagService.retrieveContext`; `search_nodes`, `search_relations`, `get_node`, `explore_graph`, `find_paths`, `query_cypher`, `get_schema` -> `src/graph/graphReadService.js` -> `Neo4jGraphStore.expandFromNodes` / `findPaths` / `runReadOnlyQuery`), proposal reads (`search_proposals`, `list_proposals`, `get_proposal`, `get_node` pending changes -> `HitlService`), proposing (`get_ingest_prompt` -> `IngestionService.retrieveExistingContext` + `buildExtractionPrompt`, `retrievalQuality()`; `submit_ingest` -> `HitlService.submitRecords`; `get_regenerate_prompt` -> `IngestionService.buildHitlRegenerationPrompt`; `submit_regeneration` -> `HitlService.storeRegeneration`; `save_reviewer_notes`), and review decisions behind `config.mcp.allowReviewDecisions` (`approve_proposal`, `reject_proposal`); resources `mindmesh://schema`, `mindmesh://graph`, `mindmesh://hitl/notes`, `mindmesh://nodes/{nodeId}`, `mindmesh://relations/{relationId}`. `main()` sends console output to stderr. Tests: `test/mcpServer.test.js` (in-memory transport).
-- Smoke test: `src/mcp/smokeTest.js` (throwaway nodes; `cleanUp()` removes the created proposal or nodes).
+- `src/apps/mcp/server.js`: `createMcpServer(services)`; `registerTool()` / `readTool()` helpers; tools grouped as graph reads (`search_context` -> `HybridRagService.retrieveContext`; `search_nodes`, `search_relations`, `get_node`, `explore_graph`, `find_paths`, `query_cypher`, `get_schema` -> `src/core/graph/graphReadService.js` -> `Neo4jGraphStore.expandFromNodes` / `findPaths` / `runReadOnlyQuery`), proposal reads (`search_proposals`, `list_proposals`, `get_proposal`, `get_node` pending changes -> `HitlService`), proposing (`get_ingest_prompt` -> `IngestionService.retrieveExistingContext` + `buildExtractionPrompt`, `retrievalQuality()`; `submit_ingest` -> `HitlService.submitRecords`; `get_regenerate_prompt` -> `IngestionService.buildHitlRegenerationPrompt`; `submit_regeneration` -> `HitlService.storeRegeneration`; `save_reviewer_notes`), and review decisions behind `config.mcp.allowReviewDecisions` (`approve_proposal`, `reject_proposal`); resources `mindmesh://schema`, `mindmesh://graph`, `mindmesh://hitl/notes`, `mindmesh://nodes/{nodeId}`, `mindmesh://relations/{relationId}`. `main()` sends console output to stderr. Tests: `test/mcpServer.test.js` (in-memory transport).
+- Smoke test: `test/mcpSmokeTest.js` (throwaway nodes; `cleanUp()` removes the created proposal or nodes).
 
 ## Admin Panel
 
@@ -162,9 +162,9 @@ README: Admin Panel.
 
 ```text
 /admin UI                                          components/admin/AdminApp.js (status, login, tabs; a 401 returns to login)
-  -> /api/admin/*                                  src/server/adminRoutes.js: registerAdminRoutes() (session middleware,
+  -> /api/admin/*                                  src/apps/api/adminRoutes.js: registerAdminRoutes() (session middleware,
                                                    requireConfirmation(): password again + CONFIRM_WORD for wipes, audited())
-       -> AdminService                             src/admin/adminService.js
+       -> AdminService                             src/core/admin/adminService.js
             overview()                             Neo4jGraphStore.getDatabaseInfo(), GraphReadService.getSchemaOverview(),
                                                    ChromaVectorStore.listCollectionsWithCounts(), describeRuntime()
             consistency() / repairVectorIndex()    listIds() vs listIndexIds() -> GraphWriteService.repairVectorIndex()
@@ -177,13 +177,13 @@ README: Admin Panel.
             queryCypher() / vectorMatch()          GraphReadService.queryCypher(), ChromaVectorStore.queryCollections()
 ```
 
-- Auth: `src/admin/adminAuth.js` (`hashPassword`, `verifyPassword`, `AdminSessions`); audit log `src/admin/auditLog.js`; password CLI `src/cli/adminPassword.js` (`npm run kg:admin:password`).
+- Auth: `src/core/admin/adminAuth.js` (`hashPassword`, `verifyPassword`, `AdminSessions`); audit log `src/core/admin/auditLog.js`; password CLI `src/apps/cli/adminPassword.js` (`npm run kg:admin:password`).
 - Frontend: `components/admin/` (`AdminOverview`, `AdminMaintenance`, `AdminQueryConsole`, `AdminDangerZone` (wipes; `RestoreBackup` card), `AdminAuditLog`, `AdminConfirm`); `app.js` renders `AdminApp` on `/admin`.
 - Tests: `test/admin.test.js` (`createTestServices({ adminPassword })`; a separate app with `adminRouteOptions.sessions` for the lockout).
 
 ## Jobs
 
-- `src/jobs/kgJobsService.js`, `POST /api/jobs/scanner` and `/api/jobs/nugget`, `components/jobs/JobsPanel.js`, prompts `prompts/job-*.md`. On demand only; uses the server LLM.
+- `src/core/jobs/kgJobsService.js`, `POST /api/jobs/scanner` and `/api/jobs/nugget`, `components/jobs/JobsPanel.js`, prompts `prompts/job-*.md`. On demand only; uses the server LLM.
 
 ## Checks
 
