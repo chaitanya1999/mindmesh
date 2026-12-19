@@ -121,6 +121,8 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 
 ## Setup
 
+MindMesh needs Node.js 22.18 or newer (developed on Node 24). The backend is moving to TypeScript: Node runs the `.ts` files directly by stripping the types, with no build step and no generated JavaScript, and `npm run typecheck` checks the types. Only TypeScript that Node can strip is used (no enums, namespaces or constructor parameter properties; `tsconfig.json` enforces it).
+
 Install dependencies from the repo root:
 
 ```powershell
@@ -530,6 +532,12 @@ Run the test suite without external services (`node:test`; web API and MCP tools
 
 ```powershell
 npm test
+```
+
+Check the TypeScript types (`tsc --noEmit` with `tsconfig.json`; writes nothing):
+
+```powershell
+npm run typecheck
 ```
 
 Run parser and normalizer smoke tests without external services:

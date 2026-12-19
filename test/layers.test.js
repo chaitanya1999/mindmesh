@@ -17,7 +17,7 @@ function sourceFiles(dir) {
 		if (entry.isDirectory()) {
 			return sourceFiles(full);
 		}
-		return entry.name.endsWith(".js") && !entry.name.endsWith(".bundle.js") ? [full] : [];
+		return /\.(js|ts)$/.test(entry.name) && !entry.name.endsWith(".bundle.js") ? [full] : [];
 	});
 }
 

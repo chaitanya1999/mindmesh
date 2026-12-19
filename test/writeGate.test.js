@@ -27,7 +27,7 @@ function sourceFiles(directory) {
 		if (entry.isDirectory()) {
 			return entry.name === "web" ? [] : sourceFiles(fullPath);
 		}
-		return entry.name.endsWith(".js") ? [fullPath] : [];
+		return /\.(js|ts)$/.test(entry.name) ? [fullPath] : [];
 	});
 }
 
