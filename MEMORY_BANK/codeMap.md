@@ -4,7 +4,8 @@ Where things live in the code. One entry per recurring pathway: entry points, ca
 
 ## Composition Root and Tests
 
-- `src/core/mindmesh.js`: `createMindMesh(config, overrides)` builds stores, `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once; used by `server.js` (`createApp(services)`), `mcp/server.js` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask CLIs. `isMainModule()` starts a module only when run directly.
+- `src/bootstrap/createMindMesh.js` (composition root): `createMindMesh(config, overrides)` creates the configured adapters (`src/adapters/*/providerFactory.js`), builds `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once and passes the stores into them. Core never imports adapters (`test/layers.test.js`; diagram in `docs/architecture.md`). Used by `src/apps/api/server.js` (`createApp(services)`), `src/apps/mcp/server.js` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask/reindex CLIs. `isMainModule()` (`src/shared/process.js`) starts a module only when run directly.
+- Generic helpers: `src/shared/` (`text.js` `toSnakeCase()`, also used by the browser bundle; `files.js` `writeFileAtomic()`; `process.js` `isMainModule()`). No imports from the project.
 - Tests: `test/*.test.js` (`npm test`). `test/helpers/testServices.js` builds services over `test/helpers/memoryStores.js` (in-memory graph store; real `ChromaVectorStore` on a fake Chroma client with `failNext()`), a scripted LLM, and a temp schema. `test/writeGate.test.js` enforces the write gate.
 
 ## Ingestion

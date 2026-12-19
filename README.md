@@ -71,13 +71,17 @@ MCP agent (no MindMesh LLM)
 
 ## Important Files
 
-The code under `src/` has three layers:
+The code under `src/` has three layers, plus the code that wires them together and a folder of generic helpers:
 
-- `src/core/`: the engine: services, schema, prompts, ingestion, RAG, HITL proposals, admin, config. No database or HTTP code.
+- `src/apps/`: the interfaces: `api/` (Express server, the web backend), `mcp/` (MCP server), `cli/` (commands), `web/` (Preact UI, runs in the browser).
+- `src/bootstrap/`: the composition root. `createMindMesh()` reads the config, creates the configured adapters, passes them into the core services, and returns the services; the apps call it once at startup.
+- `src/core/`: the engine: services, schema, prompts, ingestion, RAG, HITL proposals, admin, config. No database or HTTP code, and no adapter imports: services receive their stores and LLM as constructor arguments.
 - `src/adapters/`: the pluggable parts that talk to outside systems: `neo4j/`, `chroma/`, `llm/`, `embedding/`.
-- `src/apps/`: the interfaces: `api/` (Express server), `mcp/` (MCP server), `cli/` (commands), `web/` (Preact UI).
+- `src/shared/`: generic helpers with no MindMesh knowledge (`toSnakeCase()`, `writeFileAtomic()`, `isMainModule()`); every layer and the browser bundle may import them.
 
-Tests and smoke checks live in `test/`.
+`test/layers.test.js` enforces which layer may import which.
+
+Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer diagram and a file-level import graph.
 
 - `src/core/config.js`: central config loader. Reads repo-root `config.json`, applies optional `{{KEY}}` placeholders from `config.replacements.json` or caller-supplied replacements, and returns the parsed runtime config.
 - `src/apps/cli/readInput.js`: shared CLI argument parser for `--file`, `--interactive`, `--provider`, `--scope`, and positional text.
@@ -87,7 +91,7 @@ Tests and smoke checks live in `test/`.
 - `src/apps/cli/testLlm.js`: provider reachability and graph extraction smoke test.
 - `test/testParser.js`: local custom extraction and graph normalization smoke test.
 - `test/`: `npm test` suite (`node:test`): the web API and MCP tools over in-memory stores (`test/helpers/`), plus a check that only `GraphWriteService` calls store write methods.
-- `src/core/mindmesh.js`: composition root. `createMindMesh(config, overrides)` builds the stores and services once for the web server, the MCP server, and the CLIs (tests pass in-memory stores and a scripted LLM as overrides).
+- `src/bootstrap/createMindMesh.js`: composition root. `createMindMesh(config, overrides)` builds the stores and services once for the web server, the MCP server, and the CLIs (tests pass in-memory stores and a scripted LLM as overrides).
 - `src/core/proposals/hitlService.js`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
 - `src/core/graph/graphWriteService.js`: the one gate for graph writes. Graph check, one Neo4j transaction, Chroma vector sync, and the `VECTOR_SYNC_FAILED` error.
 - `src/core/ingestion/ingestionService.js`: retrieval-augmented extraction: graph and pending-proposal context, the extraction prompt, the LLM call, and `prepareExtraction()` (reconcile, normalize, graph check).
@@ -221,7 +225,7 @@ Ingestion is schema-aware. The schema registry lives at `/schema/graphSchema.jso
 
 Suggested types are not stored in the schema file; they live only in HITL proposals (see below).
 
-The schema file is written by the schema editor, by approvals that merge type suggestions, and by admin restore. Every write is atomic (`writeFileAtomic()`: a temp file in the same folder, flushed to disk, then renamed over the file, retried briefly while Windows holds the file), so a crash never leaves a half-written schema. The editor's save is checked against the file it loaded: `GET /api/schema` returns `contentHash`, the editor sends it back as `expectedHash`, and when the file changed in the meantime (another tab, an approval that merged a type, a hand edit) the save is refused with 409 and nothing is written; click Reset to load the current file. The hash is required: a save without `expectedHash` is refused with 428, and the editor disables Save (with a message) when the server sent no hash, so a mismatched editor and server can never skip the check. After updating MindMesh, restart the server. Approvals re-read the file right before merging, so an earlier editor save is kept. Admin restore writes the file directly and overwrites on purpose.
+The schema file is written by the schema editor, by approvals that merge type suggestions, and by admin restore. Every write is atomic (`writeFileAtomic()` in `src/shared/files.js`: a temp file in the same folder, flushed to disk, then renamed over the file, retried briefly while Windows holds the file), so a crash never leaves a half-written schema. The editor's save is checked against the file it loaded: `GET /api/schema` returns `contentHash`, the editor sends it back as `expectedHash`, and when the file changed in the meantime (another tab, an approval that merged a type, a hand edit) the save is refused with 409 and nothing is written; click Reset to load the current file. The hash is required: a save without `expectedHash` is refused with 428, and the editor disables Save (with a message) when the server sent no hash, so a mismatched editor and server can never skip the check. After updating MindMesh, restart the server. Approvals re-read the file right before merging, so an earlier editor save is kept. Admin restore writes the file directly and overwrites on purpose.
 
 The custom extraction syntax supports schema suggestions without requiring JSON:
 

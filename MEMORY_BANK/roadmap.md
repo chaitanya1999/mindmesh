@@ -19,7 +19,7 @@ Status legend: **In progress** (started; see `activeContext.md`), **Next** (resu
 
 ## Order (agreed 2026-12-12)
 
-**Done so far** (details in `activeContext.md` and git history): identifying details removed and project guidance from the schema (`2cc5919`, 2026-12-12); Phase 0 cleanup, the Sigma renderer removed and safe schema file writes (`9198fc6`, 2026-12-19); Phase 1 step 1, the folder restructure into `src/core`, `src/adapters`, `src/apps` (branch `refactor/folder-restructure`, 2026-12-19; merged into `master` after the owner reviews the branch; layout in README Important Files and codeMap). The two script-style checks moved to `test/` as they are (`test/testParser.js`, `test/mcpSmokeTest.js`); splitting them is part of Modularize the backend.
+**Done so far** (details in `activeContext.md` and git history): identifying details removed and project guidance from the schema (`2cc5919`, 2026-12-12); Phase 0 cleanup, the Sigma renderer removed and safe schema file writes (`9198fc6`, 2026-12-19); Phase 1 step 1, the folder restructure into `src/core`, `src/adapters`, `src/apps` (branch `refactor/folder-restructure`, 2026-12-19; merged into `master` after the owner reviews the branch; layout in README Important Files and codeMap). The two script-style checks moved to `test/` as they are (`test/testParser.js`, `test/mcpSmokeTest.js`); splitting them is part of Modularize the backend. On the same branch: the composition root moved to `src/bootstrap/createMindMesh.js` and generic helpers to `src/shared/`, with `test/layers.test.js` enforcing the layer rules (2026-12-19).
 
 **Phase 1: restructure and TypeScript** (no new features; tests green after every step)
 
@@ -57,9 +57,10 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 3. Capabilities: each store exposes `capabilities` (for example `cypher`, `semanticSearch`, `fullTextSearch`, `paths`, `relationSearch`). Core methods are required; capability methods are optional.
 4. `createMcpServer` registers only the tools whose capabilities exist (`query_cypher` needs `cypher`, `search_relations` needs `relationSearch`, ...); the HTTP API answers 501 for the rest and reports capabilities so the UI hides them (admin query console, Cypher tab); the MCP server instructions are built from the capabilities (no fixed "Neo4j + Chroma").
 5. Lazy drivers: the provider factories `import()` only the configured provider, so `neo4j-driver`, `chromadb` and the embedding SDKs are needed only when configured (move them to `optionalDependencies`). `createMindMesh()` becomes async; every entry point awaits it.
-6. Convert the rest, one module per commit (adapters, core, apps, then tests): rename to `.ts`, add types against the contracts, fix imports. No behavior change.
+6. Remaining layer edges (listed in `docs/architecture.md`; the composition root already moved to `src/bootstrap` and generic helpers to `src/shared`, 2026-12-19). Adapters depending on core is the intended direction (they implement what core defines), but only on the domain model: the contract types and the scope rules (`scope.js`) go to `src/core/domain/`, and adapters import nothing else from core. The LLM providers return raw text and core parses it with `parseGraphExtraction()` (parsing records is domain logic, not transport). `clearChroma.js` goes through the vector store instead of the `chromadb` client. Tighten `test/layers.test.js` to match.
+7. Convert the rest, one module per commit (adapters, core, apps, then tests): rename to `.ts`, add types against the contracts, fix imports. No behavior change.
 
-**Done when.** No `.js` left in the backend or tests; `npm test` and `npm run typecheck` pass; a test proves a store without `cypher` hides `query_cypher`; the MCP tool list is unchanged for Neo4j + Chroma; README (Provider Interfaces, commands) and codeMap updated.
+**Done when.** No `.js` left in the backend or tests; `npm test` and `npm run typecheck` pass; a test proves a store without `cypher` hides `query_cypher`; the MCP tool list is unchanged for Neo4j + Chroma; no adapter imports from core except `src/core/domain/`; README (Provider Interfaces, commands), codeMap and `docs/architecture.md` updated.
 
 ---
 
@@ -106,7 +107,8 @@ hooks/
   useWorkspaceResize.js    divider drag/keyboard/snap/reset
   useUserName.js           workspace user name and HITL reviewer name
 lib/pipelineDraft.js       pipeline editing helpers still in app.js (updatePipelineNode, ...);
-                           merge duplicates with lib/hitlProposal.js (decodePipelineField, toSnakeCase, ...)
+                           merge duplicates with lib/hitlProposal.js (decodePipelineField, ...); toSnakeCase
+                           already comes from src/shared/text.js
 components/graph/GraphView.js   wraps NeoVis; replaces the four repeated NeoVisGraphPreview blocks in App
 pages/
   WorkspaceLayout.js       graph | divider | side panel shell shared by all routes

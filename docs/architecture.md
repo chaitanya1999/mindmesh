@@ -1,0 +1,317 @@
+# MindMesh Architecture
+
+How the code under `src/` is layered and which files import which. For what each part does, see the README; for where to change a pathway, see `MEMORY_BANK/codeMap.md`. Update this file when a file is added or moved, or when an import crosses a layer. `test/layers.test.js` enforces the layer rules below.
+
+## Layers
+
+```text
+   People (browser)            Coding agents (VS Code, Claude Code)        You (terminal)
+         │ HTTP                         │ MCP over stdio                        │
+         ▼                              ▼                                       ▼
+┌─────────────────────────────── src/apps  "how you reach it" ───────────────────────────────┐
+│  web/  Preact UI ──HTTP──► api/  Express server     mcp/  MCP server       cli/  commands  │
+│  (runs in the browser)     (web backend)            (tools only)           (ingest, ask,   │
+│                                                                             reindex, …)    │
+└───────────────┬─────────────────────────────────────────────┬──────────────────────────────┘
+                │ once, at startup: createMindMesh(config)    │ every request: call a service
+                ▼                                             │ (hitlService.ingestText(), …)
+┌──── src/bootstrap  "what it's built from" ─────┐            │
+│  createMindMesh.js  composition root:          │            │
+│  reads config, creates the adapters, passes    │            │
+│  them into the core services, returns them     │            │
+└───────┬───────────────────────────┬────────────┘            │
+        │ creates                   │ constructs, injecting   │
+        │                           │ the adapters            │
+        │                           ▼                         ▼
+        │      ┌──────────────────── src/core  "what it does" ─────────────────────────────────┐
+        │      │  proposals/ HitlService     ingestion/ IngestionService   rag/ HybridRagService │
+        │      │  graph/ GraphReadService, GraphWriteService (the only path for writes)         │
+        │      │  schema/  prompts/  admin/  jobs/  logging/  config.js                         │
+        │      │  never imports an adapter: it calls the stores and the LLM it was given        │
+        │      │  reads local files: config.json, schema/graphSchema.json, prompts/*.md         │
+        │      └──────────────────────────────┬─────────────────────────────────────────────────┘
+        │                                     │ calls methods on the injected instances
+        ▼                                     ▼ (graphStore.getNode(), llm.generate(), …)
+┌──────────────────────────── src/adapters  "how it talks out" ──────────────────────────────┐
+│  neo4j/       graph store         ──►  Neo4j        (source of truth)                      │
+│  chroma/      vector store        ──►  ChromaDB     (vectors + HITL proposals today)       │
+│  embedding/   embedding provider  ──►  Gemini / OpenAI-compatible embedding endpoint       │
+│  llm/         LLM provider        ──►  Gemini / Ollama / OpenAI-compatible endpoint        │
+│  sqlite/      (planned)           ──►  SQLite: proposals, then the lite store              │
+└────────────────────────────────────────────────────────────────────────────────────────────┘
+
+src/shared  "small generic tools": toSnakeCase(), writeFileAtomic(), isMainModule().
+            Every layer, including the browser bundle, may import it; it imports nothing from the project.
+```
+
+Allowed imports (`test/layers.test.js`):
+
+| Layer | May import |
+|---|---|
+| `apps` (api, mcp, cli) | `bootstrap`, `core`, `shared`; adapters only in the connection-check CLIs |
+| `apps/web` (browser) | itself and `shared` only; it reaches the backend over HTTP |
+| `bootstrap` | `core`, `adapters`, `shared` |
+| `core` | itself and `shared` |
+| `adapters` | other adapters, `core` (domain helpers), `shared` |
+| `shared` | nothing from the project |
+
+Notes:
+
+- **Web UI and web backend are separate apps.** `src/apps/web` is the browser code (Preact, bundled into `app.bundle.js`); it talks to the backend only through `fetch` in `web/lib/api.js`. `src/apps/api/server.js` is the Express server: it serves the `web/` folder as static files and the `/api/*` routes.
+- **Composition root.** `src/bootstrap/createMindMesh.js` is the one file that knows both core and the adapters. It calls each adapter's `providerFactory.js`, passes the resulting stores and providers into the service constructors, and returns the services. Tests pass in-memory stores through `overrides`, so the same services run without Neo4j or Chroma.
+- **Adapters depending on core is the intended direction**: they implement what core defines. Today they import two core modules: `core/schema/scope.js` (Neo4j and Chroma build their scope filters from the scope rules) and `core/ingestion/graphPayload.js` (the LLM providers parse their own output). Planned in the roadmap item Backend TypeScript and store contracts: the scope rules and the contract types move to `src/core/domain/`, the only part of core adapters may import, and the LLM providers return raw text that core parses.
+- **Three CLI commands skip the services**: `testConnections.js` and `testLlm.js` call the adapter factories as connection checks, and `clearChroma.js` uses the `chromadb` client directly (planned: through the vector store).
+
+## File dependencies
+
+Arrows point from the importing file to the imported one. Dotted arrows are imports of the shared helpers `scope.js` and `graphSchema.js`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19.
+
+```mermaid
+flowchart TB
+  %% ---------- outside ----------
+  user([Browser user])
+  agent([Coding agent])
+  term([Terminal])
+
+  %% ---------- apps ----------
+  subgraph APPS["src/apps — interfaces"]
+    direction LR
+    subgraph WEB["web/ (browser code)"]
+      webApp["app.js"]
+      webComp["components/**"]
+      webLib["lib/api.js, graphData.js,<br/>hitlProposal.js, scope.js, utils.js"]
+    end
+    subgraph API["api/ (Express)"]
+      apiServer["server.js"]
+      adminRoutes["adminRoutes.js"]
+    end
+    subgraph MCP["mcp/"]
+      mcpServer["server.js"]
+    end
+    subgraph CLI["cli/"]
+      cliIngest["ingest.js"]
+      cliAsk["ask.js"]
+      cliReindex["reindexVectors.js"]
+      cliTestConn["testConnections.js"]
+      cliTestLlm["testLlm.js"]
+      cliClear["clearChroma.js"]
+      cliAdminPw["adminPassword.js"]
+      cliRead["readInput.js"]
+    end
+  end
+
+  %% ---------- bootstrap ----------
+  subgraph BOOT["src/bootstrap — composition root"]
+    mindmesh["createMindMesh.js"]
+  end
+
+  %% ---------- core ----------
+  subgraph CORE["src/core — engine"]
+    config["config.js"]
+    subgraph PROP["proposals/"]
+      hitl["hitlService.js"]
+    end
+    subgraph ING["ingestion/"]
+      ingSvc["ingestionService.js"]
+      payload["graphPayload.js"]
+      resolution["graphResolution.js"]
+      signals["reviewSignals.js"]
+    end
+    subgraph RAG["rag/"]
+      ragSvc["hybridRagService.js"]
+      graphCtx["graphContext.js"]
+    end
+    subgraph GRAPH["graph/"]
+      readSvc["graphReadService.js"]
+      writeSvc["graphWriteService.js"]
+    end
+    subgraph ADMIN["admin/"]
+      adminSvc["adminService.js"]
+      adminAuth["adminAuth.js"]
+      auditLog["auditLog.js"]
+    end
+    subgraph SCHEMA["schema/"]
+      schema["graphSchema.js"]
+      scope["scope.js"]
+    end
+    prompts["prompts/promptRegistry.js"]
+    jobs["jobs/kgJobsService.js"]
+    logger["logging/debugLogger.js"]
+  end
+
+  %% ---------- adapters ----------
+  subgraph ADAPTERS["src/adapters — pluggable"]
+    direction LR
+    subgraph NEO["neo4j/"]
+      neoFactory["providerFactory.js"]
+      neoStore["neo4jGraphStore.js"]
+    end
+    subgraph CHR["chroma/"]
+      chrFactory["providerFactory.js"]
+      chrStore["chromaVectorStore.js"]
+    end
+    subgraph EMB["embedding/"]
+      embFactory["providerFactory.js"]
+      embGemini["geminiEmbeddingProvider.js"]
+      embHub["hubEmbeddingProvider.js"]
+    end
+    subgraph LLM["llm/"]
+      llmFactory["providerFactory.js"]
+      llmGemini["geminiProvider.js"]
+      llmOllama["ollamaProvider.js"]
+      llmCustom["customHttpProvider.js"]
+      llmHub["hubChatProvider.js"]
+    end
+  end
+
+  %% ---------- shared ----------
+  subgraph SHARED["src/shared — generic helpers"]
+    sharedText["text.js"]
+    sharedFiles["files.js"]
+    sharedProc["process.js"]
+  end
+
+  %% ---------- external systems ----------
+  neo4jDb[(Neo4j)]
+  chromaDb[(ChromaDB)]
+  geminiApi[[Gemini API]]
+  ollamaApi[[Ollama]]
+  httpApi[[OpenAI-compatible endpoint]]
+
+  %% entry points
+  user --> webApp
+  agent -->|stdio| mcpServer
+  term --> CLI
+
+  %% web (browser) to backend
+  webApp --> webComp
+  webApp --> webLib
+  webComp --> webLib
+  webLib --> sharedText
+  webLib ==>|HTTP /api/*| apiServer
+
+  %% api
+  apiServer --> mindmesh
+  apiServer --> sharedProc
+  apiServer --> config
+  apiServer --> hitl
+  apiServer --> adminRoutes
+  apiServer -.-> schema
+  apiServer -.-> scope
+  adminRoutes --> adminAuth
+  adminRoutes --> auditLog
+  adminRoutes --> adminSvc
+
+  %% mcp
+  mcpServer --> mindmesh
+  mcpServer --> sharedProc
+  mcpServer --> config
+  mcpServer --> logger
+  mcpServer --> prompts
+  mcpServer -.-> schema
+  mcpServer -.-> scope
+
+  %% cli
+  cliIngest --> mindmesh
+  cliIngest --> config
+  cliIngest --> cliRead
+  cliAsk --> mindmesh
+  cliAsk --> config
+  cliAsk --> cliRead
+  cliReindex --> mindmesh
+  cliReindex --> config
+  cliTestConn --> config
+  cliTestConn --> neoFactory
+  cliTestConn --> chrFactory
+  cliTestLlm --> config
+  cliTestLlm --> cliRead
+  cliTestLlm --> llmFactory
+  cliTestLlm --> prompts
+  cliTestLlm --> payload
+  cliClear --> config
+  cliClear ==> chromaDb
+  cliAdminPw --> adminAuth
+
+  %% composition root
+  mindmesh --> adminSvc
+  mindmesh --> readSvc
+  mindmesh --> writeSvc
+  mindmesh --> hitl
+  mindmesh --> ingSvc
+  mindmesh --> jobs
+  mindmesh --> ragSvc
+  mindmesh --> prompts
+  mindmesh -.-> scope
+  mindmesh --> neoFactory
+  mindmesh --> chrFactory
+  mindmesh --> llmFactory
+
+  %% core internals
+  hitl --> writeSvc
+  hitl --> payload
+  hitl --> resolution
+  hitl --> signals
+  hitl --> logger
+  hitl --> sharedText
+  hitl -.-> schema
+  hitl -.-> scope
+  ingSvc --> payload
+  ingSvc --> resolution
+  ingSvc --> logger
+  ingSvc --> prompts
+  ingSvc --> graphCtx
+  ingSvc --> sharedText
+  ingSvc -.-> schema
+  ingSvc -.-> scope
+  ragSvc --> graphCtx
+  ragSvc --> logger
+  ragSvc --> prompts
+  ragSvc -.-> schema
+  ragSvc -.-> scope
+  readSvc --> sharedText
+  readSvc -.-> schema
+  readSvc -.-> scope
+  writeSvc --> resolution
+  adminSvc --> config
+  adminSvc -.-> schema
+  prompts -.-> schema
+  prompts -.-> scope
+  payload --> sharedText
+  payload -.-> scope
+  resolution -.-> scope
+  graphCtx -.-> scope
+  schema --> sharedText
+  schema --> sharedFiles
+  schema -.-> scope
+
+  %% adapters
+  neoFactory --> neoStore
+  neoStore -.->|domain helper| scope
+  neoStore ==> neo4jDb
+  chrFactory --> chrStore
+  chrFactory --> embFactory
+  chrStore -.->|domain helper| scope
+  chrStore ==> chromaDb
+  embFactory --> embGemini
+  embFactory --> embHub
+  embGemini ==> geminiApi
+  embHub ==> httpApi
+  llmFactory --> llmGemini
+  llmFactory --> llmOllama
+  llmFactory --> llmCustom
+  llmFactory --> llmHub
+  llmGemini -->|parses own output| payload
+  llmOllama -->|parses own output| payload
+  llmCustom -->|parses own output| payload
+  llmHub -->|parses own output| payload
+  llmGemini ==> geminiApi
+  llmOllama ==> ollamaApi
+  llmCustom ==> httpApi
+  llmHub ==> httpApi
+```
+
+Notes on the graph:
+
+- `apiServer --> hitl` is a single helper import (`buildTriplets`); the API uses the HITL service itself through the services from `createMindMesh()`.
+- `graphReadService.js` and `graphSchema.js` imported `graphPayload.js` only for `toSnakeCase()`; since it moved to `shared/text.js`, the record parser is used only by ingestion, proposals and the LLM adapters.
+- `jobs/kgJobsService.js` and `ingestion/reviewSignals.js` import nothing from the project.

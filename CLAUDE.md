@@ -20,7 +20,7 @@ Keep the docs single-sourced. Never copy the same fact into two files:
 | Change | Update |
 |---|---|
 | Behavior, data model, API, config, commands | `README.md` |
-| Files, functions, or call chains moved or added | `MEMORY_BANK/codeMap.md` |
+| Files, functions, or call chains moved or added | `MEMORY_BANK/codeMap.md`; `docs/architecture.md` when a file is added or moved, or an import crosses a layer |
 | A hard rule or a design reason | `MEMORY_BANK/core.md` |
 | Task progress | `MEMORY_BANK/activeContext.md` |
 | Future work with an agreed direction | `MEMORY_BANK/roadmap.md` |
