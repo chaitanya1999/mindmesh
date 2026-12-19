@@ -15,8 +15,21 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-- None. Next: Backend TypeScript and store contracts (roadmap, **Next**); copy its plan here when it starts.
-- Owner to do: push `master` when ready; switch the MCP client config to `npm run --silent --prefix <repo> kg:mcp` and restart the web and MCP servers (the old file paths are gone).
+Approved by the owner 2026-12-20 (order as planned, strict, folder `src/core/contracts/`). Roadmap item: Backend TypeScript and store contracts.
+
+- Goal: the whole backend (server, services, stores, MCP server, CLIs, tests) in TypeScript, run by Node's type stripping (no build step, no generated JS), checked by `tsc --noEmit`. Store contracts with declared capabilities, so a store without a feature hides it from MCP, API and UI. The frontend stays JavaScript (separate decision with the UI framework).
+- Branch: `refactor/typescript`, one commit per step; merge after owner review.
+- Plan:
+  1. Tooling: dev dependencies `typescript`, `@types/node`, `@types/express`, `@types/multer` (zod, neo4j-driver, chromadb, @google/genai and the MCP SDK ship their own types). `tsconfig.json`: `noEmit`, `allowJs` (converted and unconverted files import each other during the move), `module`/`moduleResolution` `nodenext`, `erasableSyntaxOnly` (no enums, namespaces, parameter properties), `verbatimModuleSyntax` (`import type`), `allowImportingTsExtensions`, `strict: true` (owner 2026-12-20: start strict; loosen individual flags only if it becomes a nuisance). Scripts: `npm run typecheck`; `npm test` runs `test/*.test.{js,ts}`; the `kg:*` scripts and the MCP command keep their names.
+  2. Contracts: `src/core/contracts/` with the contract types (`GraphStore`, `SearchStore` = today's vector store without proposals, `ProposalStore` = its HITL methods, `LlmProvider`, `EmbeddingProvider`) and the record types (node, relation, graph payload, proposal, scope); `scope.js` moves there as `scope.ts` (the scope-matching rules every store must follow). Adapters import only `core/contracts` and `shared`; `test/layers.test.js` tightened to say so. Chroma keeps implementing both search and proposals until the SQLite proposal store.
+  3. LLM providers return raw text; core parses it with `parseGraphExtraction()` (parsing is domain logic). Behavior unchanged; tests cover web ingest, regenerate and the CLI.
+  4. Capabilities: each store exposes `capabilities` (`cypher`, `semanticSearch`, `fullTextSearch`, `paths`, `relationSearch`, ...). `createMcpServer` registers only supported tools and builds its instructions from them; the API answers 501 for unsupported features and reports capabilities so the UI hides them (admin query console, Cypher tab). Test: a store without `cypher` hides `query_cypher`; the tool list is unchanged for Neo4j + Chroma.
+  5. Lazy drivers: provider factories `import()` only the configured provider; `neo4j-driver`, `chromadb`, `@google/genai` move to `optionalDependencies`. `createMindMesh()` becomes async; every entry point and test awaits it. `clearChroma.js` goes through the vector store.
+  6. Convert one area per commit, renaming with `git mv` so history follows: `shared`, `core/contracts`, adapters, core services, bootstrap, apps (api, mcp, cli), tests and test helpers. Types against the contracts; no behavior change.
+  7. Docs: README (Provider Interfaces, commands, Node version requirement), codeMap, `docs/architecture.md`, CLAUDE.md (file extensions, typecheck), core.md (TypeScript rules), roadmap.
+- Checks after every commit: `npm run typecheck`, `npm test`, `npm run kg:test-parser`, `npm run kg:web:build`, server and MCP start. At the end also a port-3100 server check and the live MCP smoke test.
+- Done when: no `.js` left in `src/` outside `src/apps/web`, nor in `test/`; typecheck and all tests pass; adapters import nothing from core except `core/contracts`; the capability test passes; MCP tool list and API routes unchanged for Neo4j + Chroma; docs updated.
+- Decided (owner, 2026-12-20): Node runs the `.ts` files (type stripping) and `tsc --noEmit` only checks; `erasableSyntaxOnly` makes `tsc` reject the few constructs Node cannot strip (enums -> `as const` objects plus union types). Strict from the start. Steps 2-5 before the bulk conversion in step 6. Open: `"engines": { "node": ">=22.18" }` (needs the client VM's Node version; an older Node runs the esbuild single-file bundle).
 
 ## Last Completed (2026-12-19, branch `refactor/folder-restructure`, merged into `master`)
 
