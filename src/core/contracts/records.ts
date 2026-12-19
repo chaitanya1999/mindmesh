@@ -1,0 +1,113 @@
+// The records MindMesh stores and passes between core and the adapters. Ids are canonical and shared by every
+// store: "node:<name>" for nodes, "rel:<hash of source:relation:target>" for relations.
+
+import type { Scope } from "./scope.ts";
+
+export interface GraphNode {
+	id: string;
+	name: string;
+	label: string;
+	type: string;
+	description: string;
+	scope: Scope;
+	createdAt?: string;
+	updatedAt?: string;
+}
+
+export interface GraphRelation {
+	id: string;
+	sourceId: string;
+	targetId: string;
+	relation: string;
+	information: string;
+	description: string;
+	scope: Scope;
+	createdAt?: string;
+	updatedAt?: string;
+}
+
+export interface NodeDelete {
+	id: string;
+	name?: string;
+	reason?: string;
+}
+
+export interface RelationDelete {
+	id: string;
+	sourceId?: string;
+	targetId?: string;
+	relation?: string;
+	reason?: string;
+}
+
+export interface TypeSuggestion {
+	name: string;
+	description?: string;
+}
+
+export interface SchemaSuggestions {
+	nodeTypes: TypeSuggestion[];
+	relationshipTypes: TypeSuggestion[];
+}
+
+// What extraction produces and approval applies (normalizeGraphPayload()). Review signals and schema findings
+// live only in proposals; stores never persist them.
+export interface GraphPayload {
+	nodes: GraphNode[];
+	relations: GraphRelation[];
+	nodeDeletes: NodeDelete[];
+	relationDeletes: RelationDelete[];
+	schemaSuggestions?: SchemaSuggestions;
+	schemaViolations?: unknown[];
+	schemaWarnings?: string[];
+	scopeDropped?: boolean;
+}
+
+// What a graph store returns from applyGraph(): the records as stored and the ids it deleted.
+export interface StoredGraph {
+	nodes: GraphNode[];
+	relations: GraphRelation[];
+	deletedNodeIds: string[];
+	deletedRelationIds: string[];
+}
+
+export interface GraphSlice {
+	nodes: GraphNode[];
+	relations: GraphRelation[];
+}
+
+// A HITL proposal ("note") as the proposal store keeps it.
+export interface Proposal {
+	id: string;
+	status: string;
+	userName: string;
+	userInput: string;
+	llmResponse: string;
+	source?: string;
+	scope?: string;
+	reviewerNotes?: string;
+	createdAt: string;
+	regenerated?: boolean;
+	regeneratedAt?: string;
+	regeneratedBy?: string;
+	regenerationOrigin?: string;
+	nodeCount?: number;
+	relationCount?: number;
+	nodeDeleteCount?: number;
+	relationDeleteCount?: number;
+	schemaSuggestionCount?: number;
+	ambiguityCount?: number;
+	contradictionCount?: number;
+}
+
+export interface ProposalPage {
+	notes: Proposal[];
+	total: number;
+}
+
+export interface ProposalListOptions {
+	status?: string;
+	limit?: number;
+	offset?: number;
+	order?: "oldest" | "newest";
+}

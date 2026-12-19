@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { toSnakeCase } from "../../shared/text.js";
-import { formatScope, mergeScope, parseScope, scopeDimensions, scopeEnabled, scopeProblems } from "../schema/scope.js";
+import { formatScope, mergeScope, parseScope, scopeDimensions, scopeEnabled, scopeProblems } from "../contracts/scope.ts";
 
 function normalizeNodeName(value) {
 	return toSnakeCase(String(value ?? "").trim().replace(/^node:/i, ""));

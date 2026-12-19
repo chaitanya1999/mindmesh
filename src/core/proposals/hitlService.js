@@ -6,7 +6,7 @@ import { resolveGraphPayload } from "../ingestion/graphResolution.js";
 import { countReviewSignals, reviewReasons } from "../ingestion/reviewSignals.js";
 import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.js";
 import { buildApprovalSchema, loadGraphSchema, mergeSchemaTypes, nodeNamePrefix, withNamePrefix } from "../schema/graphSchema.js";
-import { matchesScope, mergeScope, normalizeScopeFilter, parseScope, scopeDimensions, scopeEnabled, scopeProblems } from "../schema/scope.js";
+import { matchesScope, mergeScope, normalizeScopeFilter, parseScope, scopeDimensions, scopeEnabled, scopeProblems } from "../contracts/scope.ts";
 
 // Human-in-the-loop: decides whether a change may enter the graph, and keeps the proposals for the ones that
 // need a reviewer. Owns the proposal lifecycle (submit, list, preview, reviewer notes, regenerate, approve,

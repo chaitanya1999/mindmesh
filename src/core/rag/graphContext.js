@@ -1,4 +1,4 @@
-import { formatScope } from "../schema/scope.js";
+import { formatScope } from "../contracts/scope.ts";
 
 // "bu:electrical,roofing;module:warranty", the record form.
 function scopeText(scope) {

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { formatFieldGuidance, formatProjectGuidance, formatSchemaCatalog, formatScopeGuidance, loadGraphSchema } from "../schema/graphSchema.js";
-import { scopeEnabled } from "../schema/scope.js";
+import { scopeEnabled } from "../contracts/scope.ts";
 
 const GRAPH_SCHEMA_PLACEHOLDER = "{{GRAPH_SCHEMA}}";
 const EXISTING_GRAPH_CONTEXT_PLACEHOLDER = "{{EXISTING_GRAPH_CONTEXT}}";

@@ -5,7 +5,7 @@ import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger
 import { buildExtractionPrompt } from "../prompts/promptRegistry.js";
 import { formatExtractionGraphContext } from "../rag/graphContext.js";
 import { loadGraphSchema } from "../schema/graphSchema.js";
-import { formatScope, normalizeScopeFilter } from "../schema/scope.js";
+import { formatScope, normalizeScopeFilter } from "../contracts/scope.ts";
 
 function previewText(value, maxLength = 180) {
 	const text = String(value ?? "").replace(/\s+/g, " ").trim();

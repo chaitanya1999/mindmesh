@@ -1,5 +1,5 @@
 import { ChromaClient } from "chromadb";
-import { formatScope, knownScopeDimensions, matchesScope, parseScope, scopeByDimension, scopeFilterEntries } from "../../core/schema/scope.js";
+import { formatScope, knownScopeDimensions, matchesScope, parseScope, scopeByDimension, scopeFilterEntries } from "../../core/contracts/scope.ts";
 
 function nodeDocument(node) {
 	return [

@@ -59,12 +59,12 @@ Notes:
 
 - **Web UI and web backend are separate apps.** `src/apps/web` is the browser code (Preact, bundled into `app.bundle.js`); it talks to the backend only through `fetch` in `web/lib/api.js`. `src/apps/api/server.js` is the Express server: it serves the `web/` folder as static files and the `/api/*` routes.
 - **Composition root.** `src/bootstrap/createMindMesh.js` is the one file that knows both core and the adapters. It calls each adapter's `providerFactory.js`, passes the resulting stores and providers into the service constructors, and returns the services. Tests pass in-memory stores through `overrides`, so the same services run without Neo4j or Chroma.
-- **Adapters depending on core is the intended direction**: they implement what core defines. Today they import two core modules: `core/schema/scope.js` (Neo4j and Chroma build their scope filters from the scope rules) and `core/ingestion/graphPayload.js` (the LLM providers parse their own output). Planned in the roadmap item Backend TypeScript and store contracts: the scope rules and the contract types move to `src/core/contracts/`, the only part of core adapters may import, and the LLM providers return raw text that core parses.
+- **Adapters depending on core is the intended direction**: they implement what core defines. They import `core/contracts/` (the store and provider interfaces, the record types, and the scope rules in `scope.ts` that Neo4j and Chroma build their filters from), and, until the LLM providers return raw text, `core/ingestion/graphPayload.js` (they parse their own output). `test/contracts.typecheck.ts` checks at compile time that every adapter has every contract method.
 - **Three CLI commands skip the services**: `testConnections.js` and `testLlm.js` call the adapter factories as connection checks, and `clearChroma.js` uses the `chromadb` client directly (planned: through the vector store).
 
 ## File dependencies
 
-Arrows point from the importing file to the imported one. Dotted arrows are imports of the shared helpers `scope.js` and `graphSchema.js`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19.
+Arrows point from the importing file to the imported one. Dotted arrows are imports of `contracts/scope.ts` and `schema/graphSchema.js`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19.
 
 ```mermaid
 flowchart TB
@@ -132,7 +132,10 @@ flowchart TB
     end
     subgraph SCHEMA["schema/"]
       schema["graphSchema.js"]
-      scope["scope.js"]
+    end
+    subgraph CONTRACTS["contracts/"]
+      scope["scope.ts"]
+      contractTypes["records.ts, stores.ts,<br/>providers.ts (types only)"]
     end
     prompts["prompts/promptRegistry.js"]
     jobs["jobs/kgJobsService.js"]

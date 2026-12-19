@@ -11,7 +11,7 @@ import { createMindMesh } from "../../bootstrap/createMindMesh.js";
 import { isMainModule } from "../../shared/process.js";
 import { registerAdminRoutes } from "./adminRoutes.js";
 import { readEditableGraphSchema, saveEditableGraphSchema } from "../../core/schema/graphSchema.js";
-import { getScopeSettings } from "../../core/schema/scope.js";
+import { getScopeSettings } from "../../core/contracts/scope.ts";
 
 // HTTP layer only: request parsing, file uploads, and response shapes. HITL decisions live in HitlService,
 // graph writes in GraphWriteService.

@@ -1,5 +1,5 @@
 import neo4j from "neo4j-driver";
-import { parseScope, scopeByDimension, scopeFilterEntries } from "../../core/schema/scope.js";
+import { parseScope, scopeByDimension, scopeFilterEntries } from "../../core/contracts/scope.ts";
 
 // Upper bound on nodes returned by one expansion.
 const EXPANSION_NODE_LIMIT = 2000;

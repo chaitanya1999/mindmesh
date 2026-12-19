@@ -1,7 +1,7 @@
 // In-memory stand-ins for Neo4j and the Chroma client, so tests run without databases.
 // MemoryGraphStore follows Neo4jGraphStore's rules; FakeChromaClient sits under the real ChromaVectorStore,
 // so its document format, HITL listing and metadata deletes are tested as they are.
-import { matchesScope, mergeScope, parseScope } from "../../src/core/schema/scope.js";
+import { matchesScope, mergeScope, parseScope } from "../../src/core/contracts/scope.ts";
 import { ChromaVectorStore } from "../../src/adapters/chroma/chromaVectorStore.js";
 
 function httpError(message, status) {
@@ -46,6 +46,10 @@ export class MemoryGraphStore {
 			const now = this.now();
 			this.relations.set(relation.id, { information: "", description: "", scope: [], createdAt: now, updatedAt: now, ...relation });
 		}
+	}
+
+	async verifyConnectivity() {
+		return true;
 	}
 
 	async getExistingNodeIds(nodeIds) {

@@ -9,7 +9,7 @@ import { createMindMesh } from "../../bootstrap/createMindMesh.js";
 import { isMainModule } from "../../shared/process.js";
 import { buildExtractionPrompt } from "../../core/prompts/promptRegistry.js";
 import { readEditableGraphSchema } from "../../core/schema/graphSchema.js";
-import { normalizeScopeFilter, scopeDimensions, scopeEnabled } from "../../core/schema/scope.js";
+import { normalizeScopeFilter, scopeDimensions, scopeEnabled } from "../../core/contracts/scope.ts";
 
 // MCP server for coding agents. The agent does all reasoning: MindMesh retrieves context, hands out its
 // extraction prompts, and stores the agent's records through the same HITL path as the web UI. Transport only:

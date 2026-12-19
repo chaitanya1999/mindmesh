@@ -1,7 +1,7 @@
 import { formatGraphContext } from "./graphContext.js";
 import { createDebugLogger } from "../logging/debugLogger.js";
 import { loadGraphSchema } from "../schema/graphSchema.js";
-import { normalizeScopeFilter } from "../schema/scope.js";
+import { normalizeScopeFilter } from "../contracts/scope.ts";
 import { buildAnswerSystemPrompt } from "../prompts/promptRegistry.js";
 
 function formatConversationHistory(messages) {

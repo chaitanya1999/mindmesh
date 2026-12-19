@@ -8,7 +8,7 @@ import { KgJobsService } from "../core/jobs/kgJobsService.js";
 import { createLlmProvider } from "../adapters/llm/providerFactory.js";
 import { loadPrompts } from "../core/prompts/promptRegistry.js";
 import { HybridRagService } from "../core/rag/hybridRagService.js";
-import { setScopeSettings } from "../core/schema/scope.js";
+import { setScopeSettings } from "../core/contracts/scope.ts";
 import { createVectorStore } from "../adapters/chroma/providerFactory.js";
 
 // Composition root: the one place that knows both the engine (src/core) and the adapters (src/adapters). It

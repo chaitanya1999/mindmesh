@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload } from "../src/core/ingestion/graphPayload.js";
 import { createMcpServer } from "../src/apps/mcp/server.js";
-import { formatScope, matchesScope, mergeScope, parseScope } from "../src/core/schema/scope.js";
+import { formatScope, matchesScope, mergeScope, parseScope } from "../src/core/contracts/scope.ts";
 import { createApp } from "../src/apps/api/server.js";
 import { TEST_SCHEMA, createTestServices, node, records, relation, startHttp } from "./helpers/testServices.js";
 

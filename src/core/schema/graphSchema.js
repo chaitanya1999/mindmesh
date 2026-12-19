@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { writeFileAtomic } from "../../shared/files.js";
 import { toSnakeCase } from "../../shared/text.js";
-import { rememberScopeDimensions, scopeEnabled } from "./scope.js";
+import { rememberScopeDimensions, scopeEnabled } from "../contracts/scope.ts";
 
 function readJson(filePath) {
 	if (!filePath || !fs.existsSync(filePath)) {

@@ -11,7 +11,7 @@
 // - a new node whose name lacks its type's name prefix (marked by normalizeGraphPayload()) is a schema violation;
 //   existing nodes keep their names, so they are never checked.
 
-import { formatScope, matchesScope, parseScope, scopeByDimension, scopeEnabled } from "../schema/scope.js";
+import { formatScope, matchesScope, parseScope, scopeByDimension, scopeEnabled } from "../contracts/scope.ts";
 
 function graphNameFromId(value) {
 	return String(value ?? "").replace(/^node:/i, "");

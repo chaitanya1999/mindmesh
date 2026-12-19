@@ -1,6 +1,6 @@
 import { toSnakeCase } from "../../shared/text.js";
 import { formatFieldGuidance, loadGraphSchema } from "../schema/graphSchema.js";
-import { normalizeScopeFilter, scopeDimensions } from "../schema/scope.js";
+import { normalizeScopeFilter, scopeDimensions } from "../contracts/scope.ts";
 
 // Read-only views of the approved graph for agents (MCP). Chroma finds candidates by meaning; the records
 // returned are always read from Neo4j, the source of truth. Pending proposals are HitlService's business.
