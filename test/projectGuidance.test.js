@@ -61,7 +61,7 @@ describe("Project guidance from the schema", () => {
 		const response = await http.post("/api/ask", { text: "What is the A screen?" });
 
 		assert.equal(response.status, 200);
-		assert.match(services.llmProvider.answerRequests.at(-1).systemPrompt, /PROJECT:\r?\n- Ask guidance\./);
+		assert.match(services.llmProvider.requests.at(-1).systemPrompt, /PROJECT:\r?\n- Ask guidance\./);
 	});
 
 	it("survives a schema editor save", async () => {

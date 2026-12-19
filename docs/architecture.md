@@ -52,14 +52,14 @@ Allowed imports (`test/layers.test.js`):
 | `apps/web` (browser) | itself and `shared` only; it reaches the backend over HTTP |
 | `bootstrap` | `core`, `adapters`, `shared` |
 | `core` | itself and `shared` |
-| `adapters` | other adapters, `core` (domain helpers), `shared` |
+| `adapters` | other adapters, `core/contracts`, `shared` |
 | `shared` | nothing from the project |
 
 Notes:
 
 - **Web UI and web backend are separate apps.** `src/apps/web` is the browser code (Preact, bundled into `app.bundle.js`); it talks to the backend only through `fetch` in `web/lib/api.js`. `src/apps/api/server.js` is the Express server: it serves the `web/` folder as static files and the `/api/*` routes.
 - **Composition root.** `src/bootstrap/createMindMesh.js` is the one file that knows both core and the adapters. It calls each adapter's `providerFactory.js`, passes the resulting stores and providers into the service constructors, and returns the services. Tests pass in-memory stores through `overrides`, so the same services run without Neo4j or Chroma.
-- **Adapters depending on core is the intended direction**: they implement what core defines. They import `core/contracts/` (the store and provider interfaces, the record types, and the scope rules in `scope.ts` that Neo4j and Chroma build their filters from), and, until the LLM providers return raw text, `core/ingestion/graphPayload.js` (they parse their own output). `test/contracts.typecheck.ts` checks at compile time that every adapter has every contract method.
+- **Adapters depending on core is the intended direction**: they implement what core defines. They import `core/contracts/` (the store and provider interfaces, the record types, and the scope rules in `scope.ts` that Neo4j and Chroma build their filters from), and nothing else from core (`test/layers.test.js`). The LLM providers only return text; core reads the extraction records out of it (`core/llm/llmRequests.ts`). `test/contracts.typecheck.ts` checks at compile time that every adapter has every contract method.
 - **Three CLI commands skip the services**: `testConnections.js` and `testLlm.js` call the adapter factories as connection checks, and `clearChroma.js` uses the `chromadb` client directly (planned: through the vector store).
 
 ## File dependencies
@@ -138,6 +138,7 @@ flowchart TB
       contractTypes["records.ts, stores.ts,<br/>providers.ts (types only)"]
     end
     prompts["prompts/promptRegistry.js"]
+    llmReq["llm/llmRequests.ts"]
     jobs["jobs/kgJobsService.js"]
     logger["logging/debugLogger.js"]
   end
@@ -231,6 +232,7 @@ flowchart TB
   cliTestLlm --> llmFactory
   cliTestLlm --> prompts
   cliTestLlm --> payload
+  cliTestLlm --> llmReq
   cliClear --> config
   cliClear ==> chromaDb
   cliAdminPw --> adminAuth
@@ -242,6 +244,7 @@ flowchart TB
   mindmesh --> hitl
   mindmesh --> ingSvc
   mindmesh --> jobs
+  jobs --> llmReq
   mindmesh --> ragSvc
   mindmesh --> prompts
   mindmesh -.-> scope
@@ -259,6 +262,9 @@ flowchart TB
   hitl -.-> schema
   hitl -.-> scope
   ingSvc --> payload
+  ingSvc --> llmReq
+  llmReq --> payload
+  llmReq -.-> contractTypes
   ingSvc --> resolution
   ingSvc --> logger
   ingSvc --> prompts
@@ -267,6 +273,7 @@ flowchart TB
   ingSvc -.-> schema
   ingSvc -.-> scope
   ragSvc --> graphCtx
+  ragSvc --> llmReq
   ragSvc --> logger
   ragSvc --> prompts
   ragSvc -.-> schema
@@ -303,10 +310,6 @@ flowchart TB
   llmFactory --> llmOllama
   llmFactory --> llmCustom
   llmFactory --> llmHub
-  llmGemini -->|parses own output| payload
-  llmOllama -->|parses own output| payload
-  llmCustom -->|parses own output| payload
-  llmHub -->|parses own output| payload
   llmGemini ==> geminiApi
   llmOllama ==> ollamaApi
   llmCustom ==> httpApi
@@ -317,4 +320,4 @@ Notes on the graph:
 
 - `apiServer --> hitl` is a single helper import (`buildTriplets`); the API uses the HITL service itself through the services from `createMindMesh()`.
 - `graphReadService.js` and `graphSchema.js` imported `graphPayload.js` only for `toSnakeCase()`; since it moved to `shared/text.js`, the record parser is used only by ingestion, proposals and the LLM adapters.
-- `jobs/kgJobsService.js` and `ingestion/reviewSignals.js` import nothing from the project.
+- `ingestion/reviewSignals.js` imports nothing from the project; `jobs/kgJobsService.js` only `llm/llmRequests.ts`.

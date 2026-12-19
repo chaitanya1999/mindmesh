@@ -1,3 +1,5 @@
+import { generateAnswer } from "../llm/llmRequests.ts";
+
 const JOB_TYPES = new Set(["scanner", "nugget"]);
 
 function jobLabel(jobType) {
@@ -126,7 +128,7 @@ export class KgJobsService {
 		const startedAt = new Date().toISOString();
 		const anchorNode = await this.getAnchorNode(String(nodeId ?? "").trim());
 		const graph = await this.graphStore.expandFromNodes([anchorNode.id], depth);
-		const outputMarkdown = await this.llmProvider.generateAnswer({
+		const outputMarkdown = await generateAnswer(this.llmProvider, {
 			systemPrompt: this.systemPromptFor(jobType),
 			prompt: buildJobPrompt({
 				anchorNode,

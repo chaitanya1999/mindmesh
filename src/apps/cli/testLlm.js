@@ -3,6 +3,7 @@ import { parseArgs } from "./readInput.js";
 import { createLlmProvider } from "../../adapters/llm/providerFactory.js";
 import { buildExtractionPrompt, loadPrompts } from "../../core/prompts/promptRegistry.js";
 import { normalizeGraphPayload } from "../../core/ingestion/graphPayload.js";
+import { extractGraph } from "../../core/llm/llmRequests.ts";
 
 const SAMPLE_TEXT = "Booking Screen uses Permit Verification API. Permit Verification API validates customer permits during onboarding.";
 
@@ -46,7 +47,7 @@ async function main() {
 
 	const extracted = await runCheck("LLM graph extraction", async () => {
 		const text = args.textParts.join(" ").trim() || SAMPLE_TEXT;
-		const graph = await llmProvider.extractGraph({
+		const { graph } = await extractGraph(llmProvider, {
 			text,
 			systemPrompt: buildExtractionPrompt(prompts.extractionSystemTemplate, {
 				graphSchema: prompts.graphSchema,

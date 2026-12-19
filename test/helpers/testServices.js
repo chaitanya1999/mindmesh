@@ -5,7 +5,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseGraphExtraction } from "../../src/core/ingestion/graphPayload.js";
 import { hashPassword } from "../../src/core/admin/adminAuth.js";
 import { createMindMesh } from "../../src/bootstrap/createMindMesh.js";
 import { MemoryGraphStore, createMemoryVectorStore } from "./memoryStores.js";
@@ -30,19 +29,15 @@ export function records(...lines) {
 	return ["<start#$#$>", ...lines, "</end#$#$>"].join("\n");
 }
 
-// An LLM provider whose next answer is set by the test. Every request is recorded.
+// An LLM provider whose next answer is set by the test. Every request is recorded in order (extractions and
+// Ask answers alike); every request gets `nextResponse`.
 export function createScriptedLlm() {
 	return {
 		nextResponse: records(),
 		requests: [],
-		async extractGraphWithRawResponse(request) {
+		async generateText(request) {
 			this.requests.push(request);
-			return { rawResponse: this.nextResponse, graph: parseGraphExtraction(this.nextResponse) };
-		},
-		answerRequests: [],
-		async generateAnswer(request) {
-			this.answerRequests.push(request);
-			return "scripted answer";
+			return this.nextResponse;
 		},
 	};
 }
@@ -86,7 +81,6 @@ export function createTestServices({ mode = "auto", adminPassword = "", scope = 
 			vectorStore.reset();
 			llmProvider.nextResponse = records();
 			llmProvider.requests.length = 0;
-			llmProvider.answerRequests.length = 0;
 			services.ingestionService.ingestion.mode = mode;
 			writeSchema();
 		},

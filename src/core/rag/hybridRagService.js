@@ -3,6 +3,7 @@ import { createDebugLogger } from "../logging/debugLogger.js";
 import { loadGraphSchema } from "../schema/graphSchema.js";
 import { normalizeScopeFilter } from "../contracts/scope.ts";
 import { buildAnswerSystemPrompt } from "../prompts/promptRegistry.js";
+import { generateAnswer } from "../llm/llmRequests.ts";
 
 function formatConversationHistory(messages) {
 	return messages
@@ -311,7 +312,7 @@ export class HybridRagService {
 				debugLogger.section("Rendered Answer Prompt", answerPrompt);
 				
 				logAsk(debugLogger, "[ask] Sending answer prompt to LLM...");
-				const answer = await this.llmProvider.generateAnswer({
+				const answer = await generateAnswer(this.llmProvider, {
 					systemPrompt: this.prompts.answerSystemTemplate
 						? buildAnswerSystemPrompt(this.prompts.answerSystemTemplate, loadGraphSchema({ schema: this.prompts.graphSchema }))
 						: this.prompts.answerSystem,

@@ -21,7 +21,8 @@ HitlService.ingestText()                           src/core/proposals/hitlServic
        -> retrieveExistingContext()                Chroma queryNodes + Neo4j expandFromNodes
             -> retrievePendingHitlContext()        pending notes, parsed as unverified context
        -> buildExtractionPrompt()                  src/core/prompts/promptRegistry.js
-       -> extractGraphWithRawResponse()            src/adapters/llm/*Provider.js
+       -> extractGraphWithRawResponse()            extractGraph() (src/core/llm/llmRequests.ts): LlmProvider.generateText()
+                                                   (src/adapters/llm/*Provider.js), then parseGraphExtraction()
        -> prepareExtraction()                      reconcileExtractionWithPendingHitl() + normalizeGraphPayload()
                                                    + resolveGraphPayload() (src/core/ingestion/graphResolution.js)
   -> HitlService.submit()                          reviewReasons() gate
@@ -85,7 +86,7 @@ HybridRagService.answer()                          src/core/rag/hybridRagService
   -> ChromaVectorStore.queryNodes() -> Neo4jGraphStore.expandFromNodes()
   -> optional queryHitlNotes() for unverified context
   -> formatGraphContext()                          src/core/rag/graphContext.js
-  -> LLM generateAnswer()                          system prompt: buildAnswerSystemPrompt() (promptRegistry.js),
+  -> generateAnswer() (src/core/llm/llmRequests.ts) system prompt: buildAnswerSystemPrompt() (promptRegistry.js),
                                                    project guidance from the schema file per question
 ```
 

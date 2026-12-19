@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 // Layer rules for src/ (docs/architecture.md):
-//   apps -> bootstrap -> core + adapters; adapters -> core (domain helpers); every layer -> shared.
+//   apps -> bootstrap -> core + adapters; adapters -> core/contracts only; every layer -> shared.
 //   core never imports an adapter, an app or the composition root; shared imports nothing from the project;
 //   the browser code (apps/web) imports only itself and shared.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -75,6 +75,16 @@ describe("layer boundaries", () => {
 				}
 			}
 		}
+		assert.deepEqual(violations, []);
+	});
+
+	it("adapters import nothing from core except core/contracts", () => {
+		const violations = files
+			.map((file) => path.relative(ROOT, file).split(path.sep).join("/"))
+			.filter((from) => layerOf(from) === "adapters")
+			.flatMap((from) => projectImports(path.join(ROOT, from))
+				.filter((target) => layerOf(target) === "core" && !target.startsWith("src/core/contracts/"))
+				.map((target) => `${from} -> ${target}`));
 		assert.deepEqual(violations, []);
 	});
 

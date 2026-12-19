@@ -267,12 +267,31 @@ const serviceSchemaDir = await fs.mkdtemp(path.join(os.tmpdir(), "kg-schema-"));
 const serviceSchemaPath = path.join(serviceSchemaDir, "graphSchema.json");
 await fs.writeFile(serviceSchemaPath, `${JSON.stringify(serviceGraphSchema, null, "\t")}\n`, "utf8");
 const serviceGraphSchemaConfig = { path: serviceSchemaPath };
+// The fakes below describe the model's answer as an extraction (graph object) or as raw text; asTextLlm() turns
+// either into a text-only LLM provider (LlmProvider.generateText), so core parses the records as in production.
+function asTextLlm(fake) {
+	return {
+		async generateText(request) {
+			if (fake.extractGraphWithRawResponse) {
+				return (await fake.extractGraphWithRawResponse(request)).rawResponse;
+			}
+			const extraction = await fake.extractGraph(request);
+			const byName = (record) => ({ ...record, sourceId: record.sourceName ?? record.sourceId, targetId: record.targetName ?? record.targetId });
+			return formatGraphRecords({
+				...extraction,
+				relations: (extraction.relations ?? []).map(byName),
+				relationDeletes: (extraction.relationDeletes ?? []).map(byName),
+			});
+		},
+	};
+}
+
 let capturedVectorQuery = null;
 let capturedGraphExpansion = null;
 let capturedExtractionRequest = null;
 let indexedGraph = null;
 const service = new IngestionService({
-	llmProvider: {
+	llmProvider: asTextLlm({
 		async extractGraph(request) {
 			capturedExtractionRequest = request;
 			return {
@@ -283,7 +302,7 @@ const service = new IngestionService({
 				schemaSuggestions: { nodeTypes: [], relationshipTypes: [] },
 			};
 		},
-	},
+	}),
 	graphStore: {
 		async getExistingNodeIds() {
 			return [];
@@ -332,7 +351,7 @@ assert(indexedGraph?.nodes?.[0]?.id === "node:bob_2", "Ingestion service did not
 
 let pendingContextExtractionRequest = null;
 const pendingContextService = new IngestionService({
-	llmProvider: {
+	llmProvider: asTextLlm({
 		async extractGraph(request) {
 			pendingContextExtractionRequest = request;
 			return {
@@ -341,7 +360,7 @@ const pendingContextService = new IngestionService({
 				schemaSuggestions: { nodeTypes: [], relationshipTypes: [] },
 			};
 		},
-	},
+	}),
 	graphStore: {
 		async getExistingNodeIds() {
 			return [];
@@ -404,11 +423,11 @@ const mutationExtraction = {
 	schemaSuggestions: { nodeTypes: [], relationshipTypes: [] },
 };
 const mutationService = new IngestionService({
-	llmProvider: {
+	llmProvider: asTextLlm({
 		async extractGraph() {
 			return structuredClone(mutationExtraction);
 		},
-	},
+	}),
 	graphStore: {
 		async getExistingNodeIds(ids) {
 			// permit_api is an existing node that the extracted relation references without a node record.
@@ -591,11 +610,11 @@ assert((await listingStore.listHitlNotes({ limit: 0 })).length === 4, "limit 0 s
 function autoModeService(extraction, existingNodeIds = []) {
 	const calls = { stored: null, applied: null };
 	const autoService = new IngestionService({
-		llmProvider: {
+		llmProvider: asTextLlm({
 			async extractGraph() {
 				return structuredClone(extraction);
 			},
-		},
+		}),
 		graphStore: {
 			async getExistingNodeIds(ids) {
 				return ids.filter((id) => existingNodeIds.includes(id));
@@ -662,7 +681,7 @@ assert(cleanUpdateAuto.calls.applied?.nodes?.[0]?.id === "node:xyz_screen" && cl
 let hitlStoredNote = null;
 let hitlGraphTouched = false;
 const hitlService = new IngestionService({
-	llmProvider: {
+	llmProvider: asTextLlm({
 		async extractGraphWithRawResponse() {
 			return {
 				rawResponse: "<start#$#$>\nNODE_CREATE|draft_screen|Draft Screen|screen||\n<end#$#$>",
@@ -673,7 +692,7 @@ const hitlService = new IngestionService({
 				},
 			};
 		},
-	},
+	}),
 	graphStore: {
 		async getExistingNodeIds() {
 			return [];
@@ -718,7 +737,7 @@ assert(hitlGraphTouched === false, "HITL ingestion should not apply graph mutati
 let forcedHitlStoredNote = null;
 let forcedHitlGraphTouched = false;
 const forcedHitlService = new IngestionService({
-	llmProvider: {
+	llmProvider: asTextLlm({
 		async extractGraph() {
 			return {
 				nodes: [{ name: "mystery_box", label: "Mystery Box", type: "hallucinated_widget", description: "" }],
@@ -726,7 +745,7 @@ const forcedHitlService = new IngestionService({
 				schemaSuggestions: { nodeTypes: [], relationshipTypes: [] },
 			};
 		},
-	},
+	}),
 	graphStore: {
 		async getExistingNodeIds() {
 			return [];
@@ -769,7 +788,7 @@ assert(forcedHitlGraphTouched === false, "Forced HITL should not apply graph mut
 
 let duplicatePendingHitlStoredNote = null;
 const duplicatePendingHitlService = new IngestionService({
-	llmProvider: {
+	llmProvider: asTextLlm({
 		async extractGraphWithRawResponse() {
 			return {
 				rawResponse: [
@@ -791,7 +810,7 @@ const duplicatePendingHitlService = new IngestionService({
 				},
 			};
 		},
-	},
+	}),
 	graphStore: {
 		async getExistingNodeIds() {
 			return [];
@@ -893,14 +912,14 @@ assert(rejectedApplyTouchedGraph === false, "A rejected apply must not touch the
 
 const failingLogDir = await fs.mkdtemp(path.join(os.tmpdir(), "kg-ingest-debug-"));
 const failingService = new IngestionService({
-	llmProvider: {
+	llmProvider: asTextLlm({
 		async extractGraph() {
 			return {
 				nodes: [{ name: "bob", label: "Bob", type: "person", description: "" }],
 				relations: [],
 			};
 		},
-	},
+	}),
 	graphStore: {
 		async getExistingNodeIds() {
 			return [];

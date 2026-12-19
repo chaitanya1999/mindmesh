@@ -1,4 +1,3 @@
-import { parseGraphExtraction } from "../../core/ingestion/graphPayload.js";
 
 function trimTrailingSlash(value) {
 	return String(value ?? "").replace(/\/$/, "");
@@ -120,37 +119,6 @@ export class OllamaProvider {
 		}
 
 		return extractOllamaText(body);
-	}
-
-	async extractGraphWithRawResponse({ text, systemPrompt, prompt, debugLogger }) {
-		const extractionPrompt = prompt ?? `Extract graph data from this text:\n\n${text}`;
-		const responseText = await this.generateText({
-			systemPrompt,
-			prompt: extractionPrompt,
-		});
-
-		debugLogger?.section("Raw LLM Extraction Response", responseText);
-
-		return {
-			graph: parseGraphExtraction(responseText),
-			rawResponse: responseText,
-		};
-	}
-
-	async extractGraph(options) {
-		return (await this.extractGraphWithRawResponse(options)).graph;
-	}
-
-	async generateAnswer({ systemPrompt, context, query, prompt, debugLogger }) {
-		const answerPrompt = prompt ?? `Graph context:\n${context}\n\nQuestion: ${query}\n\nAnswer:`;
-		const responseText = await this.generateText({
-			systemPrompt,
-			prompt: answerPrompt,
-		});
-
-		debugLogger?.section("Raw LLM Answer Response", responseText);
-
-		return responseText;
 	}
 
 	async verifyConnectivity() {

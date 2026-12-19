@@ -1083,12 +1083,14 @@ Ingest responses include `triplets` formatted as:
 
 ## Provider Interfaces
 
-LLM providers should implement:
+The contracts are TypeScript interfaces in `src/core/contracts/` (`stores.ts`, `providers.ts`, `records.ts`); `test/contracts.typecheck.ts` checks at compile time that every adapter has every method.
 
-- `generateText({ systemPrompt, prompt })`
-- `extractGraph({ text, systemPrompt })`
-- `generateAnswer({ systemPrompt, context, query })`
-- optionally `extractGraphWithRawResponse({ text, systemPrompt, prompt, debugLogger })`, returning `{ graph, rawResponse }`. All current providers implement it; ingestion and regeneration use it so the stored HITL proposal is the model's exact output.
+LLM providers (`LlmProvider`) only send text and return the model's text:
+
+- `generateText({ systemPrompt, prompt, debugLogger })` returning the response text (`debugLogger` is optional; a provider may log its request to it)
+- optionally `verifyConnectivity()`
+
+Core builds the extraction and answer requests, logs the raw response, and parses the extraction records (`src/core/llm/llmRequests.ts`: `extractGraph()` returns `{ graph, rawResponse }`, so the stored HITL proposal is the model's exact output; `generateAnswer()`).
 
 Graph stores should implement the methods currently used by CLIs and services:
 

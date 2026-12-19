@@ -1,4 +1,3 @@
-import { parseGraphExtraction } from "../../core/ingestion/graphPayload.js";
 
 function buildPrompt({ systemPrompt, prompt }) {
 	return [systemPrompt, prompt].filter(Boolean).join("\n\n");
@@ -107,39 +106,5 @@ export class CustomHttpProvider {
 		// console.log('%%%% ' + llmText);
 
 		throw new Error("Custom LLM response did not contain a non-thought text part.");
-	}
-
-	async extractGraphWithRawResponse({ text, systemPrompt, prompt, debugLogger }) {
-		const extractionPrompt = prompt ?? `Extract graph data from this text:\n\n${text}`;
-		const responseText = await this.generateText({
-			systemPrompt,
-			prompt: extractionPrompt,
-		});
-
-		// const responseText = this.extractCustomHttpText(response);
-
-		debugLogger?.section("Raw LLM Extraction Response", responseText);
-
-		return {
-			graph: parseGraphExtraction(responseText),
-			rawResponse: responseText,
-		};
-	}
-
-	async extractGraph(options) {
-		return (await this.extractGraphWithRawResponse(options)).graph;
-	}
-
-	async generateAnswer({ systemPrompt, context, query, prompt, debugLogger }) {
-		const answerPrompt = prompt ?? `Graph context:\n${context}\n\nQuestion: ${query}\n\nAnswer:`;
-		let responseText = await this.generateText({
-			systemPrompt,
-			prompt: answerPrompt,
-		});
-		// const responseText = this.extractCustomHttpText(response);
-
-		debugLogger?.section("Raw LLM Answer Response", responseText);
-
-		return responseText;
 	}
 }

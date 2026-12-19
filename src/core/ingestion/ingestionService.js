@@ -1,4 +1,5 @@
 import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "./graphPayload.js";
+import { extractGraph } from "../llm/llmRequests.ts";
 import { toSnakeCase } from "../../shared/text.js";
 import { resolveGraphPayload } from "./graphResolution.js";
 import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.js";
@@ -319,31 +320,13 @@ export class IngestionService {
 	}
 
 	async extractGraphWithRawResponse({ text, extractionPrompt, debugLogger }) {
-		if (typeof this.llmProvider.extractGraphWithRawResponse === "function") {
-			const result = await this.llmProvider.extractGraphWithRawResponse({
-				text,
-				systemPrompt: extractionPrompt,
-				prompt: "",
-				debugLogger,
-			});
-
-			return {
-				extractedGraph: result.graph,
-				rawResponse: result.rawResponse ?? "",
-			};
-		}
-
-		const extractedGraph = await this.llmProvider.extractGraph({
+		const { graph, rawResponse } = await extractGraph(this.llmProvider, {
 			text,
 			systemPrompt: extractionPrompt,
 			prompt: "",
 			debugLogger,
 		});
-
-		return {
-			extractedGraph,
-			rawResponse: "",
-		};
+		return { extractedGraph: graph, rawResponse };
 	}
 
 	// Reconciles an extraction with pending HITL proposals, normalizes it, and checks it against the graph.
