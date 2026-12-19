@@ -1,4 +1,4 @@
-import { toSnakeCase } from "../ingestion/graphPayload.js";
+import { toSnakeCase } from "../../shared/text.js";
 import { formatFieldGuidance, loadGraphSchema } from "../schema/graphSchema.js";
 import { normalizeScopeFilter, scopeDimensions } from "../schema/scope.js";
 

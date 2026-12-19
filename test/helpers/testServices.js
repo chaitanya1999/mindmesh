@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseGraphExtraction } from "../../src/core/ingestion/graphPayload.js";
 import { hashPassword } from "../../src/core/admin/adminAuth.js";
-import { createMindMesh } from "../../src/core/mindmesh.js";
+import { createMindMesh } from "../../src/bootstrap/createMindMesh.js";
 import { MemoryGraphStore, createMemoryVectorStore } from "./memoryStores.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");

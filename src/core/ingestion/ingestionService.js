@@ -1,4 +1,5 @@
-import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, toSnakeCase } from "./graphPayload.js";
+import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "./graphPayload.js";
+import { toSnakeCase } from "../../shared/text.js";
 import { resolveGraphPayload } from "./graphResolution.js";
 import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.js";
 import { buildExtractionPrompt } from "../prompts/promptRegistry.js";

@@ -1,3 +1,4 @@
+import { toSnakeCase } from "../../../shared/text.js";
 import { parseScope } from "./scope.js";
 
 const START_MARKERS = new Set(["<start#$#$>", "start#$#$"]);
@@ -60,15 +61,6 @@ function encodePipelineField(value) {
 export function truncateText(value, length = 34) {
 	const text = String(value ?? "");
 	return text.length > length ? `${text.slice(0, length - 1)}...` : text;
-}
-
-export function toSnakeCase(value) {
-	return String(value ?? "")
-		.trim()
-		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "_")
-		.replace(/^_+|_+$/g, "");
 }
 
 export function relationLabel(relation) {

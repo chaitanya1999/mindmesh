@@ -1,14 +1,6 @@
 import crypto from "node:crypto";
+import { toSnakeCase } from "../../shared/text.js";
 import { formatScope, mergeScope, parseScope, scopeDimensions, scopeEnabled, scopeProblems } from "../schema/scope.js";
-
-export function toSnakeCase(value) {
-	return String(value ?? "")
-		.trim()
-		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "_")
-		.replace(/^_+|_+$/g, "");
-}
 
 function normalizeNodeName(value) {
 	return toSnakeCase(String(value ?? "").trim().replace(/^node:/i, ""));
