@@ -19,8 +19,6 @@ const ALLOWED = new Map([
 	["src/adapters/neo4j/neo4jGraphStore.js", "the Neo4j store implementation"],
 	["src/adapters/chroma/chromaVectorStore.js", "the Chroma store implementation"],
 	["src/apps/cli/clearChroma.js", "maintenance command that wipes Chroma collections"],
-	["src/mcp/smokeTest.js", "removes its own throwaway smoke-test nodes"],
-	["src/cli/testParser.js", "unit tests that call fake stores"],
 ]);
 
 function sourceFiles(directory) {

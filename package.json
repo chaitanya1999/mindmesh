@@ -11,7 +11,7 @@
 		"kg:web": "npm run kg:web:build && node src/apps/api/server.js",
 		"kg:test-db": "node src/apps/cli/testConnections.js",
 		"kg:test-llm": "node src/apps/cli/testLlm.js",
-		"kg:test-parser": "node src/cli/testParser.js",
+		"kg:test-parser": "node test/testParser.js",
 		"kg:clear-chroma": "node src/apps/cli/clearChroma.js",
 		"kg:reindex-vectors": "node src/apps/cli/reindexVectors.js -- --fresh",
 		"kg:admin:password": "node src/apps/cli/adminPassword.js",

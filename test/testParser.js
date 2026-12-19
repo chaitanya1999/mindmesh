@@ -1,18 +1,18 @@
-import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, validatePropertyConstraints } from "../core/ingestion/graphPayload.js";
-import { resolveGraphPayload } from "../core/ingestion/graphResolution.js";
-import { ChromaVectorStore } from "../adapters/chroma/chromaVectorStore.js";
-import { formatFieldGuidance, formatSchemaCatalog } from "../core/schema/graphSchema.js";
-import { IngestionService } from "../core/ingestion/ingestionService.js";
-import { HitlService } from "../core/proposals/hitlService.js";
-import { countReviewSignals } from "../core/ingestion/reviewSignals.js";
+import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, validatePropertyConstraints } from "../src/core/ingestion/graphPayload.js";
+import { resolveGraphPayload } from "../src/core/ingestion/graphResolution.js";
+import { ChromaVectorStore } from "../src/adapters/chroma/chromaVectorStore.js";
+import { formatFieldGuidance, formatSchemaCatalog } from "../src/core/schema/graphSchema.js";
+import { IngestionService } from "../src/core/ingestion/ingestionService.js";
+import { HitlService } from "../src/core/proposals/hitlService.js";
+import { countReviewSignals } from "../src/core/ingestion/reviewSignals.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { applyPlaceholders, getConfig, readReplacementsFile } from "../core/config.js";
-import { buildExtractionPrompt, loadPrompts } from "../core/prompts/promptRegistry.js";
-import { formatExtractionGraphContext } from "../core/rag/graphContext.js";
-import { buildOllamaMessages, extractOllamaText, OllamaProvider } from "../adapters/llm/ollamaProvider.js";
-import { buildHubMessages, extractHubChatContent } from "../adapters/llm/hubChatProvider.js";
+import { applyPlaceholders, getConfig, readReplacementsFile } from "../src/core/config.js";
+import { buildExtractionPrompt, loadPrompts } from "../src/core/prompts/promptRegistry.js";
+import { formatExtractionGraphContext } from "../src/core/rag/graphContext.js";
+import { buildOllamaMessages, extractOllamaText, OllamaProvider } from "../src/adapters/llm/ollamaProvider.js";
+import { buildHubMessages, extractHubChatContent } from "../src/adapters/llm/hubChatProvider.js";
 
 const customGraph = [
 	"NODE|booking_screen|Booking Screen|screen|Screen that captures booking details.",
