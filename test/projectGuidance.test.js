@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { buildAnswerSystemPrompt, buildExtractionPrompt } from "../src/prompts/promptRegistry.js";
-import { formatProjectGuidance } from "../src/schema/graphSchema.js";
-import { createApp } from "../src/server/server.js";
+import { buildAnswerSystemPrompt, buildExtractionPrompt } from "../src/core/prompts/promptRegistry.js";
+import { formatProjectGuidance } from "../src/core/schema/graphSchema.js";
+import { createApp } from "../src/apps/api/server.js";
 import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.js";
 
 const GUIDANCE = ["The project is a made-up field-service app.", "Business units are service trades."];

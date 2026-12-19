@@ -4,7 +4,7 @@ Planned work that is not started. Each item is written so a fresh session can re
 
 The user's own brainstorm list is `TODO.md` (scratch, user-owned; do not edit it). This file collects every planned item and idea from it, from the October v2 planning chat, and from the October architecture review (`AI-Review-2026-10-12.md`, committed for reference), so those notes are not needed to resume work. Refer to items by title, not number; numbers change when the file is reordered.
 
-Status legend: **Next** (resume this first), **Planned** (direction agreed), **Idea** (needs a decision before planning), **Deferred** (owner chose to wait).
+Status legend: **In progress** (started; see `activeContext.md`), **Next** (resume this first), **Planned** (direction agreed), **Idea** (needs a decision before planning), **Deferred** (owner chose to wait).
 
 ---
 
@@ -19,12 +19,12 @@ Status legend: **Next** (resume this first), **Planned** (direction agreed), **I
 
 ## Order (agreed 2026-12-12)
 
-**Phase 0: cleanup**: done (Sigma renderer removed, safe schema file writes).
+**Done so far** (details in `activeContext.md` and git history): identifying details removed and project guidance from the schema (`2cc5919`, 2026-12-12); Phase 0 cleanup, the Sigma renderer removed and safe schema file writes (`9198fc6`, 2026-12-19); Phase 1 step 1, the folder restructure into `src/core`, `src/adapters`, `src/apps` (branch `refactor/folder-restructure`, 2026-12-19, merged into `master`; layout in README Important Files and codeMap). The two script-style checks moved to `test/` as they are (`test/testParser.js`, `test/mcpSmokeTest.js`); splitting them is part of Modularize the backend. On the same branch: the composition root moved to `src/bootstrap/createMindMesh.js` and generic helpers to `src/shared/`, with `test/layers.test.js` enforcing the layer rules (2026-12-19).
 
 **Phase 1: restructure and TypeScript** (no new features; tests green after every step)
 
-1. Folder restructure (moves only): **Next**.
-2. Backend TypeScript and store contracts.
+1. ~~Folder restructure (moves only)~~: done.
+2. Backend TypeScript and store contracts: **Next**.
 3. Modularize the backend.
 4. Split `App()` into hooks and pages (only if Preact stays; see UI revamp).
 
@@ -42,27 +42,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 ---
 
-## Folder restructure: **Next**
-
-**Goal.** A clearer structure before the TypeScript conversion. Moves only: no logic changes, no renames to `.ts` yet.
-
-```text
-core/       ingestion, rag, schema, proposals, contracts
-adapters/   neo4j, chroma, sqlite, embedding, llm
-apps/api/   Express server
-apps/mcp/   MCP server
-apps/cli/   commands only; smoke tests to tests/
-apps/web/   frontend
-prompts/  schema/  skills/  docs/
-```
-
-**Steps.** On a branch, one module per commit: `git mv` the files, fix the imports, run `npm test`, `npm run kg:test-parser` and the bundle build. Keep each commit a pure move so git's rename detection keeps the history. Update `package.json` scripts, codeMap paths and README paths in the same commits.
-
-**Done when.** Nothing is left under the old folders; all tests pass; the MCP tool list and the web routes are unchanged.
-
----
-
-## Backend TypeScript and store contracts: **Planned**
+## Backend TypeScript and store contracts: **Next**
 
 **Goal.** The whole backend in TypeScript: server, services, stores, MCP server, CLIs and tests. The frontend is a separate decision tied to the UI framework (see Frontend TypeScript). Store contracts come first, and stores declare what they can do, so new stores (SQLite, JSON) can be written safely and the MCP server, API and UI offer only what the configured stores support.
 
@@ -77,9 +57,10 @@ prompts/  schema/  skills/  docs/
 3. Capabilities: each store exposes `capabilities` (for example `cypher`, `semanticSearch`, `fullTextSearch`, `paths`, `relationSearch`). Core methods are required; capability methods are optional.
 4. `createMcpServer` registers only the tools whose capabilities exist (`query_cypher` needs `cypher`, `search_relations` needs `relationSearch`, ...); the HTTP API answers 501 for the rest and reports capabilities so the UI hides them (admin query console, Cypher tab); the MCP server instructions are built from the capabilities (no fixed "Neo4j + Chroma").
 5. Lazy drivers: the provider factories `import()` only the configured provider, so `neo4j-driver`, `chromadb` and the embedding SDKs are needed only when configured (move them to `optionalDependencies`). `createMindMesh()` becomes async; every entry point awaits it.
-6. Convert the rest, one module per commit (adapters, core, apps, then tests): rename to `.ts`, add types against the contracts, fix imports. No behavior change.
+6. Remaining layer edges (listed in `docs/architecture.md`; the composition root already moved to `src/bootstrap` and generic helpers to `src/shared`, 2026-12-19). Adapters depending on core is the intended direction (they implement what core defines), but only on the domain model: the contract types and the scope rules (`scope.js`) go to `src/core/domain/`, and adapters import nothing else from core. The LLM providers return raw text and core parses it with `parseGraphExtraction()` (parsing records is domain logic, not transport). `clearChroma.js` goes through the vector store instead of the `chromadb` client. Tighten `test/layers.test.js` to match.
+7. Convert the rest, one module per commit (adapters, core, apps, then tests): rename to `.ts`, add types against the contracts, fix imports. No behavior change.
 
-**Done when.** No `.js` left in the backend or tests; `npm test` and `npm run typecheck` pass; a test proves a store without `cypher` hides `query_cypher`; the MCP tool list is unchanged for Neo4j + Chroma; README (Provider Interfaces, commands) and codeMap updated.
+**Done when.** No `.js` left in the backend or tests; `npm test` and `npm run typecheck` pass; a test proves a store without `cypher` hides `query_cypher`; the MCP tool list is unchanged for Neo4j + Chroma; no adapter imports from core except `src/core/domain/`; README (Provider Interfaces, commands), codeMap and `docs/architecture.md` updated.
 
 ---
 
@@ -91,26 +72,26 @@ prompts/  schema/  skills/  docs/
 
 - `hitlService.js` (1,119): proposal listing and parsing, review decisions, regeneration, direct edits.
 - `neo4jGraphStore.js` (1,031): reads, writes, search, admin queries.
-- `mcp/server.js` (792): one file per tool group (search, graph, proposals, schema), instructions built separately.
+- `apps/mcp/server.js` (792): one file per tool group (search, graph, proposals, schema), instructions built separately.
 - `graphPayload.js` (743): parsing, normalization, validation.
 - `server/server.js` (596): one route file per area (graph, ask, ingest, hitl, schema, jobs, admin).
-- `src/cli/testParser.js` (1,057): move its assertions into `test/` and keep only what is a CLI (`TESTS` in `TODO.md`).
+- `test/testParser.js` (1,057; moved as it is from `src/cli/` by the folder restructure): split its assertions into proper `test/*.test.js` files and delete it (`TESTS` in `TODO.md`). Same for `test/mcpSmokeTest.js` if a part of it fits the unit tests; the live smoke test itself stays.
 
 **Rules.** No behavior change; one split per commit; `npm test`, `npm run typecheck` and the parser checks after each. Service boundaries stay as in `core.md` (transport, `HitlService`, `GraphWriteService`, `IngestionService`). Update codeMap in the same commits.
 
-**Done when.** No backend file over about 400 lines without a reason; MCP tool list, API routes and test results unchanged; live smoke test (`node src/mcp/smokeTest.js` or its new path) passes against the real stores.
+**Done when.** No backend file over about 400 lines without a reason; MCP tool list, API routes and test results unchanged; live smoke test (`node test/mcpSmokeTest.js`) passes against the real stores.
 
 ---
 
 ## Split `App()` into hooks and pages: **Planned**
 
-**Goal.** `src/server/public/app.js` still holds a ~1,700-line `App()` with about 40 `useState` hooks and 50 handlers for every route. Components were already moved into one file each (commit `5a1fefd`); this is the second phase. `MODULARIZE EVERYTHING` in `TODO.md`.
+**Goal.** `src/apps/web/app.js` (before the folder restructure `src/apps/web/app.js`) still holds a ~1,700-line `App()` with about 40 `useState` hooks and 50 handlers for every route. Components were already moved into one file each (commit `5a1fefd`); this is the second phase. `MODULARIZE EVERYTHING` in `TODO.md`.
 
 **Only if Preact stays** (see UI revamp); a new framework replaces this work.
 
 **Why.** The owner must be able to read and own the frontend. A single huge component makes every HITL or UI change risky.
 
-**Target structure** (inside `src/server/public`; moves under `apps/web/` with the folder restructure):
+**Target structure** (inside `src/apps/web`):
 
 ```text
 app.js                     render(<App/>) + route switch only (~40 lines)
@@ -126,7 +107,8 @@ hooks/
   useWorkspaceResize.js    divider drag/keyboard/snap/reset
   useUserName.js           workspace user name and HITL reviewer name
 lib/pipelineDraft.js       pipeline editing helpers still in app.js (updatePipelineNode, ...);
-                           merge duplicates with lib/hitlProposal.js (decodePipelineField, toSnakeCase, ...)
+                           merge duplicates with lib/hitlProposal.js (decodePipelineField, ...); toSnakeCase
+                           already comes from src/shared/text.js
 components/graph/GraphView.js   wraps NeoVis; replaces the four repeated NeoVisGraphPreview blocks in App
 pages/
   WorkspaceLayout.js       graph | divider | side panel shell shared by all routes

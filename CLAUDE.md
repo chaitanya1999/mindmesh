@@ -20,7 +20,7 @@ Keep the docs single-sourced. Never copy the same fact into two files:
 | Change | Update |
 |---|---|
 | Behavior, data model, API, config, commands | `README.md` |
-| Files, functions, or call chains moved or added | `MEMORY_BANK/codeMap.md` |
+| Files, functions, or call chains moved or added | `MEMORY_BANK/codeMap.md`; `docs/architecture.md` when a file is added or moved, or an import crosses a layer |
 | A hard rule or a design reason | `MEMORY_BANK/core.md` |
 | Task progress | `MEMORY_BANK/activeContext.md` |
 | Future work with an agreed direction | `MEMORY_BANK/roadmap.md` |
@@ -33,7 +33,7 @@ Before finishing, check that every doc you touched still matches the code.
 
 - Do not commit or push unless the user asks.
 - Never stage `config.json`, `claude-chat.md`, or `mindmesh-v2-handoff.md`; they are local-only.
-- `src/server/public/app.bundle.js` is a build output and gitignored; `npm run kg:web` builds it before starting the server. Run `npm run kg:web:build` to check that UI changes bundle.
+- `src/apps/web/app.bundle.js` is a build output and gitignored; `npm run kg:web` builds it before starting the server. Run `npm run kg:web:build` to check that UI changes bundle.
 - `config.json` and `config.replacements.json` are gitignored local files; changes to the config shape go in `config.example.json`.
 - End commit messages with the attribution line given by the session, if any.
 
@@ -42,7 +42,7 @@ Before finishing, check that every doc you touched still matches the code.
 - `npm test` and `npm run kg:test-parser` need no services; `kg:test-db` and `kg:test-llm` need Neo4j, Chroma, and the configured LLM.
 - `npm test` runs `test/*.test.js` with `node:test`: the real web app (`createApp`) and MCP server (`createMcpServer`) over `test/helpers/memoryStores.js` (an in-memory graph store, and the real `ChromaVectorStore` on a fake Chroma client). New tests that need services go there instead of `testParser.js`.
 - There is no lint config in the repo. ESLint `no-undef` is the reliable way to catch missing imports in the frontend, because esbuild does not report undefined identifiers.
-- When testing against the user's real databases, use throwaway ids (for example `zztest_*`), delete them afterwards, and confirm the graph and HITL counts are unchanged. `node src/mcp/smokeTest.js` writes throwaway data and cleans it up itself.
+- When testing against the user's real databases, use throwaway ids (for example `zztest_*`), delete them afterwards, and confirm the graph and HITL counts are unchanged. `node test/mcpSmokeTest.js` writes throwaway data and cleans it up itself.
 - The user's web server runs on port 3000. Start test servers on another port (`KG_WEB_PORT=3100`) and stop them afterwards.
 - Scripts that open their own Neo4j session must pass `graph.neo4j.database`; the configured database may not be the default one.
 

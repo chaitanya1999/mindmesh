@@ -15,19 +15,17 @@ const WRITE_CALL = /[sS]tore\.(applyGraph|upsertNode|deleteNode|upsertRelation|d
 
 // Files allowed to write directly, each with the reason.
 const ALLOWED = new Map([
-	["src/graph/graphWriteService.js", "the gate itself"],
-	["src/graph/neo4jGraphStore.js", "the Neo4j store implementation"],
-	["src/vector/chromaVectorStore.js", "the Chroma store implementation"],
-	["src/cli/clearChroma.js", "maintenance command that wipes Chroma collections"],
-	["src/mcp/smokeTest.js", "removes its own throwaway smoke-test nodes"],
-	["src/cli/testParser.js", "unit tests that call fake stores"],
+	["src/core/graph/graphWriteService.js", "the gate itself"],
+	["src/adapters/neo4j/neo4jGraphStore.js", "the Neo4j store implementation"],
+	["src/adapters/chroma/chromaVectorStore.js", "the Chroma store implementation"],
+	["src/apps/cli/clearChroma.js", "maintenance command that wipes Chroma collections"],
 ]);
 
 function sourceFiles(directory) {
 	return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
 		const fullPath = path.join(directory, entry.name);
 		if (entry.isDirectory()) {
-			return entry.name === "public" ? [] : sourceFiles(fullPath);
+			return entry.name === "web" ? [] : sourceFiles(fullPath);
 		}
 		return entry.name.endsWith(".js") ? [fullPath] : [];
 	});

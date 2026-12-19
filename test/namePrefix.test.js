@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { createApp } from "../src/server/server.js";
+import { createApp } from "../src/apps/api/server.js";
 import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.js";
 
 const PREFIX_SCHEMA = {

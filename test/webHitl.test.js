@@ -2,7 +2,7 @@
 // manual proposals from the main page, and direct reviewer edits.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { createApp } from "../src/server/server.js";
+import { createApp } from "../src/apps/api/server.js";
 import { createTestServices, node, records, relation, relationId, startHttp } from "./helpers/testServices.js";
 
 const services = createTestServices({ mode: "hitl" });
