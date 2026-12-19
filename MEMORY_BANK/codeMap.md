@@ -93,7 +93,7 @@ Prompts: `prompts/answer-system.md`, `prompts/context-format.md`.
 
 README: Graph Schema.
 
-- Load and format: `src/schema/graphSchema.js` (`loadGraphSchema`, `formatSchemaCatalog` -> `{{GRAPH_SCHEMA}}`, `formatFieldGuidance` -> `{{FIELD_GUIDANCE}}`, `formatProjectGuidance` -> `{{PROJECT_GUIDANCE}}` (extraction and answer prompts), `mergeSchemaTypes`, `saveEditableGraphSchema`).
+- Load and format: `src/schema/graphSchema.js` (`loadGraphSchema`, `formatSchemaCatalog` -> `{{GRAPH_SCHEMA}}`, `formatFieldGuidance` -> `{{FIELD_GUIDANCE}}`, `formatProjectGuidance` -> `{{PROJECT_GUIDANCE}}` (extraction and answer prompts), `mergeSchemaTypes`, `saveEditableGraphSchema`). Writes: `writeFileAtomic()` (temp file + rename, retried on Windows lock errors) for all three writers; stale-save check `schemaContentHash()` in `readEditableGraphSchema` / `saveEditableGraphSchema({ expectedHash })`, sent by `SchemaPanel` through `PUT /api/schema` (required there: 428 without it, 409 when stale; `SchemaPanel` disables Save when the load had no hash).
 - Validation: `normalizeGraphPayload()` and optional `validatePropertyConstraints()` in `src/ingestion/graphPayload.js`.
 - Name prefixes (`nodeTypes[].namePrefix`): kept and validated by `normalizeEntry()` / `normalizeTypeEntries()`, rendered by `formatTypeList()`, helpers `nodeNamePrefix()` / `withNamePrefix()` (all `graphSchema.js`); marked by `normalizeGraphPayload()` (`missingNamePrefix`, from `buildSchemaRules().namePrefixes`), enforced for new nodes by `resolveGraphPayload()` (`graphResolution.js`); derived names in `normalizeManualNode()` (`hitlService.js`) and `NodeForm.js` (`nodeTypePrefixes` prop from `app.js`); editor column in `components/schema/SchemaEntryList.js` (`showNamePrefix`). Tests: `test/namePrefix.test.js`.
 - Editor: `GET`/`PUT /api/schema`, `components/schema/`.
@@ -146,7 +146,7 @@ README: Configuration, Debug Logging.
 README: Web UI.
 
 - Server: `src/server/server.js` (HTTP only: routes, uploads, static files; `createApp(services)`; port from `KG_WEB_PORT` / `PORT`). Tests: `test/webIngest.test.js`, `test/webHitl.test.js`.
-- Frontend (`src/server/public`): `app.js` (App state, handlers, routes; `/admin` renders `AdminApp` instead); `components/common`, `graph` (`NeoVisGraphPreview` default, `GraphPreview` Sigma, `graphStyle.js`), `chat`, `entity`, `hitl`, `schema`, `jobs`, `admin`; `lib/` (`api.js`, `graphData.js`, `utils.js`, `hitlProposal.js`); `styles.css`.
+- Frontend (`src/server/public`): `app.js` (App state, handlers, routes; `/admin` renders `AdminApp` instead); `components/common`, `graph` (`NeoVisGraphPreview`, `GraphPanelHeader`, `graphStyle.js`), `chat`, `entity`, `hitl`, `schema`, `jobs`, `admin`; `lib/` (`api.js`, `graphData.js`, `utils.js`, `hitlProposal.js`); `styles.css`.
 - Build: `npm run kg:web:build` -> `app.bundle.js` (gitignored; `npm run kg:web` builds it on start).
 
 ## MCP Server

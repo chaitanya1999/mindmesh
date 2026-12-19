@@ -65,7 +65,8 @@ describe("Project guidance from the schema", () => {
 	});
 
 	it("survives a schema editor save", async () => {
-		const saved = await http.put("/api/schema", { schema: GUIDED_SCHEMA });
+		const { contentHash } = (await http.get("/api/schema")).body;
+		const saved = await http.put("/api/schema", { schema: GUIDED_SCHEMA, expectedHash: contentHash });
 
 		assert.equal(saved.status, 200);
 		assert.deepEqual(services.readSchema().projectGuidance, GUIDANCE);

@@ -13,8 +13,6 @@ import { createNodeDraft, NodeForm } from "./components/entity/NodeForm.js";
 import { createRelationDraft, RelationForm } from "./components/entity/RelationForm.js";
 import { SearchPanel } from "./components/entity/SearchPanel.js";
 import { GraphActionButtons } from "./components/graph/GraphActionButtons.js";
-import { GraphPreview } from "./components/graph/GraphPreview.js";
-import { GRAPH_RENDERERS } from "./components/graph/GraphRendererToggle.js";
 import { HitlGraphActionPanel } from "./components/graph/HitlGraphActionPanel.js";
 import { NeoVisGraphPreview } from "./components/graph/NeoVisGraphPreview.js";
 import { jobTitle, JobsPanel } from "./components/jobs/JobsPanel.js";
@@ -619,7 +617,6 @@ function App() {
 	const [createRelationDraftValue, setCreateRelationDraftValue] = useState(() => createRelationDraft());
 	const [focusedItem, setFocusedItem] = useState(null);
 	const [graph, setGraph] = useState(EMPTY_GRAPH);
-	const [graphRenderer, setGraphRenderer] = useState(GRAPH_RENDERERS.neovis);
 	const [highlight, setHighlight] = useState({ nodeIds: [], relationIds: [] });
 	const [ingestMessages, setIngestMessages] = useState([
 		{ id: "ingest-message-0", role: "assistant", text: INGEST_WELCOME_MESSAGE },
@@ -1901,37 +1898,18 @@ function App() {
 					"--workspace-panel-width": `${workspaceWidth}fr`,
 				}}
 			>
-				{graphRenderer === GRAPH_RENDERERS.neovis ? (
-					<NeoVisGraphPreview
-						actionPanel={null}
-						focusedItem={focusedItem}
-						graph={normalizedGraph}
-						highlightNodeIds={highlight.nodeIds}
-						highlightRelationIds={highlight.relationIds}
-						onFocus={handleFocus}
-						onOpenItem={handleFocus}
-						onReload={loadGraph}
-						onRendererMode={setGraphRenderer}
-						rendererMode={graphRenderer}
-						searchPanel={searchPanel}
-						statsText={statsText}
-					/>
-				) : (
-					<GraphPreview
-						actionPanel={null}
-						focusedItem={focusedItem}
-						graph={normalizedGraph}
-						highlightNodeIds={highlight.nodeIds}
-						highlightRelationIds={highlight.relationIds}
-						onFocus={handleFocus}
-						onOpenItem={handleFocus}
-						onReload={loadGraph}
-						onRendererMode={setGraphRenderer}
-						rendererMode={graphRenderer}
-						searchPanel={searchPanel}
-						statsText={statsText}
-					/>
-				)}
+				<NeoVisGraphPreview
+					actionPanel={null}
+					focusedItem={focusedItem}
+					graph={normalizedGraph}
+					highlightNodeIds={highlight.nodeIds}
+					highlightRelationIds={highlight.relationIds}
+					onFocus={handleFocus}
+					onOpenItem={handleFocus}
+					onReload={loadGraph}
+					searchPanel={searchPanel}
+					statsText={statsText}
+				/>
 				<WorkspaceDivider
 					handleClick={handleWorkspaceDividerClick}
 					maxWidth={MAX_WORKSPACE_WIDTH}
@@ -1960,37 +1938,18 @@ function App() {
 					"--workspace-panel-width": `${workspaceWidth}fr`,
 				}}
 			>
-				{graphRenderer === GRAPH_RENDERERS.neovis ? (
-					<NeoVisGraphPreview
-						actionPanel={null}
-						focusedItem={focusedItem}
-						graph={normalizedGraph}
-						highlightNodeIds={highlight.nodeIds}
-						highlightRelationIds={highlight.relationIds}
-						onFocus={handleFocus}
-						onOpenItem={handleFocus}
-						onReload={loadGraph}
-						onRendererMode={setGraphRenderer}
-						rendererMode={graphRenderer}
-						searchPanel={searchPanel}
-						statsText={statsText}
-					/>
-				) : (
-					<GraphPreview
-						actionPanel={null}
-						focusedItem={focusedItem}
-						graph={normalizedGraph}
-						highlightNodeIds={highlight.nodeIds}
-						highlightRelationIds={highlight.relationIds}
-						onFocus={handleFocus}
-						onOpenItem={handleFocus}
-						onReload={loadGraph}
-						onRendererMode={setGraphRenderer}
-						rendererMode={graphRenderer}
-						searchPanel={searchPanel}
-						statsText={statsText}
-					/>
-				)}
+				<NeoVisGraphPreview
+					actionPanel={null}
+					focusedItem={focusedItem}
+					graph={normalizedGraph}
+					highlightNodeIds={highlight.nodeIds}
+					highlightRelationIds={highlight.relationIds}
+					onFocus={handleFocus}
+					onOpenItem={handleFocus}
+					onReload={loadGraph}
+					searchPanel={searchPanel}
+					statsText={statsText}
+				/>
 				<WorkspaceDivider
 					handleClick={handleWorkspaceDividerClick}
 					maxWidth={MAX_WORKSPACE_WIDTH}
@@ -2040,37 +1999,18 @@ function App() {
 						"--workspace-panel-width": `${workspaceWidth}fr`,
 					}}
 				>
-					{graphRenderer === GRAPH_RENDERERS.neovis ? (
-						<NeoVisGraphPreview
-							actionPanel={hitlGraphActionPanel}
-							focusedItem={focusedItem}
-							graph={normalizedGraph}
-							highlightNodeIds={highlight.nodeIds}
-							highlightRelationIds={highlight.relationIds}
-							onFocus={handleFocus}
-							onOpenItem={handleHitlOpenItem}
-							onReload={loadGraph}
-							onRendererMode={setGraphRenderer}
-							rendererMode={graphRenderer}
-							searchPanel={searchPanel}
-							statsText={statsText}
-						/>
-					) : (
-						<GraphPreview
-							actionPanel={hitlGraphActionPanel}
-							focusedItem={focusedItem}
-							graph={normalizedGraph}
-							highlightNodeIds={highlight.nodeIds}
-							highlightRelationIds={highlight.relationIds}
-							onFocus={handleFocus}
-							onOpenItem={handleHitlOpenItem}
-							onReload={loadGraph}
-							onRendererMode={setGraphRenderer}
-							rendererMode={graphRenderer}
-							searchPanel={searchPanel}
-							statsText={statsText}
-						/>
-					)}
+					<NeoVisGraphPreview
+						actionPanel={hitlGraphActionPanel}
+						focusedItem={focusedItem}
+						graph={normalizedGraph}
+						highlightNodeIds={highlight.nodeIds}
+						highlightRelationIds={highlight.relationIds}
+						onFocus={handleFocus}
+						onOpenItem={handleHitlOpenItem}
+						onReload={loadGraph}
+						searchPanel={searchPanel}
+						statsText={statsText}
+					/>
 					<WorkspaceDivider
 						handleClick={handleWorkspaceDividerClick}
 						maxWidth={MAX_WORKSPACE_WIDTH}
@@ -2178,37 +2118,18 @@ function App() {
 					"--workspace-panel-width": `${workspaceWidth}fr`,
 				}}
 			>
-				{graphRenderer === GRAPH_RENDERERS.neovis ? (
-					<NeoVisGraphPreview
-						actionPanel={graphActionPanel}
-						focusedItem={focusedItem}
-						graph={normalizedGraph}
-						highlightNodeIds={highlight.nodeIds}
-						highlightRelationIds={highlight.relationIds}
-						onFocus={handleFocus}
-						onOpenItem={handleOpenItem}
-						onReload={loadGraph}
-						onRendererMode={setGraphRenderer}
-						rendererMode={graphRenderer}
-						searchPanel={searchPanel}
-						statsText={statsText}
-					/>
-				) : (
-					<GraphPreview
-						actionPanel={graphActionPanel}
-						focusedItem={focusedItem}
-						graph={normalizedGraph}
-						highlightNodeIds={highlight.nodeIds}
-						highlightRelationIds={highlight.relationIds}
-						onFocus={handleFocus}
-						onOpenItem={handleOpenItem}
-						onReload={loadGraph}
-						onRendererMode={setGraphRenderer}
-						rendererMode={graphRenderer}
-						searchPanel={searchPanel}
-						statsText={statsText}
-					/>
-				)}
+				<NeoVisGraphPreview
+					actionPanel={graphActionPanel}
+					focusedItem={focusedItem}
+					graph={normalizedGraph}
+					highlightNodeIds={highlight.nodeIds}
+					highlightRelationIds={highlight.relationIds}
+					onFocus={handleFocus}
+					onOpenItem={handleOpenItem}
+					onReload={loadGraph}
+					searchPanel={searchPanel}
+					statsText={statsText}
+				/>
 				<div
 					aria-label="Resize workspace panel"
 					aria-orientation="vertical"

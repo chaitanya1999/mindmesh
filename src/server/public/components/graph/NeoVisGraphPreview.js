@@ -594,8 +594,6 @@ export function NeoVisGraphPreview({
 	onFocus,
 	onOpenItem,
 	onReload,
-	onRendererMode,
-	rendererMode,
 	searchPanel,
 	statsText,
 }) {
@@ -899,8 +897,6 @@ export function NeoVisGraphPreview({
 		<section class="graph-panel" aria-labelledby="graph-title">
 			<GraphPanelHeader
 				onReload={onReload}
-				onRendererMode={onRendererMode}
-				rendererMode={rendererMode}
 				statsText={statsText}
 			/>
 			{searchPanel}

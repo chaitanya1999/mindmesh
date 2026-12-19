@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 
 import { toSnakeCase } from "../ingestion/graphPayload.js";
 import { rememberScopeDimensions, scopeEnabled } from "./scope.js";
@@ -13,6 +15,51 @@ function readJson(filePath) {
 
 function schemaPathFromConfig(config) {
 	return config?.schema?.path || config?.path;
+}
+
+// Short hash of the schema file's text. The editor sends it back on save, so a file changed in the meantime (for
+// example by an approval that merged a type) is refused instead of overwritten.
+export function schemaContentHash(text) {
+	return crypto.createHash("sha256").update(String(text)).digest("hex").slice(0, 16);
+}
+
+const RENAME_RETRY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RENAME_ATTEMPTS = 5;
+const RENAME_RETRY_MS = 40;
+
+function pauseSync(ms) {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+// Writes a file so that it always holds either the old or the new text: a temp file in the same folder, flushed to
+// disk, then renamed over the target. On Windows another process (an editor, a virus scanner, the MCP process) can
+// hold the target for a moment, so the rename is retried briefly. On failure the temp file is removed, the target is
+// unchanged, and the error is thrown.
+export function writeFileAtomic(filePath, text) {
+	const tempPath = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${Date.now()}.tmp`);
+	try {
+		const fd = fs.openSync(tempPath, "w");
+		try {
+			fs.writeFileSync(fd, text);
+			fs.fsyncSync(fd);
+		} finally {
+			fs.closeSync(fd);
+		}
+		for (let attempt = 1; ; attempt += 1) {
+			try {
+				fs.renameSync(tempPath, filePath);
+				return;
+			} catch (error) {
+				if (!RENAME_RETRY_CODES.has(error.code) || attempt >= RENAME_ATTEMPTS) {
+					throw error;
+				}
+				pauseSync(RENAME_RETRY_MS * attempt);
+			}
+		}
+	} catch (error) {
+		fs.rmSync(tempPath, { force: true });
+		throw error;
+	}
 }
 
 function readRawJson(filePath) {
@@ -119,18 +166,27 @@ export function readEditableGraphSchema(config) {
 		schema,
 		rawJson,
 		formattedJson: `${JSON.stringify(schema, null, "\t")}\n`,
+		contentHash: schemaContentHash(rawJson),
 	};
 }
 
-export function saveEditableGraphSchema(config, { rawJson, schema } = {}) {
+// `expectedHash`: the contentHash the editor loaded. When given and the file has changed since, nothing is written and
+// a 409 is thrown. Admin restore passes none and overwrites on purpose.
+export function saveEditableGraphSchema(config, { rawJson, schema, expectedHash } = {}) {
 	const filePath = schemaPathFromConfig(config);
+	if (expectedHash && schemaContentHash(readRawJson(filePath)) !== expectedHash) {
+		const error = new Error("The schema file changed since you opened it (for example an approval added a type). Click Reset to load the current schema, then make your change again.");
+		error.status = 409;
+		error.code = "SCHEMA_CHANGED";
+		throw error;
+	}
 	const candidate = rawJson !== undefined
 		? JSON.parse(String(rawJson))
 		: schema;
 	const normalized = normalizeEditableGraphSchema(candidate);
 	const formattedJson = `${JSON.stringify(normalized, null, "\t")}\n`;
 
-	fs.writeFileSync(filePath, formattedJson);
+	writeFileAtomic(filePath, formattedJson);
 
 	return {
 		path: filePath,
@@ -138,6 +194,7 @@ export function saveEditableGraphSchema(config, { rawJson, schema } = {}) {
 		schema: normalized,
 		rawJson: formattedJson,
 		formattedJson,
+		contentHash: schemaContentHash(formattedJson),
 	};
 }
 
@@ -309,7 +366,7 @@ export function mergeSchemaTypes(schema, schemaSuggestions = {}) {
 		relationshipTypes: nextRelationshipTypes,
 	};
 
-	fs.writeFileSync(schema.path, `${JSON.stringify(nextSchema, null, "\t")}\n`);
+	writeFileAtomic(schema.path, `${JSON.stringify(nextSchema, null, "\t")}\n`);
 
 	return { nodeTypesAdded, relationshipTypesAdded };
 }

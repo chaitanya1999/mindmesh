@@ -64,7 +64,7 @@ MCP agent (no MindMesh LLM)
 - Vector database: ChromaDB using `chromadb`.
 - Embeddings: Gemini `gemini-embedding-001` by default; hub embeddings and Chroma's default embedder are also supported.
 - Web server: Express serving JSON APIs and the bundled Preact/CSS frontend.
-- Graph UI: Preact for UI state; two graph renderers: NeoVis (`neovis.js`, default) and Graphology + Graphology force layout + Sigma.
+- Graph UI: Preact for UI state; graph rendering with NeoVis (`neovis.js`).
 - MCP server: `@modelcontextprotocol/sdk` over stdio.
 - Document ingestion uploads: PDF via `pdf-parse`, DOCX via `mammoth`, and DOC via `word-extractor`.
 - Prompt files live under `/prompts`.
@@ -212,6 +212,8 @@ Ingestion is schema-aware. The schema registry lives at `/schema/graphSchema.jso
 - short descriptions that are injected into the extraction prompt
 
 Suggested types are not stored in the schema file; they live only in HITL proposals (see below).
+
+The schema file is written by the schema editor, by approvals that merge type suggestions, and by admin restore. Every write is atomic (`writeFileAtomic()`: a temp file in the same folder, flushed to disk, then renamed over the file, retried briefly while Windows holds the file), so a crash never leaves a half-written schema. The editor's save is checked against the file it loaded: `GET /api/schema` returns `contentHash`, the editor sends it back as `expectedHash`, and when the file changed in the meantime (another tab, an approval that merged a type, a hand edit) the save is refused with 409 and nothing is written; click Reset to load the current file. The hash is required: a save without `expectedHash` is refused with 428, and the editor disables Save (with a message) when the server sent no hash, so a mismatched editor and server can never skip the check. After updating MindMesh, restart the server. Approvals re-read the file right before merging, so an earlier editor save is kept. Admin restore writes the file directly and overwrites on purpose.
 
 The custom extraction syntax supports schema suggestions without requiring JSON:
 
@@ -961,10 +963,10 @@ Layout and behavior:
 
 - Desktop: the graph preview and the side panel are split by a draggable divider (keyboard-resizable, snaps closed near the edges, double-click resets). The side panel starts at 25% of the width on `/` and 40% on `/hitl`, `/jobs`, and `/schema`.
 - Mobile: graph preview stacks above the side panel.
-- The graph preview has two renderers, toggled in the graph header: NeoVis (default) and Graphology + Sigma with force-layout positioning. Both support pan/zoom, hover focus, click-to-select focus, and compact relationship labels. Sigma is no longer maintained (new features target NeoVis) and is planned for removal.
+- The graph preview renders with NeoVis: pan/zoom, hover focus with a tooltip, click-to-select focus, and compact relationship labels. (A second renderer, Graphology + Sigma, was removed on 2026-12-19.)
 - The graph panel includes instant client-side search over the loaded preview and full Neo4j search on submit. Search results focus a loaded node or fetch its neighborhood.
 - The main workspace side panel has **Ask** and **Ingest** tabs, with one set of **Scope** pickers for both when node scopes are on (one select per scope dimension, None plus its values, kept for the browser session): Ask answers from knowledge matching each chosen dimension (see Scope); Ingest sends it as the ingest scope.
-- Node and relation forms (main page and HITL) have a Scope field with a row of toggles per dimension when that kind of scope is switched on (a text field when the schema declares no dimensions). The NeoVis hover tooltip shows the scope; the Sigma renderer has no tooltip.
+- Node and relation forms (main page and HITL) have a Scope field with a row of toggles per dimension when that kind of scope is switched on (a text field when the schema declares no dimensions). The graph hover tooltip shows the scope.
 - Clicking a node or relation opens a details modal to edit or delete it. The Name field is read-only for nodes that already exist in the graph, because the name is part of the node id; change the label instead.
 - Graph action buttons open modals to create nodes and relationships manually. Node and relation forms start with an empty type, which must be filled with a schema type; the Name placeholder shows the name derived from the label, which becomes the permanent id if Name is left empty.
 - On `/`, manual node and relationship mutations create HITL proposals. On `/hitl`, reviewer mutations apply directly when schema-valid, or update the open proposal draft when one is selected.
@@ -998,8 +1000,8 @@ API endpoints:
 - `POST /api/ingest`: accepts multipart `text`, `userName`, `scope` (optional ingest scope, `bu:roofing;module:warranty`), and up to 10 `file`/`files` uploads, or JSON/form text; returns applied or pending HITL graph mutation details.
 - `POST /api/jobs/scanner`: runs the scanner job over a selected/random graph neighborhood.
 - `POST /api/jobs/nugget`: runs the nugget job over a selected/random graph neighborhood.
-- `GET /api/schema`: returns the editable graph schema.
-- `PUT /api/schema`: saves editable graph schema JSON.
+- `GET /api/schema`: returns the editable graph schema and its `contentHash`.
+- `PUT /api/schema`: saves editable graph schema JSON (`schema` or `rawJson`). `expectedHash` (the loaded `contentHash`) is required: without it 428, a file changed since it was loaded 409, an invalid schema 400.
 - `GET /api/hitl/notes`: lists pending HITL notes, each with its counts, review-signal counts, reviewer notes, regeneration fields, and `llmResponse` (used for per-operation card counts), oldest first, plus `total` (all pending notes) and `limit`. When `total` is larger than the page, the HITL list says how many are hidden.
 - `GET /api/hitl/notes/:id`: returns one HITL proposal: its counts and review fields, the pipe-delimited `llmResponse`, and `records` (the same proposal parsed into `nodes`, `relations`, `nodeDeletes`, `relationDeletes`, `schemaSuggestions`, `schemaViolations`, `schemaWarnings`). List items carry `records` too.
 - `GET /api/hitl/notes/:id/graph`: previews one HITL proposal over graph context.

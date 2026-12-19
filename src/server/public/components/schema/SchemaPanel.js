@@ -58,6 +58,8 @@ export function SchemaPanel() {
 	const [jsonDraft, setJsonDraft] = useState("");
 	const [savedDraftJson, setSavedDraftJson] = useState("");
 	const [schemaPath, setSchemaPath] = useState("");
+	// Hash of the file as loaded; sent back on save so a file changed meanwhile is refused (409) instead of overwritten.
+	const [schemaHash, setSchemaHash] = useState("");
 	const [isLoading, setIsLoading] = useState(false);
 	const [isSaving, setIsSaving] = useState(false);
 	const [message, setMessage] = useState("");
@@ -65,6 +67,11 @@ export function SchemaPanel() {
 	const draftJson = useMemo(() => (draft ? formatSchemaJson(draft) : ""), [draft]);
 	const hasStructuredChanges = Boolean(draft && savedDraftJson && draftJson !== savedDraftJson);
 	const hasUnappliedJson = activeTab === "json" && jsonDraft !== draftJson;
+	// An older server sends no version; the save could not be checked, so saving stays off.
+	const versionMissing = Boolean(draft) && !schemaHash;
+	const statusError = versionMissing
+		? "The server did not send the schema version, so saving is disabled. Restart the server, then reload this page."
+		: errorMessage;
 
 	const applyServerSchema = useCallback((result) => {
 		const nextDraft = normalizeSchemaDraft(result.schema);
@@ -73,6 +80,7 @@ export function SchemaPanel() {
 		setJsonDraft(nextJson);
 		setSavedDraftJson(formatSchemaJson(nextDraft));
 		setSchemaPath(result.pathLabel || result.path || "");
+		setSchemaHash(result.contentHash || "");
 	}, []);
 
 	const loadSchema = useCallback(async () => {
@@ -125,8 +133,8 @@ export function SchemaPanel() {
 		setErrorMessage("");
 		try {
 			const body = activeTab === "json" && hasUnappliedJson
-				? { rawJson: jsonDraft }
-				: { schema: normalizeSchemaDraft(draft) };
+				? { rawJson: jsonDraft, expectedHash: schemaHash }
+				: { schema: normalizeSchemaDraft(draft), expectedHash: schemaHash };
 			const result = await requestJson("/api/schema", {
 				method: "PUT",
 				body: JSON.stringify(body),
@@ -175,9 +183,9 @@ export function SchemaPanel() {
 				<span>File</span>
 				<strong>{schemaPath || "graphSchema.json"}</strong>
 			</div>
-			{(message || errorMessage || hasStructuredChanges || hasUnappliedJson) && (
-				<div class={`status-line${errorMessage ? " error-status" : ""}`}>
-					{errorMessage || (hasUnappliedJson ? "JSON has unapplied edits." : hasStructuredChanges ? "Unsaved schema changes." : message)}
+			{(message || statusError || hasStructuredChanges || hasUnappliedJson) && (
+				<div class={`status-line${statusError ? " error-status" : ""}`}>
+					{statusError || (hasUnappliedJson ? "JSON has unapplied edits." : hasStructuredChanges ? "Unsaved schema changes." : message)}
 				</div>
 			)}
 			<div class="schema-tabs" role="tablist" aria-label="Schema views">
@@ -236,7 +244,7 @@ export function SchemaPanel() {
 				)}
 			</div>
 			<div class="schema-footer-actions">
-				<button type="button" class="primary" onClick={saveSchema} disabled={isSaving || isLoading || !draft}>
+				<button type="button" class="primary" onClick={saveSchema} disabled={isSaving || isLoading || !draft || !schemaHash}>
 					{isSaving ? "Saving..." : "Save schema"}
 				</button>
 				<button type="button" onClick={loadSchema} disabled={isSaving || isLoading}>

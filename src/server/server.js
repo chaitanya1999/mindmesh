@@ -326,11 +326,19 @@ export function createApp(services) {
 		res.json(readEditableGraphSchema(config));
 	}));
 
+	// The editor must say which version of the file it edited (`expectedHash`, the contentHash it loaded), so a save can
+	// never skip the stale check. Admin restore writes through saveEditableGraphSchema() directly and overwrites.
 	app.put("/api/schema", asyncRoute(async (req, res) => {
+		if (!req.body?.expectedHash) {
+			const error = new Error("Saving the schema needs the version it was loaded from (expectedHash). Reload the page; if this repeats, restart the server so the editor and the server match.");
+			error.status = 428;
+			throw error;
+		}
 		try {
 			const result = saveEditableGraphSchema(config, {
 				rawJson: req.body?.rawJson,
 				schema: req.body?.schema,
+				expectedHash: req.body?.expectedHash,
 			});
 
 			res.json({
@@ -338,7 +346,8 @@ export function createApp(services) {
 				status: "saved",
 			});
 		} catch (error) {
-			error.status = 400;
+			// 409 when the file changed since the editor loaded it; anything else is a bad schema.
+			error.status = error.status ?? 400;
 			throw error;
 		}
 	}));

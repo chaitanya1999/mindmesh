@@ -19,25 +19,22 @@ Status legend: **Next** (resume this first), **Planned** (direction agreed), **I
 
 ## Order (agreed 2026-12-12)
 
-**Phase 0: cleanup**
-
-1. Remove the Sigma renderer: **Next**.
-2. Safe schema file writes.
+**Phase 0: cleanup**: done (Sigma renderer removed, safe schema file writes).
 
 **Phase 1: restructure and TypeScript** (no new features; tests green after every step)
 
-3. Folder restructure (moves only).
-4. Backend TypeScript and store contracts.
-5. Modularize the backend.
-6. Split `App()` into hooks and pages (only if Preact stays; see UI revamp).
+1. Folder restructure (moves only): **Next**.
+2. Backend TypeScript and store contracts.
+3. Modularize the backend.
+4. Split `App()` into hooks and pages (only if Preact stays; see UI revamp).
 
 Why this order (owner, 2026-12-12): the moves come first because they are mechanical and git keeps each file's history through a pure move. TypeScript comes before the deeper refactor, so the compiler catches broken call sites while services are split; refactoring first and converting afterwards would touch every file twice, the risky time without the safety net.
 
 **Phase 2: features on the new base**
 
-7. Move HITL proposals out of Chroma (SQLite).
-8. Full-text (BM25) search in hybrid retrieval.
-9. SQLite lite store.
+5. Move HITL proposals out of Chroma (SQLite).
+6. Full-text (BM25) search in hybrid retrieval.
+7. SQLite lite store.
 
 **Phase 3: by need**: Lower HITL friction, Agent skills, Sources as truth, UI revamp (with Frontend TypeScript), Users and roles. **Later, low priority**: Config revamp (the current config works). **Deferred**: Edge ordering, Spaces.
 
@@ -45,33 +42,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 ---
 
-## Remove the Sigma renderer: **Next**
-
-**Goal.** Drop the Graphology + Sigma renderer and keep NeoVis only. Decided by the owner on 2026-11-19: Sigma is no longer maintained (it already lacks the hover tooltip, so it shows no scope), and new graph features target NeoVis only.
-
-**Steps.** Delete `components/graph/GraphPreview.js` and `GraphRendererToggle.js`, the renderer state and toggle in `app.js` and the Sigma branch of the four renderer blocks, the Sigma/Graphology dependencies in `package.json` (`sigma`, `@sigma/edge-curve`, `graphology*`), the Sigma styles in `styles.css`; update README (Runtime Stack, Web UI) and codeMap (Web UI). Check: bundle builds and shrinks, lint, the jsdom render of all routes, manual click-through on `/` and `/hitl`.
-
----
-
-## Safe schema file writes: **Planned**
-
-**Goal.** `src/schema/graphSchema.js` writes the schema file with a plain `writeFileSync` in two places: `saveEditableGraphSchema()` (schema editor, admin restore) and `mergeSchemaTypes()` (approval merging type suggestions), from the web process and the MCP process. A crash mid-write can leave a broken file, and the last writer wins. (Architecture review finding E.)
-
-**Why now** (agreed 2026-12-12), although the schema may move to SQLite one day: that is distant, the fix is under an hour, and `schema/graphSchema.json` is gitignored, so a broken file is recoverable only from an admin backup.
-
-**Plan.**
-
-1. `writeFileAtomic(path, text)`: write a temp file in the same folder, fsync it, rename it over the target. On Windows, retry the rename a few times with a short pause when another process holds the file (`EPERM` / `EBUSY` / `EACCES`); on final failure remove the temp file and throw.
-2. Both write sites use it.
-3. Optional (can be split off): stale-save check for the schema editor: `GET /api/schema` returns a hash of the file content, `PUT` sends it back, and a changed file is refused with 409 ("the schema changed since you opened it; reload"). The editor shows the message.
-4. Approval re-reads the file right before merging, so read-merge-write is one synchronous step and an editor change made just before is kept. Admin restore overwrites deliberately (no check).
-5. Tests: no temp file left; a failed rename keeps the original intact; a stale editor save gets 409; an approval keeps an editor change made before it. README (schema editor API) and codeMap.
-
-The other half of finding E (reporting types in the graph that the schema no longer has) is done: admin Schema health and MCP `get_schema` (`unapprovedTypesInGraph`).
-
----
-
-## Folder restructure: **Planned**
+## Folder restructure: **Next**
 
 **Goal.** A clearer structure before the TypeScript conversion. Moves only: no logic changes, no renames to `.ts` yet.
 
@@ -156,7 +127,7 @@ hooks/
   useUserName.js           workspace user name and HITL reviewer name
 lib/pipelineDraft.js       pipeline editing helpers still in app.js (updatePipelineNode, ...);
                            merge duplicates with lib/hitlProposal.js (decodePipelineField, toSnakeCase, ...)
-components/graph/GraphView.js   wraps NeoVis; replaces the 4x duplicated renderer JSX in App
+components/graph/GraphView.js   wraps NeoVis; replaces the four repeated NeoVisGraphPreview blocks in App
 pages/
   WorkspaceLayout.js       graph | divider | side panel shell shared by all routes
   MainPage.js  HitlPage.js  SchemaPage.js  JobsPage.js  AdminPage.js
@@ -165,7 +136,7 @@ pages/
 **Steps** (one commit each; verify after each):
 
 1. `config/constants.js` and `lib/pipelineDraft.js` (pure moves; merge duplicate helpers with `lib/hitlProposal.js`).
-2. `GraphView.js`, replacing the four renderer blocks.
+2. `GraphView.js`, replacing the four repeated graph blocks.
 3. Hooks, one per commit, `useGraph` first because almost everything depends on it. This is the only risky step: state shared inside `App` must be passed explicitly.
 4. `WorkspaceLayout` and the pages; `App` becomes a route switch.
 5. Replace the client-side parser `lib/hitlProposal.js` with the server's parsed `records` (review finding F).

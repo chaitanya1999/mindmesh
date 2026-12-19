@@ -416,32 +416,6 @@ button:focus-visible {
 	border-radius: 6px;
 }
 
-.renderer-toggle {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	padding: 3px;
-	border: 1px solid var(--line);
-	border-radius: 8px;
-	background: #111923;
-}
-
-.renderer-toggle button {
-	min-height: 28px;
-	padding: 0 9px;
-	border-color: transparent;
-	border-radius: 6px;
-	color: var(--muted);
-	background: transparent;
-	font-size: 0.8rem;
-}
-
-.renderer-toggle button.active {
-	color: #06201d;
-	background: var(--accent);
-	border-color: var(--accent);
-}
-
 .danger-button {
 	color: var(--danger);
 	background: var(--danger-soft);
@@ -2540,14 +2514,6 @@ button:focus-visible {
 
 	.graph-stats {
 		text-align: left;
-	}
-
-	.renderer-toggle {
-		width: 100%;
-	}
-
-	.renderer-toggle button {
-		flex: 1;
 	}
 
 	.route-switcher-links {

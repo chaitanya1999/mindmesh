@@ -50,12 +50,12 @@ describe("Name prefixes in the prompt and the schema", () => {
 		const { body } = await http.get("/api/schema");
 		assert.equal(body.schema.nodeTypes.find((type) => type.name === "apex_class").namePrefix, "apex_");
 
-		const saved = await http.put("/api/schema", { schema: body.schema });
+		const saved = await http.put("/api/schema", { schema: body.schema, expectedHash: body.contentHash });
 		assert.equal(saved.status, 200);
 		assert.equal(services.readSchema().nodeTypes.find((type) => type.name === "aura_component").namePrefix, "aura_");
 
 		const nodeTypes = body.schema.nodeTypes.map((type) => (type.name === "screen" ? { ...type, namePrefix: "Screen" } : type));
-		const invalid = await http.put("/api/schema", { schema: { ...body.schema, nodeTypes } });
+		const invalid = await http.put("/api/schema", { schema: { ...body.schema, nodeTypes }, expectedHash: saved.body.contentHash });
 		assert.equal(invalid.status, 400);
 		assert.match(invalid.body.error, /Name prefix "screen" of node type screen must be lowercase letters and digits ending with "_"/);
 	});

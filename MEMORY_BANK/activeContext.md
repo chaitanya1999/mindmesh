@@ -15,9 +15,24 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-None. Next: Remove the Sigma renderer (roadmap Phase 0).
+None. Next: Folder restructure (roadmap Phase 1, step 1).
 
-## Last Completed (2026-12-12, not committed yet)
+## Last Completed (2026-12-19, not committed yet)
+
+Safe schema file writes (roadmap Phase 0; architecture review finding E). Behavior: README Graph Schema (write paragraph) and API list; locations: codeMap Schema.
+
+- `writeFileAtomic()` in `graphSchema.js`: temp file `.<name>.<pid>.<time>.tmp` in the same folder, fsync, rename; the rename is retried up to 5 times on `EPERM` / `EBUSY` / `EACCES`; on failure the temp file is removed and the target unchanged. Used by `saveEditableGraphSchema()` (editor, admin restore) and `mergeSchemaTypes()` (approval, which already re-read the file before merging). `.gitignore` ignores `schema/.*.tmp`.
+- Stale-save check: `GET /api/schema` returns `contentHash` (16 hex chars of sha256 of the file text); `SchemaPanel` sends it back as `expectedHash`; a changed file gives 409 ("Click Reset ...") and nothing is written. The hash is required on `PUT /api/schema` (428 without it), and the editor disables Save with a message when the load had no hash; admin restore calls `saveEditableGraphSchema()` directly and overwrites. Owner's two-tab test first passed both saves because the port-3000 server predated the change and sent no hash, which the editor silently skipped; hence the required hash. A write from another process between the check and the rename is still possible (tiny window; the MCP process writes the schema only when approving).
+- Checks: `npm test` 157 pass (new `test/schemaWrite.test.js`, 10 tests); mutations (no retry, temp file kept, no stale check, 409 turned into 400, plain write, no 428 check) each failed 1-3 tests; jsdom two tabs (A changes a prefix and saves, B is refused, prefix kept) and an old server without the hash (Save disabled, message); bundle; lint 0 messages; jsdom on /schema (port 3100, stopped): a save after the file changed shows the message and writes nothing, Reset then Save works.
+
+## Last Completed (2026-12-19, not committed yet)
+
+Sigma renderer removed; NeoVis is the only graph renderer (owner decision 2026-11-19). Behavior: README Runtime Stack and Web UI; locations: codeMap Web UI; core.md stack line.
+
+- Deleted `components/graph/GraphPreview.js` and `GraphRendererToggle.js`; `app.js` lost the renderer state and the Sigma branch of its four graph blocks; `GraphPanelHeader` and `NeoVisGraphPreview` lost the toggle props; toggle styles removed; dependencies `sigma`, `@sigma/edge-curve`, `graphology`, `graphology-layout-force` uninstalled (`package-lock.json` is gitignored).
+- Checks: bundle 3.36 MB -> 2.96 MB; `npm test` 147 pass; ESLint `no-undef` / `no-unused-vars` / JSX rules on the frontend: 0 messages (a probe file proved the setup reports errors); jsdom render of `/`, `/hitl`, `/schema`, `/jobs`, `/admin` on an in-memory server, port 3100 (stopped): all pass, no script errors, no toggle, NeoVis container on `/` and `/hitl`. jsdom does not run `type="module"` scripts, has no `fetch` and no canvas, so the check evaluates an IIFE build of the same entry with Node's `fetch` and a stub 2D context (the first run lacked `fetch`, so no data had loaded; rerun with data, still all pass). Owner click-through of `/` and `/hitl` pending.
+
+## Last Completed (2026-12-12, `2cc5919`)
 
 Identifying details removed from tracked files (owner decisions on the 2026-12-12 scan, items A1-A7 and B), plus project guidance from the schema. Behavior: README Graph Schema > Project guidance; locations: codeMap Schema and Ask; rule: core.md (tracked files never identify the organization, client, project or colleagues).
 

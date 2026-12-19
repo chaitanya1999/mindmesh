@@ -1,6 +1,4 @@
-import { GraphRendererToggle } from "./GraphRendererToggle.js";
-
-export function GraphPanelHeader({ onReload, onRendererMode, rendererMode, statsText }) {
+export function GraphPanelHeader({ onReload, statsText }) {
 	return (
 		<header class="panel-header graph-header">
 			<div>
@@ -8,7 +6,6 @@ export function GraphPanelHeader({ onReload, onRendererMode, rendererMode, stats
 				<h1 id="graph-title">Graph preview</h1>
 			</div>
 			<div class="header-actions">
-				<GraphRendererToggle onRendererMode={onRendererMode} rendererMode={rendererMode} />
 				<button type="button" class="compact-button" onClick={onReload}>Reload</button>
 				<div class="graph-stats">{statsText}</div>
 			</div>
