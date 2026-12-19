@@ -1,6 +1,6 @@
 import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, validatePropertyConstraints } from "../ingestion/graphPayload.js";
 import { resolveGraphPayload } from "../ingestion/graphResolution.js";
-import { ChromaVectorStore } from "../vector/chromaVectorStore.js";
+import { ChromaVectorStore } from "../adapters/chroma/chromaVectorStore.js";
 import { formatFieldGuidance, formatSchemaCatalog } from "../schema/graphSchema.js";
 import { IngestionService } from "../ingestion/ingestionService.js";
 import { HitlService } from "../hitl/hitlService.js";
@@ -11,8 +11,8 @@ import path from "node:path";
 import { applyPlaceholders, getConfig, readReplacementsFile } from "../config.js";
 import { buildExtractionPrompt, loadPrompts } from "../prompts/promptRegistry.js";
 import { formatExtractionGraphContext } from "../rag/graphContext.js";
-import { buildOllamaMessages, extractOllamaText, OllamaProvider } from "../llm/ollamaProvider.js";
-import { buildHubMessages, extractHubChatContent } from "../llm/hubChatProvider.js";
+import { buildOllamaMessages, extractOllamaText, OllamaProvider } from "../adapters/llm/ollamaProvider.js";
+import { buildHubMessages, extractHubChatContent } from "../adapters/llm/hubChatProvider.js";
 
 const customGraph = [
 	"NODE|booking_screen|Booking Screen|screen|Screen that captures booking details.",

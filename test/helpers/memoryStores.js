@@ -2,7 +2,7 @@
 // MemoryGraphStore follows Neo4jGraphStore's rules; FakeChromaClient sits under the real ChromaVectorStore,
 // so its document format, HITL listing and metadata deletes are tested as they are.
 import { matchesScope, mergeScope, parseScope } from "../../src/schema/scope.js";
-import { ChromaVectorStore } from "../../src/vector/chromaVectorStore.js";
+import { ChromaVectorStore } from "../../src/adapters/chroma/chromaVectorStore.js";
 
 function httpError(message, status) {
 	const error = new Error(message);

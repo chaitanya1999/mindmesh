@@ -1,6 +1,6 @@
 import { getConfig, describeRuntime } from "../config.js";
-import { createGraphStore } from "../graph/providerFactory.js";
-import { createVectorStore } from "../vector/providerFactory.js";
+import { createGraphStore } from "../adapters/neo4j/providerFactory.js";
+import { createVectorStore } from "../adapters/chroma/providerFactory.js";
 
 async function runCheck(name, check) {
 	try {

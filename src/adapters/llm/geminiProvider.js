@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-import { parseGraphExtraction } from "../ingestion/graphPayload.js";
+import { parseGraphExtraction } from "../../ingestion/graphPayload.js";
 
 export class GeminiProvider {
 	constructor({ apiKey, model }) {
