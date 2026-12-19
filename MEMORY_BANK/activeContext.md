@@ -15,10 +15,10 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-- Goal: merge branch `refactor/folder-restructure` into `master` once the owner has reviewed it. Then Backend TypeScript and store contracts (roadmap, **Next**).
-- Done when: the owner approves the branch; merged and pushed; the owner's MCP client and web server restarted on the new paths.
+- None. Next: Backend TypeScript and store contracts (roadmap, **Next**); copy its plan here when it starts.
+- Owner to do: push `master` when ready; switch the MCP client config to `npm run --silent --prefix <repo> kg:mcp` and restart the web and MCP servers (the old file paths are gone).
 
-## Last Completed (2026-12-19, branch `refactor/folder-restructure`, not merged yet)
+## Last Completed (2026-12-19, branch `refactor/folder-restructure`, merged into `master`)
 
 Folder restructure (roadmap Phase 1, step 1): moves only, no logic changes, one area per commit (`e099af9` plan, `9e06591` adapters, `470c8a4` core, `59200ae` apps, `8920504` smoke tests to `test/`, then docs). Layout: README Important Files; locations: codeMap; layer rule: core.md Working Conventions.
 
