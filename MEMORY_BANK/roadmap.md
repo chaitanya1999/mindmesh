@@ -4,7 +4,7 @@ Planned work that is not started. Each item is written so a fresh session can re
 
 The user's own brainstorm list is `TODO.md` (scratch, user-owned; do not edit it). This file collects every planned item and idea from it, from the October v2 planning chat, and from the October architecture review (`AI-Review-2026-10-12.md`, committed for reference), so those notes are not needed to resume work. Refer to items by title, not number; numbers change when the file is reordered.
 
-Status legend: **Next** (resume this first), **Planned** (direction agreed), **Idea** (needs a decision before planning), **Deferred** (owner chose to wait).
+Status legend: **In progress** (started; see `activeContext.md`), **Next** (resume this first), **Planned** (direction agreed), **Idea** (needs a decision before planning), **Deferred** (owner chose to wait).
 
 ---
 
@@ -19,11 +19,11 @@ Status legend: **Next** (resume this first), **Planned** (direction agreed), **I
 
 ## Order (agreed 2026-12-12)
 
-**Phase 0: cleanup**: done (Sigma renderer removed, safe schema file writes).
+**Done so far** (details in `activeContext.md` and git history): identifying details removed and project guidance from the schema (`2cc5919`, 2026-12-12); Phase 0 cleanup, the Sigma renderer removed and safe schema file writes (`9198fc6`, 2026-12-19).
 
 **Phase 1: restructure and TypeScript** (no new features; tests green after every step)
 
-1. Folder restructure (moves only): **Next**.
+1. Folder restructure (moves only): **In progress**.
 2. Backend TypeScript and store contracts.
 3. Modularize the backend.
 4. Split `App()` into hooks and pages (only if Preact stays; see UI revamp).
@@ -42,23 +42,31 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 ---
 
-## Folder restructure: **Next**
+## Folder restructure: **In progress** (branch `refactor/folder-restructure`)
 
-**Goal.** A clearer structure before the TypeScript conversion. Moves only: no logic changes, no renames to `.ts` yet.
+**Goal.** A clearer structure before the TypeScript conversion, in three layers (owner, 2026-12-19): `core/` is the engine (rules, services, the HITL contract; no database or HTTP code), `adapters/` are the pluggable parts that talk to outside systems, `apps/` are the interfaces people and agents use. Moves only: no logic changes, no renames to `.ts` yet.
 
-```text
-core/       ingestion, rag, schema, proposals, contracts
-adapters/   neo4j, chroma, sqlite, embedding, llm
-apps/api/   Express server
-apps/mcp/   MCP server
-apps/cli/   commands only; smoke tests to tests/
-apps/web/   frontend
-prompts/  schema/  skills/  docs/
-```
+**Agreed layout** (owner, 2026-12-19; everything stays under `src/`):
 
-**Steps.** On a branch, one module per commit: `git mv` the files, fix the imports, run `npm test`, `npm run kg:test-parser` and the bundle build. Keep each commit a pure move so git's rename detection keeps the history. Update `package.json` scripts, codeMap paths and README paths in the same commits.
+| Today | New place |
+|---|---|
+| `src/ingestion/*`, `src/rag/*`, `src/schema/*`, `src/prompts/*`, `src/jobs/*` | `src/core/ingestion/`, `rag/`, `schema/`, `prompts/`, `jobs/` |
+| `src/hitl/hitlService.js` | `src/core/proposals/` |
+| `src/graph/graphReadService.js`, `graphWriteService.js` | `src/core/graph/` |
+| `src/admin/*` (service, auth, audit log) | `src/core/admin/`; routes stay in the API app |
+| `src/mindmesh.js`, `src/config.js`, `src/logging/*` | `src/core/` |
+| `src/graph/neo4jGraphStore.js` + factory, `src/vector/*` | `src/adapters/neo4j/`, `src/adapters/chroma/` |
+| `src/llm/*`, `src/embedding/*` | `src/adapters/llm/`, `src/adapters/embedding/` |
+| `src/server/server.js`, `adminRoutes.js` | `src/apps/api/` |
+| `src/mcp/server.js` | `src/apps/mcp/` |
+| `src/cli/*` commands, `src/input/readInput.js` | `src/apps/cli/` |
+| `src/server/public/*` | `src/apps/web/` |
+| `src/cli/testParser.js`, `src/mcp/smokeTest.js` | `test/testParser.js`, `test/mcpSmokeTest.js` (moved as they are; split into proper tests in Modularize the backend) |
+| `prompts/`, `schema/`, `test/` | unchanged; `skills/` and `docs/` only when there is content |
 
-**Done when.** Nothing is left under the old folders; all tests pass; the MCP tool list and the web routes are unchanged.
+**Steps.** One area per commit (adapters, core, apps, smoke tests, docs): `git mv`, fix the imports and the paths built at runtime (project root in `config.js` and `adminPassword.js`, the web folder in the API server, the MCP server path in the smoke test, the write-gate test's folder names), `package.json` scripts. After each commit: `npm test`, `npm run kg:test-parser`, the bundle build, a server start. Agents connect through `npm run kg:mcp`, so their configs name no file path (README MCP Server). The owner reviews the branch before it is merged.
+
+**Done when.** Nothing is left under the old folders; all tests pass; the MCP tool list and the web routes are unchanged; README, codeMap and CLAUDE.md name the new paths.
 
 ---
 
@@ -94,23 +102,23 @@ prompts/  schema/  skills/  docs/
 - `mcp/server.js` (792): one file per tool group (search, graph, proposals, schema), instructions built separately.
 - `graphPayload.js` (743): parsing, normalization, validation.
 - `server/server.js` (596): one route file per area (graph, ask, ingest, hitl, schema, jobs, admin).
-- `src/cli/testParser.js` (1,057): move its assertions into `test/` and keep only what is a CLI (`TESTS` in `TODO.md`).
+- `test/testParser.js` (1,057; moved from `src/cli/` by the folder restructure): split its assertions into proper `test/*.test.js` files and delete it (`TESTS` in `TODO.md`). Same for `test/mcpSmokeTest.js` if a part of it fits the unit tests; the live smoke test itself stays.
 
 **Rules.** No behavior change; one split per commit; `npm test`, `npm run typecheck` and the parser checks after each. Service boundaries stay as in `core.md` (transport, `HitlService`, `GraphWriteService`, `IngestionService`). Update codeMap in the same commits.
 
-**Done when.** No backend file over about 400 lines without a reason; MCP tool list, API routes and test results unchanged; live smoke test (`node src/mcp/smokeTest.js` or its new path) passes against the real stores.
+**Done when.** No backend file over about 400 lines without a reason; MCP tool list, API routes and test results unchanged; live smoke test (`node test/mcpSmokeTest.js`) passes against the real stores.
 
 ---
 
 ## Split `App()` into hooks and pages: **Planned**
 
-**Goal.** `src/server/public/app.js` still holds a ~1,700-line `App()` with about 40 `useState` hooks and 50 handlers for every route. Components were already moved into one file each (commit `5a1fefd`); this is the second phase. `MODULARIZE EVERYTHING` in `TODO.md`.
+**Goal.** `src/apps/web/app.js` (before the folder restructure `src/server/public/app.js`) still holds a ~1,700-line `App()` with about 40 `useState` hooks and 50 handlers for every route. Components were already moved into one file each (commit `5a1fefd`); this is the second phase. `MODULARIZE EVERYTHING` in `TODO.md`.
 
 **Only if Preact stays** (see UI revamp); a new framework replaces this work.
 
 **Why.** The owner must be able to read and own the frontend. A single huge component makes every HITL or UI change risky.
 
-**Target structure** (inside `src/server/public`; moves under `apps/web/` with the folder restructure):
+**Target structure** (inside `src/apps/web`):
 
 ```text
 app.js                     render(<App/>) + route switch only (~40 lines)

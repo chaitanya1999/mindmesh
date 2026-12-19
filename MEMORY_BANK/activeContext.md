@@ -15,9 +15,12 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-None. Next: Folder restructure (roadmap Phase 1, step 1).
+- Goal: Folder restructure (roadmap Phase 1, step 1; the agreed layout table is in the roadmap item). Moves only, on branch `refactor/folder-restructure`.
+- Plan (one commit each, tests green after each): 1. this plan and the roadmap; 2. adapters (`neo4j`, `chroma`, `llm`, `embedding`); 3. core; 4. apps (`api`, `mcp`, `cli`, `web`); 5. `testParser.js` and the MCP smoke test to `test/`; 6. README, codeMap, CLAUDE.md, core.md paths, and the MCP connection through `npm run kg:mcp` in the README.
+- Files: every backend file moves; imports, runtime paths (`config.js`, `adminPassword.js`, API static folder, smoke test, write-gate test), `package.json` scripts, `.gitignore` (bundle path).
+- Done when: nothing under the old folders; `npm test`, parser test, bundle build, server and MCP start; MCP tool list and web routes unchanged; docs name the new paths; owner reviews the branch, then merge.
 
-## Last Completed (2026-12-19, not committed yet)
+## Last Completed (2026-12-19, `9198fc6`)
 
 Safe schema file writes (roadmap Phase 0; architecture review finding E). Behavior: README Graph Schema (write paragraph) and API list; locations: codeMap Schema.
 
@@ -25,7 +28,7 @@ Safe schema file writes (roadmap Phase 0; architecture review finding E). Behavi
 - Stale-save check: `GET /api/schema` returns `contentHash` (16 hex chars of sha256 of the file text); `SchemaPanel` sends it back as `expectedHash`; a changed file gives 409 ("Click Reset ...") and nothing is written. The hash is required on `PUT /api/schema` (428 without it), and the editor disables Save with a message when the load had no hash; admin restore calls `saveEditableGraphSchema()` directly and overwrites. Owner's two-tab test first passed both saves because the port-3000 server predated the change and sent no hash, which the editor silently skipped; hence the required hash. A write from another process between the check and the rename is still possible (tiny window; the MCP process writes the schema only when approving).
 - Checks: `npm test` 157 pass (new `test/schemaWrite.test.js`, 10 tests); mutations (no retry, temp file kept, no stale check, 409 turned into 400, plain write, no 428 check) each failed 1-3 tests; jsdom two tabs (A changes a prefix and saves, B is refused, prefix kept) and an old server without the hash (Save disabled, message); bundle; lint 0 messages; jsdom on /schema (port 3100, stopped): a save after the file changed shows the message and writes nothing, Reset then Save works.
 
-## Last Completed (2026-12-19, not committed yet)
+## Last Completed (2026-12-19, `9198fc6`)
 
 Sigma renderer removed; NeoVis is the only graph renderer (owner decision 2026-11-19). Behavior: README Runtime Stack and Web UI; locations: codeMap Web UI; core.md stack line.
 
