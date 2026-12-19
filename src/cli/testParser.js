@@ -1,16 +1,16 @@
-import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, validatePropertyConstraints } from "../ingestion/graphPayload.js";
-import { resolveGraphPayload } from "../ingestion/graphResolution.js";
+import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, validatePropertyConstraints } from "../core/ingestion/graphPayload.js";
+import { resolveGraphPayload } from "../core/ingestion/graphResolution.js";
 import { ChromaVectorStore } from "../adapters/chroma/chromaVectorStore.js";
-import { formatFieldGuidance, formatSchemaCatalog } from "../schema/graphSchema.js";
-import { IngestionService } from "../ingestion/ingestionService.js";
-import { HitlService } from "../hitl/hitlService.js";
-import { countReviewSignals } from "../ingestion/reviewSignals.js";
+import { formatFieldGuidance, formatSchemaCatalog } from "../core/schema/graphSchema.js";
+import { IngestionService } from "../core/ingestion/ingestionService.js";
+import { HitlService } from "../core/proposals/hitlService.js";
+import { countReviewSignals } from "../core/ingestion/reviewSignals.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { applyPlaceholders, getConfig, readReplacementsFile } from "../config.js";
-import { buildExtractionPrompt, loadPrompts } from "../prompts/promptRegistry.js";
-import { formatExtractionGraphContext } from "../rag/graphContext.js";
+import { applyPlaceholders, getConfig, readReplacementsFile } from "../core/config.js";
+import { buildExtractionPrompt, loadPrompts } from "../core/prompts/promptRegistry.js";
+import { formatExtractionGraphContext } from "../core/rag/graphContext.js";
 import { buildOllamaMessages, extractOllamaText, OllamaProvider } from "../adapters/llm/ollamaProvider.js";
 import { buildHubMessages, extractHubChatContent } from "../adapters/llm/hubChatProvider.js";
 

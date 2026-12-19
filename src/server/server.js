@@ -5,12 +5,12 @@ import mammoth from "mammoth";
 import multer from "multer";
 import { PDFParse } from "pdf-parse";
 import WordExtractor from "word-extractor";
-import { getConfig, describeRuntime } from "../config.js";
-import { buildTriplets } from "../hitl/hitlService.js";
-import { createMindMesh, isMainModule } from "../mindmesh.js";
+import { getConfig, describeRuntime } from "../core/config.js";
+import { buildTriplets } from "../core/proposals/hitlService.js";
+import { createMindMesh, isMainModule } from "../core/mindmesh.js";
 import { registerAdminRoutes } from "./adminRoutes.js";
-import { readEditableGraphSchema, saveEditableGraphSchema } from "../schema/graphSchema.js";
-import { getScopeSettings } from "../schema/scope.js";
+import { readEditableGraphSchema, saveEditableGraphSchema } from "../core/schema/graphSchema.js";
+import { getScopeSettings } from "../core/schema/scope.js";
 
 // HTTP layer only: request parsing, file uploads, and response shapes. HITL decisions live in HitlService,
 // graph writes in GraphWriteService.

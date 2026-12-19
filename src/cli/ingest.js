@@ -1,6 +1,6 @@
-import { getConfig, describeRuntime } from "../config.js";
+import { getConfig, describeRuntime } from "../core/config.js";
 import { readInput } from "../input/readInput.js";
-import { createMindMesh } from "../mindmesh.js";
+import { createMindMesh } from "../core/mindmesh.js";
 
 const FALLBACK_TEXT = "Booking Screen uses Permit Verification API. Permit Verification API validates customer permits for onboarding.";
 

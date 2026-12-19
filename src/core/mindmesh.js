@@ -3,15 +3,15 @@ import { fileURLToPath } from "node:url";
 import { AdminService } from "./admin/adminService.js";
 import { GraphReadService } from "./graph/graphReadService.js";
 import { GraphWriteService } from "./graph/graphWriteService.js";
-import { createGraphStore } from "./adapters/neo4j/providerFactory.js";
-import { HitlService } from "./hitl/hitlService.js";
+import { createGraphStore } from "../adapters/neo4j/providerFactory.js";
+import { HitlService } from "./proposals/hitlService.js";
 import { IngestionService } from "./ingestion/ingestionService.js";
 import { KgJobsService } from "./jobs/kgJobsService.js";
-import { createLlmProvider } from "./adapters/llm/providerFactory.js";
+import { createLlmProvider } from "../adapters/llm/providerFactory.js";
 import { loadPrompts } from "./prompts/promptRegistry.js";
 import { HybridRagService } from "./rag/hybridRagService.js";
 import { setScopeSettings } from "./schema/scope.js";
-import { createVectorStore } from "./adapters/chroma/providerFactory.js";
+import { createVectorStore } from "../adapters/chroma/providerFactory.js";
 
 // Composition root: builds the stores and services once, for the web server, the MCP server, and the CLIs.
 // `overrides` replaces individual parts (tests pass in-memory stores and a fake LLM).

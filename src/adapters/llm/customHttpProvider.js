@@ -1,4 +1,4 @@
-import { parseGraphExtraction } from "../../ingestion/graphPayload.js";
+import { parseGraphExtraction } from "../../core/ingestion/graphPayload.js";
 
 function buildPrompt({ systemPrompt, prompt }) {
 	return [systemPrompt, prompt].filter(Boolean).join("\n\n");

@@ -1,4 +1,4 @@
-import { parseGraphExtraction } from "../../ingestion/graphPayload.js";
+import { parseGraphExtraction } from "../../core/ingestion/graphPayload.js";
 
 function trimTrailingSlash(value) {
 	return String(value ?? "").replace(/\/$/, "");

@@ -3,12 +3,12 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod/v4";
 
-import { getConfig } from "../config.js";
-import { createDebugLogger } from "../logging/debugLogger.js";
-import { createMindMesh, isMainModule } from "../mindmesh.js";
-import { buildExtractionPrompt } from "../prompts/promptRegistry.js";
-import { readEditableGraphSchema } from "../schema/graphSchema.js";
-import { normalizeScopeFilter, scopeDimensions, scopeEnabled } from "../schema/scope.js";
+import { getConfig } from "../core/config.js";
+import { createDebugLogger } from "../core/logging/debugLogger.js";
+import { createMindMesh, isMainModule } from "../core/mindmesh.js";
+import { buildExtractionPrompt } from "../core/prompts/promptRegistry.js";
+import { readEditableGraphSchema } from "../core/schema/graphSchema.js";
+import { normalizeScopeFilter, scopeDimensions, scopeEnabled } from "../core/schema/scope.js";
 
 // MCP server for coding agents. The agent does all reasoning: MindMesh retrieves context, hands out its
 // extraction prompts, and stores the agent's records through the same HITL path as the web UI. Transport only:

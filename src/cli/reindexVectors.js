@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { getConfig, describeRuntime } from "../config.js";
-import { createMindMesh } from "../mindmesh.js";
+import { getConfig, describeRuntime } from "../core/config.js";
+import { createMindMesh } from "../core/mindmesh.js";
 
 function parseLimit(argv) {
 	const limitIndex = argv.findIndex((arg) => arg === "--limit" || arg === "-l");

@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { buildAnswerSystemPrompt, buildExtractionPrompt } from "../src/prompts/promptRegistry.js";
-import { formatProjectGuidance } from "../src/schema/graphSchema.js";
+import { buildAnswerSystemPrompt, buildExtractionPrompt } from "../src/core/prompts/promptRegistry.js";
+import { formatProjectGuidance } from "../src/core/schema/graphSchema.js";
 import { createApp } from "../src/server/server.js";
 import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.js";
 

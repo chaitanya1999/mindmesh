@@ -1,8 +1,8 @@
-import { getConfig, describeRuntime } from "../config.js";
+import { getConfig, describeRuntime } from "../core/config.js";
 import { parseArgs } from "../input/readInput.js";
 import { createLlmProvider } from "../adapters/llm/providerFactory.js";
-import { buildExtractionPrompt, loadPrompts } from "../prompts/promptRegistry.js";
-import { normalizeGraphPayload } from "../ingestion/graphPayload.js";
+import { buildExtractionPrompt, loadPrompts } from "../core/prompts/promptRegistry.js";
+import { normalizeGraphPayload } from "../core/ingestion/graphPayload.js";
 
 const SAMPLE_TEXT = "Booking Screen uses Permit Verification API. Permit Verification API validates customer permits during onboarding.";
 
