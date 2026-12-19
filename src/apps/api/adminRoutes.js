@@ -1,7 +1,7 @@
 import path from "node:path";
-import { AdminSessions, verifyPassword } from "../core/admin/adminAuth.js";
-import { AdminAuditLog } from "../core/admin/auditLog.js";
-import { CONFIRM_WORD } from "../core/admin/adminService.js";
+import { AdminSessions, verifyPassword } from "../../core/admin/adminAuth.js";
+import { AdminAuditLog } from "../../core/admin/auditLog.js";
+import { CONFIRM_WORD } from "../../core/admin/adminService.js";
 
 // /api/admin/*: the admin panel's API. Every route except status and login needs an admin session (cookie);
 // wipes and restores also need the password again and a typed confirmation word. Every action that changes data is written

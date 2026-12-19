@@ -5,8 +5,8 @@ import fs from "node:fs";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createMcpServer } from "../src/mcp/server.js";
-import { createApp } from "../src/server/server.js";
+import { createMcpServer } from "../src/apps/mcp/server.js";
+import { createApp } from "../src/apps/api/server.js";
 import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.js";
 
 const SCOPE_FIELD = { name: "scope", description: "Node business units.", guidance: ["A unit concept gets the unit as a name prefix."], dimensions: [{ name: "bu", description: "Units.", allowedValues: ["roofing", "electrical"] }] };

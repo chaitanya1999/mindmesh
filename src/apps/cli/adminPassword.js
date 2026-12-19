@@ -7,9 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
-import { hashPassword, MIN_PASSWORD_LENGTH } from "../core/admin/adminAuth.js";
+import { hashPassword, MIN_PASSWORD_LENGTH } from "../../core/admin/adminAuth.js";
 
-const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
 function argValue(argv, name) {
 	const index = argv.indexOf(name);

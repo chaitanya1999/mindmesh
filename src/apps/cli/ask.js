@@ -1,6 +1,6 @@
-import { getConfig, describeRuntime } from "../core/config.js";
-import { readInput } from "../input/readInput.js";
-import { createMindMesh } from "../core/mindmesh.js";
+import { getConfig, describeRuntime } from "../../core/config.js";
+import { readInput } from "./readInput.js";
+import { createMindMesh } from "../../core/mindmesh.js";
 
 const FALLBACK_QUESTION = "What does the Booking screen use?";
 

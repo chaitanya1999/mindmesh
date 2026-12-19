@@ -1,5 +1,5 @@
 import { AdminClient, ChromaClient } from "chromadb";
-import { getConfig, describeRuntime } from "../core/config.js";
+import { getConfig, describeRuntime } from "../../core/config.js";
 
 function parseArgs(argv) {
 	return {

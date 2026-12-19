@@ -5,18 +5,19 @@ import mammoth from "mammoth";
 import multer from "multer";
 import { PDFParse } from "pdf-parse";
 import WordExtractor from "word-extractor";
-import { getConfig, describeRuntime } from "../core/config.js";
-import { buildTriplets } from "../core/proposals/hitlService.js";
-import { createMindMesh, isMainModule } from "../core/mindmesh.js";
+import { getConfig, describeRuntime } from "../../core/config.js";
+import { buildTriplets } from "../../core/proposals/hitlService.js";
+import { createMindMesh, isMainModule } from "../../core/mindmesh.js";
 import { registerAdminRoutes } from "./adminRoutes.js";
-import { readEditableGraphSchema, saveEditableGraphSchema } from "../core/schema/graphSchema.js";
-import { getScopeSettings } from "../core/schema/scope.js";
+import { readEditableGraphSchema, saveEditableGraphSchema } from "../../core/schema/graphSchema.js";
+import { getScopeSettings } from "../../core/schema/scope.js";
 
 // HTTP layer only: request parsing, file uploads, and response shapes. HITL decisions live in HitlService,
 // graph writes in GraphWriteService.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const publicDir = path.join(__dirname, "public");
+// The browser app (src/apps/web), served as static files.
+const publicDir = path.join(__dirname, "..", "web");
 const DEFAULT_GRAPH_LIMIT = 150;
 const DEFAULT_SEARCH_LIMIT = 20;
 const DEFAULT_NEIGHBORHOOD_DEPTH = 1;

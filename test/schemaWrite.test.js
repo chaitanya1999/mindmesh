@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, afterEach, before, beforeEach, describe, it, mock } from "node:test";
 import { writeFileAtomic } from "../src/core/schema/graphSchema.js";
-import { createApp } from "../src/server/server.js";
+import { createApp } from "../src/apps/api/server.js";
 import { TEST_SCHEMA, createTestServices, records, startHttp } from "./helpers/testServices.js";
 
 function lockError(code) {
