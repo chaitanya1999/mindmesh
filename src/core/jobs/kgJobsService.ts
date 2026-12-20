@@ -1,27 +1,40 @@
-// @ts-nocheck
+import type { LlmProvider } from "../contracts/providers.ts";
+import type { GraphNode } from "../contracts/records.ts";
+import type { ExpandedGraph, GraphStore } from "../contracts/stores.ts";
 import { generateAnswer } from "../llm/llmRequests.ts";
+import type { Prompts } from "../prompts/promptRegistry.ts";
 
-const JOB_TYPES = new Set(["scanner", "nugget"]);
+export type JobType = "scanner" | "nugget";
 
-function jobLabel(jobType) {
+export interface JobResult {
+	jobType: JobType;
+	anchorNode: GraphNode;
+	depth: number;
+	graph: ExpandedGraph;
+	outputMarkdown: string;
+	startedAt: string;
+	completedAt: string;
+}
+
+const JOB_TYPES = new Set<unknown>(["scanner", "nugget"]);
+
+function jobLabel(jobType: JobType): string {
 	return jobType === "scanner" ? "Graph scanner" : "Knowledge nugget";
 }
 
-function errorWithStatus(message, status) {
-	const error = new Error(message);
-	error.status = status;
-	return error;
+function errorWithStatus(message: string, status: number): Error & { status: number } {
+	return Object.assign(new Error(message), { status });
 }
 
-function graphStats(graph) {
+function graphStats(graph: ExpandedGraph): string {
 	return `${graph.nodes?.length ?? 0} node(s), ${graph.relations?.length ?? 0} relation(s)`;
 }
 
-function relationPhrase(relation) {
+function relationPhrase(relation: unknown): string {
 	return String(relation ?? "").replaceAll("_", " ");
 }
 
-function sentence(value) {
+function sentence(value: unknown): string {
 	const text = String(value ?? "").trim();
 	if (!text) {
 		return "";
@@ -30,7 +43,7 @@ function sentence(value) {
 	return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
-function formatJobGraphContext(graph) {
+function formatJobGraphContext(graph: ExpandedGraph): string {
 	const nodes = graph.nodes ?? [];
 	const relations = graph.relations ?? [];
 	const nodeById = new Map(nodes.map((node) => [node.id, node]));
@@ -61,7 +74,7 @@ function formatJobGraphContext(graph) {
 	].join("\n");
 }
 
-function buildJobPrompt({ anchorNode, depth, graph, jobType }) {
+function buildJobPrompt({ anchorNode, depth, graph, jobType }: { anchorNode: GraphNode; depth: number; graph: ExpandedGraph; jobType: JobType }): string {
 	const graphContext = formatJobGraphContext(graph);
 	return [
 		`Job: ${jobLabel(jobType)}`,
@@ -76,7 +89,11 @@ function buildJobPrompt({ anchorNode, depth, graph, jobType }) {
 	].join("\n");
 }
 
-function fallbackSystemPrompt(jobType) {
+function isJobType(value: unknown): value is JobType {
+	return JOB_TYPES.has(value);
+}
+
+function fallbackSystemPrompt(jobType: JobType): string {
 	if (jobType === "scanner") {
 		return "Inspect the graph neighborhood for knowledge graph quality risks. Cite node and relation IDs.";
 	}
@@ -85,13 +102,17 @@ function fallbackSystemPrompt(jobType) {
 }
 
 export class KgJobsService {
-	constructor({ graphStore, llmProvider, prompts = {} }) {
+	graphStore: GraphStore;
+	llmProvider: LlmProvider | null;
+	prompts: Partial<Prompts>;
+
+	constructor({ graphStore, llmProvider, prompts = {} }: { graphStore: GraphStore; llmProvider: LlmProvider | null; prompts?: Partial<Prompts> }) {
 		this.graphStore = graphStore;
 		this.llmProvider = llmProvider;
 		this.prompts = prompts;
 	}
 
-	async getAnchorNode(nodeId) {
+	async getAnchorNode(nodeId: string): Promise<GraphNode> {
 		if (nodeId) {
 			const node = await this.graphStore.getNode(nodeId);
 			if (!node) {
@@ -113,7 +134,7 @@ export class KgJobsService {
 		return node;
 	}
 
-	systemPromptFor(jobType) {
+	systemPromptFor(jobType: JobType): string {
 		if (jobType === "scanner") {
 			return this.prompts.jobScannerSystem || fallbackSystemPrompt(jobType);
 		}
@@ -121,15 +142,18 @@ export class KgJobsService {
 		return this.prompts.jobNuggetSystem || fallbackSystemPrompt(jobType);
 	}
 
-	async runJob({ jobType, depth = 2, nodeId = "" } = {}) {
-		if (!JOB_TYPES.has(jobType)) {
+	async runJob({ jobType, depth = 2, nodeId = "" }: { jobType?: unknown; depth?: number; nodeId?: string } = {}): Promise<JobResult> {
+		if (!isJobType(jobType)) {
 			throw errorWithStatus(`Unsupported job type: ${jobType}.`, 400);
+		}
+		if (!this.llmProvider) {
+			throw errorWithStatus("Graph jobs need an LLM provider; none is configured.", 501);
 		}
 
 		const startedAt = new Date().toISOString();
 		const anchorNode = await this.getAnchorNode(String(nodeId ?? "").trim());
 		const graph = await this.graphStore.expandFromNodes([anchorNode.id], depth);
-		const outputMarkdown = await generateAnswer(this.llmProvider, {
+		const outputMarkdown: string = await generateAnswer(this.llmProvider, {
 			systemPrompt: this.systemPromptFor(jobType),
 			prompt: buildJobPrompt({
 				anchorNode,

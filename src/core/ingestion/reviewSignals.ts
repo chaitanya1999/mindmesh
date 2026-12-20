@@ -1,16 +1,17 @@
-// @ts-nocheck
+import type { GraphPayload } from "../contracts/records.ts";
+
 const AMBIGUITY_PATTERN = /\bAMBIGUITY\s*:/i;
 const CONTRADICTION_PATTERN = /\bCONTRADICTION\s*:/i;
 
-function hasSignal(value, pattern) {
+function hasSignal(value: unknown, pattern: RegExp): boolean {
 	return pattern.test(String(value ?? ""));
 }
 
 // Why a payload cannot be applied in `auto` mode. Only clean creates and updates auto-apply: anything with a
 // schema violation, an ambiguity or contradiction signal, or a delete goes to HITL review.
 // Future: per-signal severity (HIGH/MEDIUM/LOW) could let LOW signals auto-apply.
-export function reviewReasons(graphPayload = {}) {
-	const reasons = [];
+export function reviewReasons(graphPayload: Partial<GraphPayload> = {}): string[] {
+	const reasons: string[] = [];
 	const violationCount = graphPayload.schemaViolations?.length ?? 0;
 	const { ambiguityCount, contradictionCount } = countReviewSignals(graphPayload);
 	const nodeDeleteCount = graphPayload.nodeDeletes?.length ?? 0;
@@ -35,7 +36,7 @@ export function reviewReasons(graphPayload = {}) {
 	return reasons;
 }
 
-export function countReviewSignals(graphPayload = {}) {
+export function countReviewSignals(graphPayload: Partial<GraphPayload> = {}): { ambiguityCount: number; contradictionCount: number } {
 	const records = [
 		...(graphPayload.nodes ?? []),
 		...(graphPayload.relations ?? []),

@@ -1,7 +1,10 @@
-// @ts-nocheck
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { MindMeshConfig } from "./contracts/config.ts";
+
+export type { MindMeshConfig };
+export type Replacements = Record<string, unknown>;
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CONFIG_PATH = path.join(PROJECT_ROOT, "config.json");
@@ -10,7 +13,7 @@ const DEFAULT_REPLACEMENTS_PATH = path.join(PROJECT_ROOT, "config.replacements.j
 const PLACEHOLDER_PATTERN = /{{\s*([A-Z0-9_]+)\s*}}/g;
 const WHOLE_PLACEHOLDER_PATTERN = /^{{\s*([A-Z0-9_]+)\s*}}$/;
 
-function hasKey(map, key) {
+function hasKey(map: Replacements, key: string): boolean {
 	return Object.prototype.hasOwnProperty.call(map, key);
 }
 
@@ -18,18 +21,19 @@ function hasKey(map, key) {
 // JSON syntax, so quotes, backslashes and Windows paths are kept exactly. A string that is only a
 // placeholder takes the replacement's own type (number, boolean, ...). Unknown keys are left as is
 // and added to `unresolved`.
-export function applyPlaceholders(value, replacements = {}, unresolved = new Set()) {
+export function applyPlaceholders(value: unknown, replacements: Replacements = {}, unresolved: Set<string> = new Set()): unknown {
 	if (typeof value === "string") {
 		const whole = value.match(WHOLE_PLACEHOLDER_PATTERN);
-		if (whole) {
-			if (hasKey(replacements, whole[1])) {
-				return replacements[whole[1]];
+		const wholeKey = whole?.[1];
+		if (wholeKey) {
+			if (hasKey(replacements, wholeKey)) {
+				return replacements[wholeKey];
 			}
-			unresolved.add(whole[1]);
+			unresolved.add(wholeKey);
 			return value;
 		}
 
-		return value.replace(PLACEHOLDER_PATTERN, (match, key) => {
+		return value.replace(PLACEHOLDER_PATTERN, (match: string, key: string) => {
 			if (hasKey(replacements, key)) {
 				return String(replacements[key]);
 			}
@@ -49,16 +53,16 @@ export function applyPlaceholders(value, replacements = {}, unresolved = new Set
 	return value;
 }
 
-function readJsonFile(filePath, label) {
+function readJsonFile(filePath: string, label: string): unknown {
 	try {
 		return JSON.parse(fs.readFileSync(filePath, "utf8"));
 	} catch (error) {
-		throw new Error(`Could not read ${label} (${filePath}): ${error.message}`);
+		throw new Error(`Could not read ${label} (${filePath}): ${(error as Error).message}`);
 	}
 }
 
 // A missing replacements file is fine; a broken one is an error, never silently ignored.
-export function readReplacementsFile(filePath) {
+export function readReplacementsFile(filePath: string | undefined): Replacements {
 	if (!filePath || !fs.existsSync(filePath)) {
 		return {};
 	}
@@ -68,7 +72,7 @@ export function readReplacementsFile(filePath) {
 		throw new Error(`The replacements file (${filePath}) must contain a JSON object of "KEY": value pairs.`);
 	}
 
-	return replacements;
+	return replacements as Replacements;
 }
 
 /**
@@ -80,15 +84,16 @@ export function readReplacementsFile(filePath) {
  *
  * Usage: `getConfig(replacements = {}, { replacementsPath, strict })`
  */
-export function getConfig(replacements = {}, options = {}) {
+export function getConfig(replacements: Replacements = {}, options: { replacementsPath?: string; strict?: boolean } = {}): MindMeshConfig {
 	const { replacementsPath, strict = false } = options || {};
 	const filePath = replacementsPath
 		? (path.isAbsolute(replacementsPath) ? replacementsPath : path.join(PROJECT_ROOT, replacementsPath))
 		: DEFAULT_REPLACEMENTS_PATH;
 	const map = { ...(replacements || {}), ...readReplacementsFile(filePath) };
 
-	const unresolved = new Set();
-	const config = applyPlaceholders(readJsonFile(CONFIG_PATH, "config.json"), map, unresolved);
+	const unresolved = new Set<string>();
+	// The file is trusted to have the documented shape (config.example.json); settings are not validated here.
+	const config = applyPlaceholders(readJsonFile(CONFIG_PATH, "config.json"), map, unresolved) as MindMeshConfig;
 	if (unresolved.size > 0) {
 		const message = `Unresolved config placeholder(s): ${[...unresolved].join(", ")}. Add them to ${path.basename(filePath)} if the settings that use them are needed.`;
 		if (strict) {
@@ -101,7 +106,7 @@ export function getConfig(replacements = {}, options = {}) {
 	return config;
 }
 
-export function describeRuntime(config) {
+export function describeRuntime(config: Partial<MindMeshConfig>): Record<string, unknown> {
 	return {
 		llmProvider: config.llm?.provider,
 		embeddingProvider: config.embedding?.provider,

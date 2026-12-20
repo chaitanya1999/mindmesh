@@ -1,7 +1,28 @@
-// @ts-nocheck
 import fs from "node:fs";
+import type { MindMeshConfig } from "../contracts/config.ts";
 import { formatFieldGuidance, formatProjectGuidance, formatSchemaCatalog, formatScopeGuidance, loadGraphSchema } from "../schema/graphSchema.ts";
+import type { GraphSchema } from "../schema/graphSchema.ts";
 import { scopeEnabled } from "../contracts/scope.ts";
+import type { ScopeKind } from "../contracts/scope.ts";
+
+// The prompts loaded at startup (loadPrompts()). The *Template entries are the raw files; extraction and Ask
+// render them per request so schema edits apply at once.
+export interface Prompts {
+	extractionSystem: string;
+	extractionSystemTemplate: string;
+	answerSystem: string;
+	answerSystemTemplate: string;
+	contextFormat: string;
+	jobScannerSystem: string;
+	jobNuggetSystem: string;
+	graphSchema: GraphSchema;
+}
+
+// A HITL regeneration: the reviewer's notes and the proposal they want revised.
+export interface ReviewerRevision {
+	reviewerNotes?: string;
+	previousProposal?: string;
+}
 
 const GRAPH_SCHEMA_PLACEHOLDER = "{{GRAPH_SCHEMA}}";
 const EXISTING_GRAPH_CONTEXT_PLACEHOLDER = "{{EXISTING_GRAPH_CONTEXT}}";
@@ -16,16 +37,16 @@ const PROJECT_GUIDANCE_PLACEHOLDER = "{{PROJECT_GUIDANCE}}";
 
 // Conditional blocks for the scope switches: {{#SCOPE_NODES}}...{{/SCOPE_NODES}} is kept when node scopes are
 // on, {{^SCOPE_NODES}}...{{/SCOPE_NODES}} when they are off; the same for SCOPE_RELATIONS.
-const SCOPE_SECTIONS = { SCOPE_NODES: "node", SCOPE_RELATIONS: "relation" };
+const SCOPE_SECTIONS: Record<string, ScopeKind> = { SCOPE_NODES: "node", SCOPE_RELATIONS: "relation" };
 const SCOPE_SECTION_PATTERN = /\{\{([#^])(SCOPE_NODES|SCOPE_RELATIONS)\}\}\r?\n?([\s\S]*?)\{\{\/\2\}\}\r?\n?/g;
 
-export function renderScopeSections(template) {
-	return String(template).replace(SCOPE_SECTION_PATTERN, (match, mode, name, body) => (
-		(mode === "#") === scopeEnabled(SCOPE_SECTIONS[name]) ? body : ""
+export function renderScopeSections(template: string): string {
+	return String(template).replace(SCOPE_SECTION_PATTERN, (match: string, mode: string, name: string, body: string) => (
+		(mode === "#") === scopeEnabled(SCOPE_SECTIONS[name] ?? "node") ? body : ""
 	));
 }
 
-function readPrompt(filePath, fallback) {
+function readPrompt(filePath: string | undefined, fallback: string): string {
 	if (!filePath || !fs.existsSync(filePath)) {
 		return fallback;
 	}
@@ -33,14 +54,15 @@ function readPrompt(filePath, fallback) {
 	return fs.readFileSync(filePath, "utf8").trim();
 }
 
-export function loadPrompts(config) {
+export function loadPrompts(config: Pick<MindMeshConfig, "schema" | "prompts">): Prompts {
 	const graphSchema = loadGraphSchema(config);
 	const schemaCatalog = formatSchemaCatalog(graphSchema);
 	const fieldGuidance = formatFieldGuidance(graphSchema);
-	const extractionSystemPath = config.prompts.extractionCustomSystemPath;
+	const prompts = config.prompts ?? {};
+	const extractionSystemPath = prompts.extractionCustomSystemPath;
 	const extractionSystemFallback = "Extract graph nodes and relations using the custom line syntax.";
 	const answerSystemTemplate = readPrompt(
-		config.prompts.answerSystemPath,
+		prompts.answerSystemPath,
 		"Answer using only the supplied graph context.",
 	);
 	const extractionSystemTemplate = readPrompt(
@@ -62,35 +84,41 @@ export function loadPrompts(config) {
 		answerSystem: buildAnswerSystemPrompt(answerSystemTemplate, graphSchema),
 		answerSystemTemplate,
 		contextFormat: readPrompt(
-			config.prompts.contextFormatPath,
+			prompts.contextFormatPath,
 			"Format graph context compactly.",
 		),
 		jobScannerSystem: readPrompt(
-			config.prompts.jobScannerSystemPath,
+			prompts.jobScannerSystemPath,
 			"Inspect the graph neighborhood for quality issues and cite node or relation IDs.",
 		),
 		jobNuggetSystem: readPrompt(
-			config.prompts.jobNuggetSystemPath,
+			prompts.jobNuggetSystemPath,
 			"Write one concise knowledge nugget from the graph neighborhood.",
 		),
 		graphSchema,
 	};
 }
 
-function renderTemplate(template, values) {
+function renderTemplate(template: string, values: Record<string, unknown>): string {
 	return Object.entries(values).reduce(
 		(rendered, [placeholder, value]) => rendered.replaceAll(placeholder, String(value ?? "")),
 		template,
 	);
 }
 
-export function buildExtractionPrompt(template, {
+export function buildExtractionPrompt(template: string, {
 	graphSchema,
 	existingGraphContext = "No existing graph context was retrieved.",
 	userInput = "",
 	scope = "",
 	reviewerRevision = null,
-} = {}) {
+}: {
+	graphSchema: GraphSchema;
+	existingGraphContext?: string;
+	userInput?: string;
+	scope?: string;
+	reviewerRevision?: ReviewerRevision | null;
+}): string {
 	return renderTemplate(renderScopeSections(template), {
 		[GRAPH_SCHEMA_PLACEHOLDER]: formatSchemaCatalog(graphSchema),
 		[FIELD_GUIDANCE_PLACEHOLDER]: formatFieldGuidance(graphSchema),
@@ -105,7 +133,7 @@ export function buildExtractionPrompt(template, {
 
 // The scope chosen for this input (ingest picker, MCP `scope`, or the proposal's stored scope on regeneration).
 // It frames the reasoning only; the retrieved context is not filtered by it. Empty when node scopes are off.
-export function formatIngestScope(scope) {
+export function formatIngestScope(scope: string): string {
 	if (!scopeEnabled("node")) {
 		return "";
 	}
@@ -116,7 +144,7 @@ export function formatIngestScope(scope) {
 }
 
 // Section appended when a HITL reviewer regenerates a proposal; empty for normal ingestion.
-export function formatReviewerRevision(reviewerRevision) {
+export function formatReviewerRevision(reviewerRevision: ReviewerRevision | null | undefined): string {
 	const reviewerNotes = String(reviewerRevision?.reviewerNotes ?? "").trim();
 	const previousProposal = String(reviewerRevision?.previousProposal ?? "").trim();
 	if (!reviewerNotes && !previousProposal) {
@@ -139,10 +167,10 @@ export function formatReviewerRevision(reviewerRevision) {
 }
 
 // The Ask system prompt with the schema's project guidance. Rendered per question, so a schema edit applies at once.
-export function buildAnswerSystemPrompt(template, graphSchema) {
+export function buildAnswerSystemPrompt(template: string, graphSchema: GraphSchema): string {
 	return String(template).replaceAll(PROJECT_GUIDANCE_PLACEHOLDER, formatProjectGuidance(graphSchema));
 }
 
-export function buildExtractionSystemPrompt(template, graphSchema) {
+export function buildExtractionSystemPrompt(template: string, graphSchema: GraphSchema): string {
 	return buildExtractionPrompt(template, { graphSchema });
 }

@@ -1,12 +1,16 @@
-// @ts-nocheck
+import type { GraphNode, GraphRelation } from "../contracts/records.ts";
 import { formatScope } from "../contracts/scope.ts";
+import type { ScopeInput } from "../contracts/scope.ts";
+
+// The records the formatters read; extra fields (hop distance, ...) are ignored.
+type ContextGraph = { nodes?: GraphNode[]; relations?: GraphRelation[] } | null | undefined;
 
 // "bu:electrical,roofing;module:warranty", the record form.
-function scopeText(scope) {
+function scopeText(scope: ScopeInput): string {
 	return formatScope(scope);
 }
 
-export function formatGraphContext(graph, prompts = {}) {
+export function formatGraphContext(graph: ContextGraph, prompts: { contextFormat?: string } = {}): string {
 	const nodes = graph?.nodes ?? [];
 	const relations = graph?.relations ?? [];
 	const nodeById = new Map(nodes.map((node) => [node.id, node]));
@@ -33,21 +37,21 @@ export function formatGraphContext(graph, prompts = {}) {
 	].join("\n");
 }
 
-function relationPhrase(relation) {
+function relationPhrase(relation: unknown): string {
 	return String(relation ?? "").replaceAll("_", " ");
 }
 
-function nodeReference(node, fallbackId) {
+function nodeReference(node: GraphNode | undefined, fallbackId: string): string {
 	const id = node?.id || fallbackId;
 	const label = node?.label || node?.name || id;
 	return `[${id}] ${label}`;
 }
 
-function compact(value) {
+function compact(value: unknown): string {
 	return String(value ?? "").trim();
 }
 
-function sentence(value) {
+function sentence(value: unknown): string {
 	const text = compact(value);
 	if (!text) {
 		return "";
@@ -56,7 +60,7 @@ function sentence(value) {
 	return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
-export function formatExtractionGraphContext(graph) {
+export function formatExtractionGraphContext(graph: ContextGraph): string {
 	const nodes = graph?.nodes ?? [];
 	const relations = graph?.relations ?? [];
 	const nodeById = new Map(nodes.map((node) => [node.id, node]));

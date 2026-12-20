@@ -3,6 +3,8 @@
 
 import type { Scope } from "./scope.ts";
 
+// `metadata` holds the HITL review signals (AMBIGUITY: / CONTRADICTION:) of an extracted record. It exists only in
+// proposals; stores never persist it.
 export interface GraphNode {
 	id: string;
 	name: string;
@@ -12,6 +14,7 @@ export interface GraphNode {
 	scope: Scope;
 	createdAt?: string;
 	updatedAt?: string;
+	metadata?: string;
 }
 
 export interface GraphRelation {
@@ -24,12 +27,14 @@ export interface GraphRelation {
 	scope: Scope;
 	createdAt?: string;
 	updatedAt?: string;
+	metadata?: string;
 }
 
 export interface NodeDelete {
 	id: string;
 	name?: string;
 	reason?: string;
+	metadata?: string;
 }
 
 export interface RelationDelete {
@@ -38,6 +43,7 @@ export interface RelationDelete {
 	targetId?: string;
 	relation?: string;
 	reason?: string;
+	metadata?: string;
 }
 
 export interface TypeSuggestion {

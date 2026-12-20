@@ -1,4 +1,3 @@
-// @ts-nocheck
 import crypto from "node:crypto";
 
 // Admin panel authentication. Only a scrypt hash of the password is stored (config.json `admin.passwordHash`,
@@ -9,7 +8,7 @@ const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 };
 const KEY_LENGTH = 64;
 
 // "scrypt$N$r$p$<salt base64>$<hash base64>"
-export function hashPassword(password) {
+export function hashPassword(password: string): string {
 	const text = String(password ?? "");
 	if (text.length < MIN_PASSWORD_LENGTH) {
 		throw new Error(`The admin password needs at least ${MIN_PASSWORD_LENGTH} characters.`);
@@ -20,13 +19,13 @@ export function hashPassword(password) {
 	return ["scrypt", SCRYPT_PARAMS.N, SCRYPT_PARAMS.r, SCRYPT_PARAMS.p, salt.toString("base64"), hash.toString("base64")].join("$");
 }
 
-export function verifyPassword(password, storedHash) {
+export function verifyPassword(password: string, storedHash: string | undefined): boolean {
 	const parts = String(storedHash ?? "").split("$");
 	if (parts.length !== 6 || parts[0] !== "scrypt") {
 		return false;
 	}
 
-	const [, n, r, p, salt, expected] = parts;
+	const [, n, r, p, salt = "", expected = ""] = parts;
 	const expectedBuffer = Buffer.from(expected, "base64");
 	const actual = crypto.scryptSync(String(password ?? ""), Buffer.from(salt, "base64"), expectedBuffer.length, {
 		N: Number(n),
@@ -38,7 +37,16 @@ export function verifyPassword(password, storedHash) {
 
 // In-memory sessions with a fixed lifetime, and a lockout after repeated failed logins from one address.
 export class AdminSessions {
-	constructor({ sessionMinutes = 30, maxFailures = 5, lockoutMinutes = 15, now = () => Date.now() } = {}) {
+	sessionMs: number;
+	maxFailures: number;
+	lockoutMs: number;
+	now: () => number;
+	// token -> expiry time (ms)
+	sessions: Map<string, number>;
+	// address -> failed logins since the last lockout
+	failures: Map<string, { count: number; lockedUntil: number }>;
+
+	constructor({ sessionMinutes = 30, maxFailures = 5, lockoutMinutes = 15, now = () => Date.now() }: { sessionMinutes?: number; maxFailures?: number; lockoutMinutes?: number; now?: () => number } = {}) {
 		this.sessionMs = sessionMinutes * 60 * 1000;
 		this.maxFailures = maxFailures;
 		this.lockoutMs = lockoutMinutes * 60 * 1000;
@@ -47,13 +55,13 @@ export class AdminSessions {
 		this.failures = new Map();
 	}
 
-	create() {
+	create(): { token: string; maxAgeSeconds: number } {
 		const token = crypto.randomBytes(32).toString("hex");
 		this.sessions.set(token, this.now() + this.sessionMs);
 		return { token, maxAgeSeconds: Math.floor(this.sessionMs / 1000) };
 	}
 
-	isValid(token) {
+	isValid(token: string): boolean {
 		const expiresAt = this.sessions.get(token);
 		if (!expiresAt) {
 			return false;
@@ -65,12 +73,12 @@ export class AdminSessions {
 		return true;
 	}
 
-	destroy(token) {
+	destroy(token: string): void {
 		this.sessions.delete(token);
 	}
 
 	// Milliseconds until the address may try again, or 0.
-	lockedFor(key) {
+	lockedFor(key: string): number {
 		const entry = this.failures.get(key);
 		if (!entry?.lockedUntil) {
 			return 0;
@@ -83,7 +91,7 @@ export class AdminSessions {
 		return remaining;
 	}
 
-	recordFailure(key) {
+	recordFailure(key: string): void {
 		const entry = this.failures.get(key) ?? { count: 0, lockedUntil: 0 };
 		entry.count += 1;
 		if (entry.count >= this.maxFailures) {
@@ -93,7 +101,7 @@ export class AdminSessions {
 		this.failures.set(key, entry);
 	}
 
-	clearFailures(key) {
+	clearFailures(key: string): void {
 		this.failures.delete(key);
 	}
 }

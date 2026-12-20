@@ -1,9 +1,13 @@
 // What core expects from the model providers (src/adapters/llm, src/adapters/embedding).
 
-// The debug log a request may write to (core/logging/debugLogger.ts).
+// The debug log a request may write to (core/logging/debugLogger.ts). A disabled logger accepts every call
+// and writes nothing.
 export interface DebugLogger {
-	section(title: string, body: unknown): void;
-	[key: string]: unknown;
+	enabled: boolean;
+	path: string | null;
+	log(value: unknown): void;
+	section(title: string, value: unknown): void;
+	json(title: string, value: unknown): void;
 }
 
 export interface TextRequest {

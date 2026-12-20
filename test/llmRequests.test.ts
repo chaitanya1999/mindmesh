@@ -17,7 +17,14 @@ function recordingLlm(response: string): LlmProvider & { requests: TextRequest[]
 
 function recordingLogger(): DebugLogger & { sections: Array<[string, unknown]> } {
 	const sections: Array<[string, unknown]> = [];
-	return { sections, section: (title: string, body: unknown) => { sections.push([title, body]); } };
+	return {
+		enabled: true,
+		path: null,
+		sections,
+		log() {},
+		section: (title: string, body: unknown) => { sections.push([title, body]); },
+		json() {},
+	};
 }
 
 const RECORDS = ["<start#$#$>", "NODE_CREATE|booking_screen|Booking Screen|screen|||", "</end#$#$>"].join("\n");
