@@ -1,8 +1,23 @@
-// @ts-nocheck
 import { AdminClient, ChromaClient } from "chromadb";
+import type { Collection, Metadata, Where } from "chromadb";
+import type { ChromaConfig } from "../../core/contracts/config.ts";
+import type { EmbeddingProvider } from "../../core/contracts/providers.ts";
+import type { GraphNode, GraphRelation, GraphSlice, Proposal, ProposalListOptions, ProposalPage } from "../../core/contracts/records.ts";
 import { formatScope, knownScopeDimensions, matchesScope, parseScope, scopeByDimension, scopeFilterEntries } from "../../core/contracts/scope.ts";
+import type { ScopeInput, ScopeKind } from "../../core/contracts/scope.ts";
+import type {
+	CollectionInfo,
+	CollectionMatches,
+	IndexHit,
+	ProposalHit,
+	ProposalReceipt,
+	SearchStoreCapabilities,
+	VectorStore,
+} from "../../core/contracts/stores.ts";
 
-function nodeDocument(node) {
+type StoredMetadata = Record<string, unknown>;
+
+function nodeDocument(node: GraphNode): string {
 	return [
 		node.label,
 		node.name,
@@ -11,7 +26,7 @@ function nodeDocument(node) {
 	].filter(Boolean).join("\n");
 }
 
-function relationDocument(relation) {
+function relationDocument(relation: GraphRelation): string {
 	return [
 		relation.relation,
 		relation.information,
@@ -25,7 +40,7 @@ function relationDocument(relation) {
 // "scoped:<dimension>" flag per dimension (false when the item states no value for it, so it matches every
 // filter on that dimension), and `scope` as text for display. The false flags are written for every dimension
 // the schema declares (a filter cannot match a missing key); after adding a dimension, reindex the vectors.
-function scopeMetadata(scope) {
+function scopeMetadata(scope: ScopeInput): Metadata {
 	const entries = parseScope(scope);
 	const stated = scopeByDimension(entries);
 	const dimensions = [...new Set([...knownScopeDimensions(), ...stated.keys()])].filter(Boolean);
@@ -38,7 +53,7 @@ function scopeMetadata(scope) {
 
 // Chroma's upsert merges metadata keys, so a flag of a removed scope entry would stay true. Returns the
 // stale "scope:" / "scoped:" flags of the stored records, set to false, per id.
-async function staleScopeFlags(collection, ids) {
+async function staleScopeFlags(collection: Collection, ids: string[]): Promise<Map<string, Metadata>> {
 	const stored = await collection.get({ ids, include: ["metadatas"] });
 	return new Map((stored.ids ?? []).map((id, index) => [id, Object.fromEntries(
 		Object.entries(stored.metadatas?.[index] ?? {})
@@ -48,7 +63,7 @@ async function staleScopeFlags(collection, ids) {
 }
 
 // Per filtered dimension: the item states the filtered value, or states no value for that dimension.
-function scopeWhere(scope, kind) {
+function scopeWhere(scope: ScopeInput, kind: ScopeKind): Where | null {
 	const conditions = [...scopeByDimension(scopeFilterEntries(scope, kind))].map(([dimension, values]) => ({
 		$or: [...values.map((value) => ({ [`scope:${dimension}:${value}`]: true })), { [`scoped:${dimension}`]: false }],
 	}));
@@ -56,20 +71,20 @@ function scopeWhere(scope, kind) {
 }
 
 // Chroma needs $and for more than one condition.
-function combineWhere(...conditions) {
-	const parts = conditions.filter(Boolean);
+function combineWhere(...conditions: (Where | null | undefined)[]): Where | undefined {
+	const parts = conditions.filter((condition): condition is Where => Boolean(condition));
 	if (parts.length === 0) {
 		return undefined;
 	}
 	return parts.length === 1 ? parts[0] : { $and: parts };
 }
 
-function previewText(value, maxLength = 240) {
+function previewText(value: unknown, maxLength = 240): string {
 	const text = String(value ?? "").replace(/\s+/g, " ").trim();
 	return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
 }
 
-function hitlNoteDocument(note) {
+function hitlNoteDocument(note: Proposal): string {
 	return [
 		"Pending HITL ingestion proposal",
 		`Status: ${note.status || "pending"}`,
@@ -86,12 +101,12 @@ function hitlNoteDocument(note) {
 	].join("\n").trim();
 }
 
-function firstMatch(text, pattern, fallback = "") {
+function firstMatch(text: unknown, pattern: RegExp, fallback = ""): string {
 	const match = String(text ?? "").match(pattern);
 	return match?.[1]?.trim() || fallback;
 }
 
-function sectionBetween(text, startMarker, endMarker = "") {
+function sectionBetween(text: unknown, startMarker: string, endMarker = ""): string {
 	const raw = String(text ?? "");
 	const startIndex = raw.indexOf(startMarker);
 	if (startIndex === -1) {
@@ -103,26 +118,27 @@ function sectionBetween(text, startMarker, endMarker = "") {
 	return raw.slice(contentStart, endIndex === -1 ? undefined : endIndex).trim();
 }
 
-function hitlNoteFromRecord(id, document, metadata = {}) {
+function hitlNoteFromRecord(id: string, document: string, metadata: StoredMetadata = {}): Proposal {
+	const text = (key: string) => (metadata[key] ? String(metadata[key]) : "");
 	const userInput = sectionBetween(document, "Human input:", "LLM proposed graph mutations:");
 	const llmResponse = sectionBetween(document, "LLM proposed graph mutations:");
-	const userName = metadata.userName || firstMatch(document, /^User:\s*(.+)$/m, "unknown");
-	const createdAt = metadata.createdAt || firstMatch(document, /^Created at:\s*(.+)$/m, "");
-	const status = metadata.status || firstMatch(document, /^Status:\s*(.+)$/m, "pending");
-	const source = metadata.source || firstMatch(document, /^Source:\s*(.+)$/m, "unknown");
+	const userName = text("userName") || firstMatch(document, /^User:\s*(.+)$/m, "unknown");
+	const createdAt = text("createdAt") || firstMatch(document, /^Created at:\s*(.+)$/m, "");
+	const status = text("status") || firstMatch(document, /^Status:\s*(.+)$/m, "pending");
+	const source = text("source") || firstMatch(document, /^Source:\s*(.+)$/m, "unknown");
 
 	return {
 		id,
 		status,
 		userName,
 		source,
-		scope: metadata.scope || "",
+		scope: text("scope"),
 		createdAt,
 		userInput,
 		llmResponse,
 		document,
-		inputPreview: metadata.inputPreview || previewText(userInput),
-		llmPreview: metadata.llmPreview || previewText(llmResponse),
+		inputPreview: text("inputPreview") || previewText(userInput),
+		llmPreview: text("llmPreview") || previewText(llmResponse),
 		nodeCount: Number(metadata.nodeCount ?? 0),
 		relationCount: Number(metadata.relationCount ?? 0),
 		nodeDeleteCount: Number(metadata.nodeDeleteCount ?? 0),
@@ -130,18 +146,18 @@ function hitlNoteFromRecord(id, document, metadata = {}) {
 		schemaSuggestionCount: Number(metadata.schemaSuggestionCount ?? 0),
 		ambiguityCount: Number(metadata.ambiguityCount ?? 0),
 		contradictionCount: Number(metadata.contradictionCount ?? 0),
-		reviewerNotes: metadata.reviewerNotes || "",
+		reviewerNotes: text("reviewerNotes"),
 		regenerated: metadata.regenerated === true,
-		regeneratedBy: metadata.regeneratedBy || "",
-		regeneratedAt: metadata.regeneratedAt || "",
-		regenerationOrigin: metadata.regenerationOrigin || "",
+		regeneratedBy: text("regeneratedBy"),
+		regeneratedAt: text("regeneratedAt"),
+		regenerationOrigin: text("regenerationOrigin"),
 		metadata,
 	};
 }
 
 // Oldest first; ties (or missing createdAt) fall back to the id, which starts with a base36 timestamp.
-function compareHitlEntries(left, right) {
-	function timestamp(entry) {
+function compareHitlEntries(left: { id: string; createdAt: string }, right: { id: string; createdAt: string }): number {
+	function timestamp(entry: { createdAt: string }) {
 		const value = Date.parse(entry.createdAt || "");
 		return Number.isFinite(value) ? value : 0;
 	}
@@ -150,8 +166,8 @@ function compareHitlEntries(left, right) {
 		|| String(left.id).localeCompare(String(right.id));
 }
 
-function uniqueById(records = []) {
-	const byId = new Map();
+function uniqueById<T extends { id: string }>(records: T[] = []): T[] {
+	const byId = new Map<string, T>();
 
 	for (const record of records) {
 		if (!record?.id) {
@@ -164,11 +180,15 @@ function uniqueById(records = []) {
 	return [...byId.values()];
 }
 
-export class ChromaVectorStore {
+export class ChromaVectorStore implements VectorStore {
 	// Optional features this store supports (src/core/contracts/stores.ts).
-	capabilities = Object.freeze({ relationSearch: true, vectorInspection: true });
+	capabilities: SearchStoreCapabilities = Object.freeze({ relationSearch: true, vectorInspection: true });
+	config: ChromaConfig;
+	embeddingProvider: EmbeddingProvider | null;
+	connection: { host: string; port: number; ssl: boolean };
+	client: ChromaClient;
 
-	constructor(config, { embeddingProvider = null } = {}) {
+	constructor(config: ChromaConfig, { embeddingProvider = null }: { embeddingProvider?: EmbeddingProvider | null } = {}) {
 		this.config = config;
 		this.embeddingProvider = embeddingProvider;
 		const url = new URL(config.path);
@@ -183,17 +203,17 @@ export class ChromaVectorStore {
 	// Chroma server maintenance for `npm run kg:clear-chroma` only; not part of the store contracts.
 
 	// Resets the whole Chroma server (every tenant and database), then recreates the configured tenant and database.
-	async resetServer() {
+	async resetServer(): Promise<void> {
 		await this.client.reset();
 		await this.ensureTenantAndDatabase();
 	}
 
 	// Deletes every other database of the configured tenant and empties the configured one. Returns what it deleted.
-	async deleteOtherDatabases() {
-		const { tenant, database } = this.config;
+	async deleteOtherDatabases(): Promise<{ deletedDatabases: string[]; emptiedCollections: string[] }> {
+		const { tenant = "default_tenant", database } = this.config;
 		const adminClient = new AdminClient(this.connection);
-		const deletedDatabases = [];
-		let emptiedCollections = [];
+		const deletedDatabases: string[] = [];
+		let emptiedCollections: string[] = [];
 		for (const { name } of await adminClient.listDatabases({ tenant, limit: 1000, offset: 0 })) {
 			if (name === database) {
 				emptiedCollections = await this.deleteCollections((await this.client.listCollections({ limit: 1000, offset: 0 })).map((collection) => collection.name));
@@ -206,14 +226,14 @@ export class ChromaVectorStore {
 		return { deletedDatabases, emptiedCollections };
 	}
 
-	async ensureTenantAndDatabase() {
-		const { tenant, database } = this.config;
+	async ensureTenantAndDatabase(): Promise<void> {
+		const { tenant = "default_tenant", database = "default_database" } = this.config;
 		const adminClient = new AdminClient(this.connection);
-		const ignoreExisting = async (operation) => {
+		const ignoreExisting = async (operation: () => Promise<unknown>) => {
 			try {
 				await operation();
 			} catch (error) {
-				const message = String(error?.message ?? "").toLowerCase();
+				const message = String((error as Error | null)?.message ?? "").toLowerCase();
 				if (!message.includes("already") && !message.includes("exists") && !message.includes("unique")) {
 					throw error;
 				}
@@ -223,30 +243,35 @@ export class ChromaVectorStore {
 		await ignoreExisting(() => adminClient.createDatabase({ name: database, tenant }));
 	}
 
-	async getNodeCollection() {
+	// Without an embedding provider Chroma embeds the text itself (its default embedding function).
+	embeddingFunction(): null | undefined {
+		return this.embeddingProvider ? null : undefined;
+	}
+
+	async getNodeCollection(): Promise<Collection> {
 		return this.client.getOrCreateCollection({
 			name: this.config.nodeCollection,
-			embeddingFunction: this.embeddingProvider ? null : undefined,
+			embeddingFunction: this.embeddingFunction(),
 		});
 	}
 
-	async getRelationCollection() {
+	async getRelationCollection(): Promise<Collection> {
 		return this.client.getOrCreateCollection({
 			name: this.config.relationCollection,
-			embeddingFunction: this.embeddingProvider ? null : undefined,
+			embeddingFunction: this.embeddingFunction(),
 		});
 	}
 
 	// Deletes the named collections; ones that do not exist are skipped. Returns the names actually deleted.
-	async deleteCollections(names) {
-		const deleted = [];
+	async deleteCollections(names: string[]): Promise<string[]> {
+		const deleted: string[] = [];
 		for (const name of names) {
 			try {
 				await this.client.deleteCollection({ name });
 				deleted.push(name);
 			} catch (error) {
-				const message = String(error?.message ?? "").toLowerCase();
-				if (error?.name !== "ChromaNotFoundError" && !message.includes("does not exist") && !message.includes("not found")) {
+				const message = String((error as Error | null)?.message ?? "").toLowerCase();
+				if ((error as Error | null)?.name !== "ChromaNotFoundError" && !message.includes("does not exist") && !message.includes("not found")) {
 					throw error;
 				}
 			}
@@ -256,17 +281,17 @@ export class ChromaVectorStore {
 	}
 
 	// Drops only the graph index collections (nodes, relations). HITL notes are never touched.
-	async clearGraphIndex() {
+	async clearGraphIndex(): Promise<string[]> {
 		return this.deleteCollections([this.config.nodeCollection, this.config.relationCollection]);
 	}
 
 	// Drops the HITL proposal collection. Proposals cannot be rebuilt from Neo4j; admin wipe only.
-	async clearHitlCollection() {
+	async clearHitlCollection(): Promise<string[]> {
 		return this.deleteCollections([this.config.hitlCollection || "fleeting_notes_hitl"]);
 	}
 
 	// What each configured collection is used for, by name.
-	collectionRole(name) {
+	collectionRole(name: string): string {
 		if (name === this.config.nodeCollection) {
 			return "nodes";
 		}
@@ -280,9 +305,9 @@ export class ChromaVectorStore {
 	}
 
 	// Every collection in the configured tenant and database, with its record count and role.
-	async listCollectionsWithCounts() {
+	async listCollectionsWithCounts(): Promise<CollectionInfo[]> {
 		const collections = await this.client.listCollections();
-		const rows = [];
+		const rows: CollectionInfo[] = [];
 		for (const collection of collections) {
 			rows.push({ name: collection.name, count: await collection.count(), role: this.collectionRole(collection.name) });
 		}
@@ -290,7 +315,7 @@ export class ChromaVectorStore {
 	}
 
 	// Every id in the node and relation collections (for the admin consistency check).
-	async listIndexIds() {
+	async listIndexIds(): Promise<{ nodeIds: string[]; relationIds: string[] }> {
 		const nodes = await (await this.getNodeCollection()).get({ include: [] });
 		const relations = await (await this.getRelationCollection()).get({ include: [] });
 		return { nodeIds: nodes.ids ?? [], relationIds: relations.ids ?? [] };
@@ -298,17 +323,18 @@ export class ChromaVectorStore {
 
 	// Admin vector match: one query text against several collections. A collection that cannot be queried
 	// (missing, or built with a different embedding) reports its error instead of failing the whole match.
-	async queryCollections(names, query, topK = 5) {
+	async queryCollections(names: string[], query: string, topK = 5): Promise<CollectionMatches[]> {
 		const existing = new Set((await this.client.listCollections()).map((collection) => collection.name));
 		const queryEmbedding = this.embeddingProvider ? await this.embeddingProvider.embedQuery(query) : null;
-		const results = [];
+		const results: CollectionMatches[] = [];
 		for (const name of names) {
 			if (!existing.has(name)) {
 				results.push({ collection: name, error: "Collection not found." });
 				continue;
 			}
 			try {
-				const collection = await this.client.getCollection({ name, embeddingFunction: this.embeddingProvider ? null : undefined });
+				// getCollection() treats a missing embedding function like null (it uses the stored configuration).
+				const collection = await this.client.getCollection({ name });
 				const response = await collection.query({
 					queryTexts: queryEmbedding ? undefined : [query],
 					queryEmbeddings: queryEmbedding ? [queryEmbedding] : undefined,
@@ -326,20 +352,20 @@ export class ChromaVectorStore {
 					})),
 				});
 			} catch (error) {
-				results.push({ collection: name, error: error?.message ?? String(error) });
+				results.push({ collection: name, error: (error as Error | null)?.message ?? String(error) });
 			}
 		}
 		return results;
 	}
 
-	async getHitlCollection() {
+	async getHitlCollection(): Promise<Collection> {
 		return this.client.getOrCreateCollection({
 			name: this.config.hitlCollection || "fleeting_notes_hitl",
-			embeddingFunction: this.embeddingProvider ? null : undefined,
+			embeddingFunction: this.embeddingFunction(),
 		});
 	}
 
-	async verifyConnectivity() {
+	async verifyConnectivity(): Promise<void> {
 		if (typeof this.client.heartbeat === "function") {
 			await this.client.heartbeat();
 			return;
@@ -348,7 +374,7 @@ export class ChromaVectorStore {
 		await this.client.listCollections();
 	}
 
-	async upsertHitlNote(note) {
+	async upsertHitlNote(note: Proposal): Promise<ProposalReceipt> {
 		if (!note?.id) {
 			throw new Error("HITL note id is required.");
 		}
@@ -403,13 +429,13 @@ export class ChromaVectorStore {
 	// Instead: read ids + metadata of every matching note (no documents, so this stays cheap), sort by
 	// createdAt, cut the page, then fetch full documents for that page only.
 	// `order` is "oldest" (default) or "newest"; `limit` of 0/null returns every matching note.
-	async listHitlNotePage({ status = "pending", limit = 100, offset = 0, order = "oldest" } = {}) {
+	async listHitlNotePage({ status = "pending", limit = 100, offset = 0, order = "oldest" }: ProposalListOptions = {}): Promise<ProposalPage> {
 		const collection = await this.getHitlCollection();
 		const where = status ? { status } : undefined;
 		const index = await collection.get({ where, include: ["metadatas"] });
 		const entries = (index.ids ?? []).map((id, position) => ({
 			id,
-			createdAt: index.metadatas?.[position]?.createdAt || "",
+			createdAt: String(index.metadatas?.[position]?.createdAt || ""),
 		}));
 		entries.sort((left, right) => compareHitlEntries(left, right));
 		if (order === "newest") {
@@ -432,16 +458,16 @@ export class ChromaVectorStore {
 		)]));
 
 		return {
-			notes: pageIds.map((id) => noteById.get(id)).filter(Boolean),
+			notes: pageIds.map((id) => noteById.get(id)).filter((note): note is Proposal => Boolean(note)),
 			total: entries.length,
 		};
 	}
 
-	async listHitlNotes(options = {}) {
+	async listHitlNotes(options: ProposalListOptions = {}): Promise<Proposal[]> {
 		return (await this.listHitlNotePage(options)).notes;
 	}
 
-	async getHitlNote(id) {
+	async getHitlNote(id: string): Promise<Proposal | null> {
 		if (!id) {
 			return null;
 		}
@@ -460,7 +486,7 @@ export class ChromaVectorStore {
 		);
 	}
 
-	async deleteHitlNotes(ids) {
+	async deleteHitlNotes(ids: string[]): Promise<void> {
 		const safeIds = (ids ?? []).filter(Boolean);
 		if (safeIds.length === 0) {
 			return;
@@ -475,7 +501,7 @@ export class ChromaVectorStore {
 	// `scope` keeps proposals whose ingest scope matches it like a node scope (a dimension the proposal does
 	// not name matches). Proposals are not rebuildable, so this filters the ingest scope text after the query
 	// instead of relying on per-dimension flags; it over-fetches to keep up to `topK` results.
-	async queryHitlNotes(query, topK, { scope = "" } = {}) {
+	async queryHitlNotes(query: string, topK: number, { scope = "" }: { scope?: ScopeInput } = {}): Promise<ProposalHit[]> {
 		const collection = await this.getHitlCollection();
 		const filtered = scopeFilterEntries(scope).length > 0;
 		const results = await collection.query({
@@ -490,7 +516,7 @@ export class ChromaVectorStore {
 		const metadatas = results.metadatas?.[0] ?? [];
 		const distances = results.distances?.[0] ?? [];
 
-		const notes = ids.map((id, index) => ({
+		const notes: ProposalHit[] = ids.map((id, index) => ({
 			...hitlNoteFromRecord(
 				id,
 				documents[index] ?? "",
@@ -501,7 +527,7 @@ export class ChromaVectorStore {
 		return filtered ? notes.filter((note) => matchesScope(note.scope, scope)).slice(0, topK) : notes;
 	}
 
-	async upsertGraphIndex(graphPayload) {
+	async upsertGraphIndex(graphPayload: GraphSlice): Promise<void> {
 		const nodeCollection = await this.getNodeCollection();
 		const relationCollection = await this.getRelationCollection();
 		const nodes = uniqueById(graphPayload.nodes);
@@ -547,15 +573,15 @@ export class ChromaVectorStore {
 		}
 	}
 
-	async upsertNode(node) {
+	async upsertNode(node: GraphNode): Promise<void> {
 		await this.upsertGraphIndex({ nodes: [node], relations: [] });
 	}
 
-	async upsertRelation(relation) {
+	async upsertRelation(relation: GraphRelation): Promise<void> {
 		await this.upsertGraphIndex({ nodes: [], relations: [relation] });
 	}
 
-	async deleteNodes(ids) {
+	async deleteNodes(ids: string[]): Promise<void> {
 		const safeIds = (ids ?? []).filter(Boolean);
 		if (safeIds.length === 0) {
 			return;
@@ -567,7 +593,7 @@ export class ChromaVectorStore {
 		}
 	}
 
-	async deleteRelations(ids) {
+	async deleteRelations(ids: string[]): Promise<void> {
 		const safeIds = (ids ?? []).filter(Boolean);
 		if (safeIds.length === 0) {
 			return;
@@ -582,7 +608,7 @@ export class ChromaVectorStore {
 	// Removes every relation vector attached to the given nodes, found by the stored sourceId/targetId
 	// metadata. Unlike the relation ids Neo4j returns when it deletes a node, this also works on a retry,
 	// after the node is already gone from the graph.
-	async deleteRelationsForNodes(nodeIds) {
+	async deleteRelationsForNodes(nodeIds: string[]): Promise<void> {
 		const safeIds = [...new Set((nodeIds ?? []).filter(Boolean))];
 		if (safeIds.length === 0) {
 			return;
@@ -600,7 +626,7 @@ export class ChromaVectorStore {
 	}
 
 	// `type` limits results to one node type, `scope` to nodes matching a scope filter (vector metadata).
-	async queryNodes(query, topK, { type = "", scope = "" } = {}) {
+	async queryNodes(query: string, topK: number, { type = "", scope = "" }: { type?: string; scope?: ScopeInput } = {}): Promise<IndexHit[]> {
 		const collection = await this.getNodeCollection();
 		const results = await collection.query({
 			queryTexts: this.embeddingProvider ? undefined : [query],
@@ -623,7 +649,7 @@ export class ChromaVectorStore {
 	}
 
 	// `relation` limits results to one relation type, `scope` to relations matching a scope filter.
-	async queryRelations(query, topK, { relation = "", scope = "" } = {}) {
+	async queryRelations(query: string, topK: number, { relation = "", scope = "" }: { relation?: string; scope?: ScopeInput } = {}): Promise<IndexHit[]> {
 		const collection = await this.getRelationCollection();
 		const results = await collection.query({
 			queryTexts: this.embeddingProvider ? undefined : [query],
@@ -643,7 +669,7 @@ export class ChromaVectorStore {
 		}));
 	}
 
-	async smokeTest() {
+	async smokeTest(): Promise<void> {
 		const collectionName = `kg_poc_smoke_${Date.now()}`;
 		const collection = await this.client.getOrCreateCollection({
 			name: collectionName,

@@ -83,46 +83,74 @@ export interface GraphStore {
 	close(): Promise<void>;
 }
 
-export interface SearchHit<T> {
+// A search result: the record id, the indexed document and metadata, and the distance to the query (smaller is
+// closer).
+export interface IndexHit {
 	id: string;
-	score?: number;
-	record?: T;
-	[key: string]: unknown;
+	document?: string | null;
+	metadata: Record<string, unknown>;
+	distance?: number | null;
+}
+
+// One collection of the search index, for the admin overview.
+export interface CollectionInfo {
+	name: string;
+	count: number;
+	role: string;
+}
+
+// Admin vector match: the hits of one collection, or why it could not be queried.
+export interface CollectionMatches {
+	collection: string;
+	role?: string;
+	matches?: IndexHit[];
+	error?: string;
 }
 
 // Finds entry points by meaning: the node and relation search index, derived from the graph and rebuildable.
 export interface SearchStore {
 	readonly capabilities: SearchStoreCapabilities;
 	verifyConnectivity(): Promise<unknown>;
-	upsertGraphIndex(graphPayload: GraphPayload | StoredGraph): Promise<unknown>;
-	upsertNode(node: GraphNode): Promise<unknown>;
-	upsertRelation(relation: GraphRelation): Promise<unknown>;
-	deleteNodes(nodeIds: string[]): Promise<unknown>;
-	deleteRelations(relationIds: string[]): Promise<unknown>;
-	deleteRelationsForNodes(nodeIds: string[]): Promise<unknown>;
-	queryNodes(query: string, topK: number, options?: { type?: string; scope?: ScopeInput }): Promise<unknown>;
+	upsertGraphIndex(graph: GraphSlice): Promise<void>;
+	upsertNode(node: GraphNode): Promise<void>;
+	upsertRelation(relation: GraphRelation): Promise<void>;
+	deleteNodes(nodeIds: string[]): Promise<void>;
+	deleteRelations(relationIds: string[]): Promise<void>;
+	deleteRelationsForNodes(nodeIds: string[]): Promise<void>;
+	queryNodes(query: string, topK: number, options?: { type?: string; scope?: ScopeInput }): Promise<IndexHit[]>;
 	// Capability "relationSearch".
-	queryRelations?(query: string, topK: number, options?: { relation?: string; scope?: ScopeInput }): Promise<unknown>;
+	queryRelations?(query: string, topK: number, options?: { relation?: string; scope?: ScopeInput }): Promise<IndexHit[]>;
 	// Node and relation ids in the index (admin consistency check).
 	listIndexIds(): Promise<{ nodeIds: string[]; relationIds: string[] }>;
-	// Drops only the node and relation index (kg:reindex-vectors).
-	clearGraphIndex(): Promise<unknown>;
+	// Drops only the node and relation index (kg:reindex-vectors); returns the names of the dropped collections.
+	clearGraphIndex(): Promise<string[]>;
 	// Capability "vectorInspection".
-	listCollectionsWithCounts?(): Promise<unknown[]>;
-	queryCollections?(names: string[], query: string, topK?: number): Promise<unknown>;
+	listCollectionsWithCounts?(): Promise<CollectionInfo[]>;
+	queryCollections?(names: string[], query: string, topK?: number): Promise<CollectionMatches[]>;
 }
+
+// What upsertHitlNote() reports back (the debug log shows it).
+export interface ProposalReceipt {
+	id: string;
+	collection: string;
+	document: string;
+	metadata: Record<string, unknown>;
+}
+
+// A proposal found by meaning, with its distance to the query.
+export type ProposalHit = Proposal & { distance?: number | null };
 
 // HITL proposals. Not derived from anything: they live only here.
 export interface ProposalStore {
-	upsertHitlNote(note: Proposal): Promise<unknown>;
+	upsertHitlNote(note: Proposal): Promise<ProposalReceipt>;
 	// Sorted by createdAt across all matching notes before the page is cut; limit 0 returns all.
 	listHitlNotePage(options?: ProposalListOptions): Promise<ProposalPage>;
 	listHitlNotes(options?: ProposalListOptions): Promise<Proposal[]>;
 	getHitlNote(id: string): Promise<Proposal | null>;
-	deleteHitlNotes(ids: string[]): Promise<unknown>;
-	queryHitlNotes(query: string, topK: number, options?: { scope?: ScopeInput }): Promise<unknown>;
-	// Deletes every proposal (admin wipe).
-	clearHitlCollection(): Promise<unknown>;
+	deleteHitlNotes(ids: string[]): Promise<void>;
+	queryHitlNotes(query: string, topK: number, options?: { scope?: ScopeInput }): Promise<ProposalHit[]>;
+	// Deletes every proposal (admin wipe); returns the names of the dropped collections.
+	clearHitlCollection(): Promise<string[]>;
 }
 
 // Today one adapter (Chroma) serves both; the SQLite proposal store will split them.
