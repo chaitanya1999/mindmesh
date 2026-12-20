@@ -1,8 +1,12 @@
-// @ts-nocheck
 import { toSnakeCase } from "../../shared/text.ts";
 import { formatFieldGuidance, loadGraphSchema } from "../schema/graphSchema.ts";
+import type { SchemaSource } from "../schema/graphSchema.ts";
 import { normalizeScopeFilter, scopeDimensions } from "../contracts/scope.ts";
+import type { Scope, ScopeInput } from "../contracts/scope.ts";
+import type { GraphNode, GraphRelation, GraphSlice } from "../contracts/records.ts";
+import type { ExpandOptions, GraphStore, QueryRows, SearchStore } from "../contracts/stores.ts";
 import { requireCapability, storeCapabilities } from "../capabilities.ts";
+import type { Capabilities } from "../capabilities.ts";
 
 // Read-only views of the approved graph for agents (MCP). Chroma finds candidates by meaning; the records
 // returned are always read from Neo4j, the source of truth. Pending proposals are HitlService's business.
@@ -11,7 +15,7 @@ const MAX_LIMIT = 50;
 const QUERY_TIMEOUT_MS = 10000;
 
 // "Booking Screen -[uses]-> Permit API <-[calls]- Onboarding Flow": direction as stored, labels for readability.
-function pathSummary(path) {
+function pathSummary(path: GraphSlice): string {
 	let text = path.nodes[0]?.label ?? path.nodes[0]?.id ?? "";
 	path.relations.forEach((relation, index) => {
 		const previous = path.nodes[index];
@@ -23,18 +27,49 @@ function pathSummary(path) {
 	return text;
 }
 
-function httpError(message, status) {
-	const error = new Error(message);
-	error.status = status;
-	return error;
+function httpError(message: string, status: number): Error & { status: number } {
+	return Object.assign(new Error(message), { status });
 }
 
-function safeLimit(value, fallback = 10) {
+function safeLimit(value: unknown, fallback = 10): number {
 	return Math.max(1, Math.min(Number(value) || fallback, MAX_LIMIT));
 }
 
+export interface NodeView {
+	id: string;
+	name: string;
+	label: string;
+	type: string;
+	description: string;
+	scope: Scope;
+}
+
+export interface RelationView {
+	id: string;
+	relation: string;
+	sourceId: string;
+	targetId: string;
+	information: string;
+	description: string;
+	scope: Scope;
+}
+
+export interface NodeSummary {
+	id: string;
+	label: string;
+	type: string;
+}
+
+interface RelationEntry {
+	relationId: string;
+	source?: NodeSummary;
+	target?: NodeSummary;
+	information: string;
+	description: string;
+}
+
 // The one node shape every read tool returns.
-export function nodeView(node) {
+export function nodeView(node: GraphNode): NodeView {
 	return {
 		id: node.id,
 		name: node.name,
@@ -46,7 +81,7 @@ export function nodeView(node) {
 }
 
 // The one relation shape every read tool returns.
-export function relationView(relation) {
+export function relationView(relation: GraphRelation): RelationView {
 	return {
 		id: relation.id,
 		relation: relation.relation,
@@ -58,14 +93,19 @@ export function relationView(relation) {
 	};
 }
 
-function nodeSummary(node, fallbackId) {
+function nodeSummary(node: GraphNode | undefined, fallbackId: string): NodeSummary {
 	return node
 		? { id: node.id, label: node.label, type: node.type }
 		: { id: fallbackId, label: fallbackId, type: "" };
 }
 
 export class GraphReadService {
-	constructor({ graphStore, vectorStore, schemaConfig }) {
+	graphStore: GraphStore;
+	vectorStore: SearchStore;
+	schemaConfig: SchemaSource;
+	capabilities: Capabilities;
+
+	constructor({ graphStore, vectorStore, schemaConfig }: { graphStore: GraphStore; vectorStore: SearchStore; schemaConfig: SchemaSource }) {
 		this.graphStore = graphStore;
 		this.vectorStore = vectorStore;
 		this.schemaConfig = schemaConfig;
@@ -73,7 +113,7 @@ export class GraphReadService {
 	}
 
 	// Accepts a node id ("node:booking_screen") or a bare name ("booking_screen", "Booking Screen").
-	nodeId(reference) {
+	nodeId(reference: unknown): string {
 		const text = String(reference ?? "").trim();
 		if (!text) {
 			throw httpError("A node id or name is required.", 400);
@@ -83,18 +123,18 @@ export class GraphReadService {
 	}
 
 	// A scope filter value ("" for none); unknown values are a 400 error.
-	scopeFilter(scope) {
+	scopeFilter(scope: ScopeInput): string {
 		return normalizeScopeFilter(scope, loadGraphSchema(this.schemaConfig));
 	}
 
-	async nodesById(ids) {
+	async nodesById(ids: string[]): Promise<Map<string, GraphNode>> {
 		const nodes = await this.graphStore.getNodesByIds(ids);
 		return new Map(nodes.map((node) => [node.id, node]));
 	}
 
 	// match "semantic" ranks by meaning (Chroma); "text" is a case-insensitive name/text match (Neo4j).
 	// `scope` keeps nodes that state the filtered value, or no value, in each filtered dimension.
-	async searchNodes({ query, match = "semantic", type = "", scope = "", limit }) {
+	async searchNodes({ query, match = "semantic", type = "", scope = "", limit }: { query: string; match?: string; type?: string; scope?: ScopeInput; limit?: number }) {
 		const count = safeLimit(limit);
 		const nodeType = toSnakeCase(type);
 		const scopeFilter = this.scopeFilter(scope);
@@ -108,39 +148,46 @@ export class GraphReadService {
 		return {
 			match: "semantic",
 			// distance: lower is closer. Hits whose node is no longer in Neo4j (stale vectors) are skipped.
-			results: hits.filter((hit) => byId.has(hit.id)).map((hit) => ({ ...nodeView(byId.get(hit.id)), distance: hit.distance })),
+			results: hits.flatMap((hit) => {
+				const node = byId.get(hit.id);
+				return node ? [{ ...nodeView(node), distance: hit.distance }] : [];
+			}),
 		};
 	}
 
-	async searchRelations({ query, relationType = "", scope = "", limit }) {
+	async searchRelations({ query, relationType = "", scope = "", limit }: { query: string; relationType?: string; scope?: ScopeInput; limit?: number }) {
 		requireCapability(this.capabilities, "relationSearch");
-		const hits = await this.vectorStore.queryRelations(query, safeLimit(limit), { relation: toSnakeCase(relationType), scope: this.scopeFilter(scope) });
+		// The capability check guarantees the method.
+		const hits = await this.vectorStore.queryRelations!(query, safeLimit(limit), { relation: toSnakeCase(relationType), scope: this.scopeFilter(scope) });
 		const relations = await this.graphStore.getRelationsByIds(hits.map((hit) => hit.id));
 		const relationById = new Map(relations.map((relation) => [relation.id, relation]));
 		const endpoints = await this.nodesById(relations.flatMap((relation) => [relation.sourceId, relation.targetId]));
 
 		return {
-			results: hits.filter((hit) => relationById.has(hit.id)).map((hit) => {
+			results: hits.flatMap((hit) => {
 				const relation = relationById.get(hit.id);
-				return {
+				if (!relation) {
+					return [];
+				}
+				return [{
 					...relationView(relation),
 					source: nodeSummary(endpoints.get(relation.sourceId), relation.sourceId),
 					target: nodeSummary(endpoints.get(relation.targetId), relation.targetId),
 					distance: hit.distance,
-				};
+				}];
 			}),
 		};
 	}
 
 	// One node with its relations grouped by direction, then by relation type.
-	async getNode({ node }) {
+	async getNode({ node }: { node: string }) {
 		const stored = await this.requireNode(node);
 		const id = stored.id;
 
 		const relations = await this.graphStore.getRelationsForNode(id);
 		const neighbours = await this.nodesById(relations.map((relation) => (relation.sourceId === id ? relation.targetId : relation.sourceId)));
-		const outgoing = {};
-		const incoming = {};
+		const outgoing: Record<string, RelationEntry[]> = {};
+		const incoming: Record<string, RelationEntry[]> = {};
 		for (const relation of relations) {
 			const isOutgoing = relation.sourceId === id;
 			const group = isOutgoing ? outgoing : incoming;
@@ -161,7 +208,7 @@ export class GraphReadService {
 		};
 	}
 
-	async requireNode(reference) {
+	async requireNode(reference: unknown): Promise<GraphNode> {
 		const id = this.nodeId(reference);
 		const stored = await this.graphStore.getNode(id);
 		if (!stored) {
@@ -173,13 +220,21 @@ export class GraphReadService {
 
 	// Walks out from one node, `depth` hops (1..4). Nodes carry their hop `distance`; `truncated` is true when
 	// `limit` cut the result.
-	async exploreGraph({ from, depth = 1, direction = "both", relationTypes = [], nodeTypes = [], scope = "", limit = 100 }) {
+	async exploreGraph({ from, depth = 1, direction = "both", relationTypes = [], nodeTypes = [], scope = "", limit = 100 }: {
+		from: string;
+		depth?: number;
+		direction?: NonNullable<ExpandOptions["direction"]>;
+		relationTypes?: string[];
+		nodeTypes?: string[];
+		scope?: ScopeInput;
+		limit?: number;
+	}) {
 		const start = await this.requireNode(from);
 		const hops = Math.max(1, Math.min(Number(depth) || 1, 4));
 		const result = await this.graphStore.expandFromNodes([start.id], hops, {
 			direction,
-			relationTypes: relationTypes.map(toSnakeCase).filter(Boolean),
-			nodeTypes: nodeTypes.map(toSnakeCase).filter(Boolean),
+			relationTypes: relationTypes.map((type) => toSnakeCase(type)).filter(Boolean),
+			nodeTypes: nodeTypes.map((type) => toSnakeCase(type)).filter(Boolean),
 			limit: Math.max(1, Math.min(Number(limit) || 100, 500)),
 			scope: this.scopeFilter(scope),
 		});
@@ -197,16 +252,17 @@ export class GraphReadService {
 	}
 
 	// Shortest paths between two nodes (either direction), each with a readable one-line summary.
-	async findPaths({ from, to, maxDepth = 4, relationTypes = [], limit = 5 }) {
+	async findPaths({ from, to, maxDepth = 4, relationTypes = [], limit = 5 }: { from: string; to: string; maxDepth?: number; relationTypes?: string[]; limit?: number }) {
 		requireCapability(this.capabilities, "paths");
 		const source = await this.requireNode(from);
 		const target = await this.requireNode(to);
 		if (source.id === target.id) {
 			throw httpError("from and to are the same node; use get_node instead.", 400);
 		}
-		const paths = await this.graphStore.findPaths(source.id, target.id, {
+		// The capability check guarantees the method.
+		const paths = await this.graphStore.findPaths!(source.id, target.id, {
 			maxDepth: Math.max(1, Math.min(Number(maxDepth) || 4, 6)),
-			relationTypes: relationTypes.map(toSnakeCase).filter(Boolean),
+			relationTypes: relationTypes.map((type) => toSnakeCase(type)).filter(Boolean),
 			limit: Math.max(1, Math.min(Number(limit) || 5, 20)),
 		});
 
@@ -223,13 +279,14 @@ export class GraphReadService {
 	}
 
 	// A read-only Cypher query; the store's runReadOnlyQuery() enforces read-only, the timeout, and the row cap.
-	async queryCypher({ cypher, params = {}, limit = 100 }) {
+	async queryCypher({ cypher, params = {}, limit = 100 }: { cypher: string; params?: unknown; limit?: number }): Promise<QueryRows> {
 		requireCapability(this.capabilities, "cypher");
 		if (params === null || typeof params !== "object" || Array.isArray(params)) {
 			throw httpError("params must be an object of query parameters.", 400);
 		}
 
-		return this.graphStore.runReadOnlyQuery(cypher, params, {
+		// The capability check guarantees the method.
+		return this.graphStore.runReadOnlyQuery!(cypher, params as Record<string, unknown>, {
 			limit: Math.max(1, Math.min(Number(limit) || 100, 500)),
 			timeoutMs: QUERY_TIMEOUT_MS,
 		});

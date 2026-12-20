@@ -12,11 +12,12 @@ export interface Capabilities {
 
 export type Capability = keyof Capabilities;
 
-type MaybeStore<T> = (Partial<T> & { capabilities?: Record<string, unknown> }) | null | undefined;
+type MaybeStore<T> = (Partial<T> & { capabilities?: object }) | null | undefined;
 
 function declares(store: MaybeStore<unknown>, name: string, ...methods: string[]): boolean {
 	const record = store as Record<string, unknown> | null | undefined;
-	return store?.capabilities?.[name] === true && methods.every((method) => typeof record?.[method] === "function");
+	const declared = store?.capabilities as Record<string, unknown> | undefined;
+	return declared?.[name] === true && methods.every((method) => typeof record?.[method] === "function");
 }
 
 export function storeCapabilities(graphStore: MaybeStore<GraphStore>, vectorStore: MaybeStore<SearchStore>): Capabilities {
