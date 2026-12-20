@@ -6,12 +6,12 @@ import type { GraphStore, SearchStore, ProposalStore } from "../src/core/contrac
 import type { EmbeddingProvider, LlmProvider } from "../src/core/contracts/providers.ts";
 import type { Neo4jGraphStore } from "../src/adapters/neo4j/neo4jGraphStore.js";
 import type { ChromaVectorStore } from "../src/adapters/chroma/chromaVectorStore.js";
-import type { GeminiProvider } from "../src/adapters/llm/geminiProvider.js";
-import type { OllamaProvider } from "../src/adapters/llm/ollamaProvider.js";
-import type { CustomHttpProvider } from "../src/adapters/llm/customHttpProvider.js";
-import type { HubChatProvider } from "../src/adapters/llm/hubChatProvider.js";
-import type { GeminiEmbeddingProvider } from "../src/adapters/embedding/geminiEmbeddingProvider.js";
-import type { HubEmbeddingProvider } from "../src/adapters/embedding/hubEmbeddingProvider.js";
+import type { GeminiProvider } from "../src/adapters/llm/geminiProvider.ts";
+import type { OllamaProvider } from "../src/adapters/llm/ollamaProvider.ts";
+import type { CustomHttpProvider } from "../src/adapters/llm/customHttpProvider.ts";
+import type { HubChatProvider } from "../src/adapters/llm/hubChatProvider.ts";
+import type { GeminiEmbeddingProvider } from "../src/adapters/embedding/geminiEmbeddingProvider.ts";
+import type { HubEmbeddingProvider } from "../src/adapters/embedding/hubEmbeddingProvider.ts";
 import type { MemoryGraphStore } from "./helpers/memoryStores.js";
 
 // The contract's required methods (optional ones, such as LlmProvider.verifyConnectivity, may be absent).

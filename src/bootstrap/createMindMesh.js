@@ -5,7 +5,7 @@ import { createGraphStore } from "../adapters/neo4j/providerFactory.js";
 import { HitlService } from "../core/proposals/hitlService.js";
 import { IngestionService } from "../core/ingestion/ingestionService.js";
 import { KgJobsService } from "../core/jobs/kgJobsService.js";
-import { createLlmProvider } from "../adapters/llm/providerFactory.js";
+import { createLlmProvider } from "../adapters/llm/providerFactory.ts";
 import { loadPrompts } from "../core/prompts/promptRegistry.js";
 import { HybridRagService } from "../core/rag/hybridRagService.js";
 import { setScopeSettings } from "../core/contracts/scope.ts";

@@ -46,8 +46,8 @@ async function check(name, run) {
 		results[name] = { ok: false, message: error.message };
 	}
 }
-const { createLlmProvider } = await import(${JSON.stringify(url("src/adapters/llm/providerFactory.js"))});
-const { createEmbeddingProvider } = await import(${JSON.stringify(url("src/adapters/embedding/providerFactory.js"))});
+const { createLlmProvider } = await import(${JSON.stringify(url("src/adapters/llm/providerFactory.ts"))});
+const { createEmbeddingProvider } = await import(${JSON.stringify(url("src/adapters/embedding/providerFactory.ts"))});
 const { createGraphStore } = await import(${JSON.stringify(url("src/adapters/neo4j/providerFactory.js"))});
 const { createVectorStore } = await import(${JSON.stringify(url("src/adapters/chroma/providerFactory.js"))});
 await check("web server module", () => import(${JSON.stringify(url("src/apps/api/server.js"))}));

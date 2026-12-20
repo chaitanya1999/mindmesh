@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { importOptional } from "../../shared/modules.ts";
 
 // Loads only the configured LLM provider; the Gemini one needs @google/genai, the others use fetch.
@@ -5,22 +6,22 @@ export async function createLlmProvider(config, overrideProvider) {
 	const provider = overrideProvider || config.llm.provider;
 
 	if (provider === "gemini") {
-		const { GeminiProvider } = await importOptional(() => import("./geminiProvider.js"), { packageName: "@google/genai", usedFor: "The Gemini LLM provider" });
+		const { GeminiProvider } = await importOptional(() => import("./geminiProvider.ts"), { packageName: "@google/genai", usedFor: "The Gemini LLM provider" });
 		return new GeminiProvider(config.llm.gemini);
 	}
 
 	if (provider === "ollama") {
-		const { OllamaProvider } = await import("./ollamaProvider.js");
+		const { OllamaProvider } = await import("./ollamaProvider.ts");
 		return new OllamaProvider(config.llm.ollama);
 	}
 
 	if (provider === "custom") {
-		const { CustomHttpProvider } = await import("./customHttpProvider.js");
+		const { CustomHttpProvider } = await import("./customHttpProvider.ts");
 		return new CustomHttpProvider(config.llm.custom);
 	}
 
 	if (provider === "hub") {
-		const { HubChatProvider } = await import("./hubChatProvider.js");
+		const { HubChatProvider } = await import("./hubChatProvider.ts");
 		return new HubChatProvider(config.llm.hub);
 	}
 

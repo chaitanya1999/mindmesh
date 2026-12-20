@@ -1,6 +1,6 @@
 import { getConfig, describeRuntime } from "../../core/config.js";
 import { parseArgs } from "./readInput.js";
-import { createLlmProvider } from "../../adapters/llm/providerFactory.js";
+import { createLlmProvider } from "../../adapters/llm/providerFactory.ts";
 import { buildExtractionPrompt, loadPrompts } from "../../core/prompts/promptRegistry.js";
 import { normalizeGraphPayload } from "../../core/ingestion/graphPayload.js";
 import { extractGraph } from "../../core/llm/llmRequests.ts";

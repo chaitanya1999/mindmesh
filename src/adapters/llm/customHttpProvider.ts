@@ -1,3 +1,4 @@
+// @ts-nocheck
 
 function buildPrompt({ systemPrompt, prompt }) {
 	return [systemPrompt, prompt].filter(Boolean).join("\n\n");

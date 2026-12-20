@@ -11,8 +11,8 @@ import path from "node:path";
 import { applyPlaceholders, getConfig, readReplacementsFile } from "../src/core/config.js";
 import { buildExtractionPrompt, loadPrompts } from "../src/core/prompts/promptRegistry.js";
 import { formatExtractionGraphContext } from "../src/core/rag/graphContext.js";
-import { buildOllamaMessages, extractOllamaText, OllamaProvider } from "../src/adapters/llm/ollamaProvider.js";
-import { buildHubMessages, extractHubChatContent } from "../src/adapters/llm/hubChatProvider.js";
+import { buildOllamaMessages, extractOllamaText, OllamaProvider } from "../src/adapters/llm/ollamaProvider.ts";
+import { buildHubMessages, extractHubChatContent } from "../src/adapters/llm/hubChatProvider.ts";
 
 const customGraph = [
 	"NODE|booking_screen|Booking Screen|screen|Screen that captures booking details.",

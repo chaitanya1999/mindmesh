@@ -1,3 +1,4 @@
+// @ts-nocheck
 function trimTrailingSlash(value) {
 	return String(value ?? "").replace(/\/$/, "");
 }
