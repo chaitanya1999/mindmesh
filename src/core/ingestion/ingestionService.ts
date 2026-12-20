@@ -1,5 +1,11 @@
-// @ts-nocheck
 import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "./graphPayload.ts";
+import type { NormalizedPayload, PayloadNode, PayloadNodeDelete, PayloadRelation, PayloadRelationDelete, RawGraphPayload } from "./graphPayload.ts";
+import type { IngestionConfig, LoggingConfig } from "../contracts/config.ts";
+import type { DebugLogger, LlmProvider } from "../contracts/providers.ts";
+import type { GraphNode, GraphRelation, Proposal } from "../contracts/records.ts";
+import type { GraphStore, IndexHit, VectorStore } from "../contracts/stores.ts";
+import type { Prompts } from "../prompts/promptRegistry.ts";
+import type { GraphSchema } from "../schema/graphSchema.ts";
 import { extractGraph } from "../llm/llmRequests.ts";
 import { toSnakeCase } from "../../shared/text.ts";
 import { resolveGraphPayload } from "./graphResolution.ts";
@@ -9,33 +15,69 @@ import { formatExtractionGraphContext } from "../rag/graphContext.ts";
 import { loadGraphSchema } from "../schema/graphSchema.ts";
 import { formatScope, normalizeScopeFilter } from "../contracts/scope.ts";
 
-function previewText(value, maxLength = 180) {
+// Records of pending proposals, each tagged with the proposal it came from.
+type Pending<Record> = Record & { hitlNoteId: string };
+
+export interface PendingHitlContext {
+	notes: Proposal[];
+	graph: { nodes: Pending<PayloadNode>[]; relations: Pending<PayloadRelation>[] };
+	nodeDeletes: Pending<PayloadNodeDelete>[];
+	relationDeletes: Pending<PayloadRelationDelete>[];
+	// The prompt section; "" when nothing is pending.
+	context: string;
+	warnings: string[];
+}
+
+export interface ExistingContext {
+	entryNodes: IndexHit[];
+	graph: { nodes: GraphNode[]; relations: GraphRelation[] };
+	pendingHitl: PendingHitlContext;
+	context: string;
+}
+
+// What ingestText() hands to the submit function (HitlService.submit()).
+export interface PreparedSubmission {
+	text: string;
+	source?: string;
+	userName: string;
+	scope: string;
+	graphPayload: NormalizedPayload;
+	proposalText: string;
+	debugLogger: DebugLogger;
+	startedAt: number;
+}
+
+function emptyPendingHitl(): PendingHitlContext {
+	return { notes: [], graph: { nodes: [], relations: [] }, nodeDeletes: [], relationDeletes: [], context: "", warnings: [] };
+}
+
+function previewText(value: unknown, maxLength = 180): string {
 	const text = String(value ?? "").replace(/\s+/g, " ").trim();
 	return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
 }
 
-function normalizeIngestionMode(value) {
+function normalizeIngestionMode(value: unknown): "auto" | "hitl" {
 	const mode = String(value || "auto").trim().toLowerCase();
 	return mode === "hitl" ? "hitl" : "auto";
 }
 
-function compact(value) {
+function compact(value: unknown): string {
 	return String(value ?? "").trim();
 }
 
-function relationPhrase(relation) {
+function relationPhrase(relation: unknown): string {
 	return String(relation ?? "").replaceAll("_", " ");
 }
 
-function graphNameFromId(value) {
+function graphNameFromId(value: unknown): string {
 	return String(value ?? "").replace(/^node:/i, "");
 }
 
-function normalizeGraphName(value) {
+function normalizeGraphName(value: unknown): string {
 	return toSnakeCase(graphNameFromId(value));
 }
 
-function pendingRelationKey(sourceName, relation, targetName) {
+function pendingRelationKey(sourceName: unknown, relation: unknown, targetName: unknown): string {
 	return [
 		normalizeGraphName(sourceName),
 		toSnakeCase(relation),
@@ -43,13 +85,13 @@ function pendingRelationKey(sourceName, relation, targetName) {
 	].join("|");
 }
 
-function nodeReference(node, fallbackId) {
+function nodeReference(node: GraphNode | undefined, fallbackId: string): string {
 	const id = node?.id || fallbackId;
 	const label = node?.label || node?.name || id;
 	return `[${id}] ${label}`;
 }
 
-function sentence(value) {
+function sentence(value: unknown): string {
 	const text = compact(value);
 	if (!text) {
 		return "";
@@ -58,18 +100,18 @@ function sentence(value) {
 	return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
-function addUniqueById(targetMap, item) {
+function addUniqueById<Item extends { id: string }>(targetMap: Map<string, Item>, item: Item): void {
 	if (item?.id && !targetMap.has(item.id)) {
 		targetMap.set(item.id, item);
 	}
 }
 
-function pendingNoteLlmResponse(note) {
+function pendingNoteLlmResponse(note: Proposal): string {
 	return compact(note?.llmResponse)
 		|| String(note?.document ?? "").split("LLM proposed graph mutations:").slice(1).join("LLM proposed graph mutations:").trim();
 }
 
-function formatPendingHitlContext({ notes = [], graph = { nodes: [], relations: [] }, nodeDeletes = [], relationDeletes = [] }) {
+function formatPendingHitlContext({ notes, graph, nodeDeletes, relationDeletes }: Omit<PendingHitlContext, "context" | "warnings">): string {
 	const nodes = graph.nodes ?? [];
 	const relations = graph.relations ?? [];
 	if (nodes.length === 0 && relations.length === 0 && nodeDeletes.length === 0 && relationDeletes.length === 0) {
@@ -130,7 +172,7 @@ function formatPendingHitlContext({ notes = [], graph = { nodes: [], relations: 
 	].join("\n");
 }
 
-function reconcileExtractionWithPendingHitl(extractedGraph, pendingHitl) {
+function reconcileExtractionWithPendingHitl(extractedGraph: RawGraphPayload, pendingHitl: Pick<PendingHitlContext, "graph"> | null | undefined): RawGraphPayload {
 	const pendingNodeNames = new Set((pendingHitl?.graph?.nodes ?? [])
 		.map((node) => normalizeGraphName(node.name || node.id))
 		.filter(Boolean));
@@ -165,9 +207,9 @@ function reconcileExtractionWithPendingHitl(extractedGraph, pendingHitl) {
 	};
 }
 
-async function retrievePendingHitlNotes(vectorStore, text, topK, excludeNoteIds = []) {
+async function retrievePendingHitlNotes(vectorStore: VectorStore, text: string, topK: number, excludeNoteIds: string[] = []): Promise<Proposal[]> {
 	const excluded = new Set(excludeNoteIds);
-	const byId = new Map();
+	const byId = new Map<string, Proposal>();
 	if (typeof vectorStore.queryHitlNotes === "function") {
 		for (const note of await vectorStore.queryHitlNotes(text, topK)) {
 			if (note?.id) {
@@ -189,7 +231,21 @@ async function retrievePendingHitlNotes(vectorStore, text, topK, excludeNoteIds 
 }
 
 export class IngestionService {
-	constructor({ llmProvider, graphStore, vectorStore, prompts, logging = null, ingestion = {} }) {
+	llmProvider: LlmProvider | null;
+	graphStore: GraphStore;
+	vectorStore: VectorStore;
+	prompts: Prompts;
+	logging: LoggingConfig | null;
+	ingestion: { mode: "auto" | "hitl"; hitlDefaultUserName: string; contextEnabled: boolean; contextTopK: number; contextDepth: number };
+
+	constructor({ llmProvider, graphStore, vectorStore, prompts, logging = null, ingestion = {} }: {
+		llmProvider: LlmProvider | null;
+		graphStore: GraphStore;
+		vectorStore: VectorStore;
+		prompts: Prompts;
+		logging?: LoggingConfig | null;
+		ingestion?: IngestionConfig;
+	}) {
 		this.llmProvider = llmProvider;
 		this.graphStore = graphStore;
 		this.vectorStore = vectorStore;
@@ -204,24 +260,17 @@ export class IngestionService {
 		};
 	}
 
-	async retrievePendingHitlContext({ text, graphSchema, excludeNoteIds = [] }) {
+	async retrievePendingHitlContext({ text, graphSchema, excludeNoteIds = [] }: { text: string; graphSchema: GraphSchema; excludeNoteIds?: string[] }): Promise<PendingHitlContext> {
 		if (typeof this.vectorStore.queryHitlNotes !== "function" && typeof this.vectorStore.listHitlNotes !== "function") {
-			return {
-				notes: [],
-				graph: { nodes: [], relations: [] },
-				nodeDeletes: [],
-				relationDeletes: [],
-				context: "",
-				warnings: [],
-			};
+			return emptyPendingHitl();
 		}
 
 		const notes = await retrievePendingHitlNotes(this.vectorStore, text, this.ingestion.contextTopK, excludeNoteIds);
-		const nodeMap = new Map();
-		const relationMap = new Map();
-		const nodeDeleteMap = new Map();
-		const relationDeleteMap = new Map();
-		const warnings = [];
+		const nodeMap = new Map<string, Pending<PayloadNode>>();
+		const relationMap = new Map<string, Pending<PayloadRelation>>();
+		const nodeDeleteMap = new Map<string, Pending<PayloadNodeDelete>>();
+		const relationDeleteMap = new Map<string, Pending<PayloadRelationDelete>>();
+		const warnings: string[] = [];
 
 		for (const note of notes) {
 			const llmResponse = pendingNoteLlmResponse(note);
@@ -260,7 +309,7 @@ export class IngestionService {
 					});
 				}
 			} catch (error) {
-				warnings.push(`Skipped pending HITL note ${note.id}: ${error.message}`);
+				warnings.push(`Skipped pending HITL note ${note.id}: ${error instanceof Error ? error.message : String(error)}`);
 			}
 		}
 
@@ -284,26 +333,19 @@ export class IngestionService {
 	// excludeNoteIds keeps a regenerated HITL note from treating its own previous proposal as pending context.
 	// Not filtered by the ingest scope: the model sees every unit's nodes (each labelled with its scope), so it
 	// can tell a unit's own node from another unit's and link to the right one.
-	async retrieveExistingContext({ text, graphSchema, excludeNoteIds = [] }) {
+	async retrieveExistingContext({ text, graphSchema, excludeNoteIds = [] }: { text: string; graphSchema: GraphSchema; excludeNoteIds?: string[] }): Promise<ExistingContext> {
 		if (!this.ingestion.contextEnabled) {
 			return {
 				entryNodes: [],
 				graph: { nodes: [], relations: [] },
-				pendingHitl: {
-					notes: [],
-					graph: { nodes: [], relations: [] },
-					nodeDeletes: [],
-					relationDeletes: [],
-					context: "",
-					warnings: [],
-				},
+				pendingHitl: emptyPendingHitl(),
 				context: "Existing graph context retrieval is disabled.",
 			};
 		}
 
 		const entryNodes = await this.vectorStore.queryNodes(text, this.ingestion.contextTopK);
 		const nodeIds = [...new Set(entryNodes.map((node) => node.id).filter(Boolean))];
-		const graph = nodeIds.length > 0
+		const graph: ExistingContext["graph"] = nodeIds.length > 0
 			? await this.graphStore.expandFromNodes(nodeIds, this.ingestion.contextDepth)
 			: { nodes: [], relations: [] };
 		const pendingHitl = await this.retrievePendingHitlContext({ text, graphSchema, excludeNoteIds });
@@ -320,7 +362,10 @@ export class IngestionService {
 		};
 	}
 
-	async extractGraphWithRawResponse({ text, extractionPrompt, debugLogger }) {
+	async extractGraphWithRawResponse({ text, extractionPrompt, debugLogger }: { text: string; extractionPrompt: string; debugLogger?: DebugLogger | null }): Promise<{ extractedGraph: RawGraphPayload; rawResponse: string }> {
+		if (!this.llmProvider) {
+			throw Object.assign(new Error("Extraction needs an LLM provider; none is configured."), { status: 501, expose: true });
+		}
 		const { graph, rawResponse } = await extractGraph(this.llmProvider, {
 			text,
 			systemPrompt: extractionPrompt,
@@ -334,7 +379,13 @@ export class IngestionService {
 	// Used for text ingestion, regeneration, and records an agent extracted (MCP). `proposalText` is the
 	// model's exact output unless one of these steps changed the records. `scope` is the ingest scope; the graph
 	// check flags records that touch existing nodes scoped outside it.
-	async prepareExtraction({ extractedGraph, rawResponse, pendingHitl, graphSchema, scope = "" }) {
+	async prepareExtraction({ extractedGraph, rawResponse, pendingHitl, graphSchema, scope = "" }: {
+		extractedGraph: RawGraphPayload;
+		rawResponse?: string;
+		pendingHitl?: Pick<PendingHitlContext, "graph"> | null;
+		graphSchema: GraphSchema;
+		scope?: string;
+	}): Promise<{ graphPayload: NormalizedPayload; proposalText: string; reconciledGraph: RawGraphPayload }> {
 		const reconciledGraph = reconcileExtractionWithPendingHitl(extractedGraph, pendingHitl);
 		const { graphPayload, changed } = await resolveGraphPayload(
 			normalizeGraphPayload(reconciledGraph, { schema: graphSchema }),
@@ -351,7 +402,7 @@ export class IngestionService {
 	// Same extraction prompt as ingestion, plus the reviewer revision section; the note itself is
 	// excluded from pending context so it does not compete with its own previous proposal.
 	// The proposal keeps the scope it was ingested with.
-	async buildHitlRegenerationPrompt({ note, reviewerNotes, previousProposal }) {
+	async buildHitlRegenerationPrompt({ note, reviewerNotes, previousProposal }: { note: Proposal; reviewerNotes?: string; previousProposal?: string }): Promise<{ graphSchema: GraphSchema; existingContext: ExistingContext; extractionPrompt: string }> {
 		const graphSchema = loadGraphSchema({ schema: this.prompts.graphSchema });
 		const scope = note.scope || "";
 		const existingContext = await this.retrieveExistingContext({
@@ -373,7 +424,13 @@ export class IngestionService {
 	// Extracts graph records from text. `submit` (HitlService.submit) decides whether to apply them or store
 	// a HITL proposal; it runs inside this flow so its steps and errors land in the same debug log.
 	// `scope`: the scope picked for this input ("bu:roofing;module:warranty", at most one value per dimension, or empty).
-	async ingestText({ text, source, userName, scope: requestedScope = "", submit }) {
+	async ingestText<Result>({ text, source, userName, scope: requestedScope = "", submit }: {
+		text: string;
+		source?: string;
+		userName?: string;
+		scope?: string;
+		submit: (prepared: PreparedSubmission) => Promise<Result>;
+	}): Promise<Result> {
 		if (typeof submit !== "function") {
 			throw new Error("ingestText() needs a submit function; use HitlService.ingestText().");
 		}
@@ -481,7 +538,7 @@ export class IngestionService {
 
 			return result;
 		} catch (error) {
-			logStep(debugLogger, `[ingest] Failed after ${Date.now() - startedAt} ms: ${error?.message ?? String(error)}`);
+			logStep(debugLogger, `[ingest] Failed after ${Date.now() - startedAt} ms: ${error instanceof Error ? error.message : String(error)}`);
 			const details = errorDetails(error);
 			debugLogger.json("Ingestion Error", details);
 			debugLogger.json("Exception", details);

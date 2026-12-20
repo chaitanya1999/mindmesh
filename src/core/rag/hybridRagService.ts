@@ -1,18 +1,53 @@
-// @ts-nocheck
 import { formatGraphContext } from "./graphContext.ts";
+import type { LoggingConfig } from "../contracts/config.ts";
+import type { DebugLogger, LlmProvider } from "../contracts/providers.ts";
+import type { GraphNode, GraphRelation } from "../contracts/records.ts";
+import type { ScopeInput } from "../contracts/scope.ts";
+import type { GraphStore, IndexHit, ProposalHit, VectorStore } from "../contracts/stores.ts";
+import type { Prompts } from "../prompts/promptRegistry.ts";
 import { createDebugLogger } from "../logging/debugLogger.ts";
 import { loadGraphSchema } from "../schema/graphSchema.ts";
 import { normalizeScopeFilter } from "../contracts/scope.ts";
 import { buildAnswerSystemPrompt } from "../prompts/promptRegistry.ts";
 import { generateAnswer } from "../llm/llmRequests.ts";
 
-function formatConversationHistory(messages) {
+export interface MemoryMessage {
+	role: "user" | "assistant";
+	content: string;
+}
+
+type RetrievedGraph = { nodes: GraphNode[]; relations: GraphRelation[] };
+
+export interface RetrievedContext {
+	query: string;
+	retrievalQuery: string;
+	memoryMessages: MemoryMessage[];
+	entryNodes: IndexHit[];
+	graph: RetrievedGraph;
+	context: string;
+	unverifiedNotes: ProposalHit[];
+	unverifiedContext: string;
+	depth: number;
+	scope: string;
+}
+
+export interface AskAnswer {
+	answer: string;
+	entryNodes: IndexHit[];
+	graph: RetrievedGraph;
+	context: string;
+	depth: number;
+	scope: string;
+	sessionId?: string;
+}
+
+function formatConversationHistory(messages: MemoryMessage[]): string {
 	return messages
 	.map((message) => `${message.role === "assistant" ? "Assistant" : "User"}: ${message.content}`)
 	.join("\n");
 }
 
-function buildRetrievalQuery({ query, memoryMessages }) {
+function buildRetrievalQuery({ query, memoryMessages }: { query: string; memoryMessages: MemoryMessage[] }): string {
 	if (!memoryMessages.length) {
 		return query;
 	}
@@ -21,13 +56,13 @@ function buildRetrievalQuery({ query, memoryMessages }) {
 	return `Conversation so far:\n${conversation}\n\nCurrent question:\n${query}`;
 }
 
-function normalizeMemoryMessages(messages, { maxMessages = 12, maxMessageChars = 2000 } = {}) {
+function normalizeMemoryMessages(messages: unknown, { maxMessages = 12, maxMessageChars = 2000 }: { maxMessages?: number; maxMessageChars?: number } = {}): MemoryMessage[] {
 	if (!Array.isArray(messages)) {
 		return [];
 	}
 	
 	return messages
-	.map((message) => {
+	.map((message: { role?: unknown; content?: unknown; text?: unknown } | null | undefined): MemoryMessage | null => {
 		const content = String(message?.content ?? message?.text ?? "")
 		.replace(/\s+/g, " ")
 		.trim();
@@ -42,18 +77,18 @@ function normalizeMemoryMessages(messages, { maxMessages = 12, maxMessageChars =
 			: content,
 		};
 	})
-	.filter(Boolean)
+	.filter((message): message is MemoryMessage => message !== null)
 	.slice(-maxMessages);
 }
 
 
-function formatUnverifiedKnowledgeContext(notes = []) {
+function formatUnverifiedKnowledgeContext(notes: ProposalHit[] = []): string {
 	if (!notes.length) {
 		return "";
 	}
 	
 	return notes.map((note, index) => {
-		const metadata = note.metadata ?? {};
+		const metadata: Record<string, unknown> = note.metadata ?? {};
 		const suggestedBy = metadata.userName || "unknown";
 		const status = metadata.status || "pending";
 		
@@ -68,7 +103,7 @@ function formatUnverifiedKnowledgeContext(notes = []) {
 	}).join("\n\n");
 }
 
-function buildAnswerPrompt({ context, conversation, query, unverifiedContext = "" }) {
+function buildAnswerPrompt({ context, conversation, query, unverifiedContext = "" }: { context: string; conversation: string; query: string; unverifiedContext?: string }): string {
 	const conversationSection = conversation
 	? `Current chat session context:\n${conversation}\n\n`
 	: "";
@@ -90,24 +125,25 @@ function buildAnswerPrompt({ context, conversation, query, unverifiedContext = "
 	].filter(Boolean).join("\n\n");
 }
 
-function previewText(value, maxLength = 180) {
+function previewText(value: unknown, maxLength = 180): string {
 	const text = String(value ?? "").replace(/\s+/g, " ").trim();
 	return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
 }
 
-function logAsk(debugLogger, message) {
+function logAsk(debugLogger: DebugLogger, message: string): void {
 	console.log(message);
 	debugLogger.log(message);
 }
 
-function errorDetails(error) {
+function errorDetails(error: unknown): Record<string, unknown> {
 	if (error instanceof Error) {
+		const { status, code } = error as Error & { status?: unknown; code?: unknown };
 		return {
 			name: error.name,
 			message: error.message,
 			stack: error.stack,
-			status: error.status,
-			code: error.code,
+			status,
+			code,
 			cause: error.cause ? errorDetails(error.cause) : undefined,
 		};
 	}
@@ -120,17 +156,40 @@ function errorDetails(error) {
 }
 
 export class HybridRagService {
+	llmProvider: LlmProvider | null;
+	graphStore: GraphStore;
+	vectorStore: VectorStore;
+	prompts: Prompts;
+	topK: number;
+	depth: number;
+	logging: LoggingConfig | null;
+	memoryEnabled: boolean;
+	memoryMaxMessages: number;
+	memoryMaxMessageChars: number;
+
+	// topK and depth default to the ingestion context defaults when rag.topK / rag.depth are not configured.
 	constructor({
 		llmProvider,
 		graphStore,
 		vectorStore,
 		prompts,
-		topK,
-		depth,
+		topK = 5,
+		depth = 1,
 		logging = null,
 		memoryEnabled = true,
 		memoryMaxMessages = 12,
 		memoryMaxMessageChars = 2000,
+	}: {
+		llmProvider: LlmProvider | null;
+		graphStore: GraphStore;
+		vectorStore: VectorStore;
+		prompts: Prompts;
+		topK?: number;
+		depth?: number;
+		logging?: LoggingConfig | null;
+		memoryEnabled?: boolean;
+		memoryMaxMessages?: number;
+		memoryMaxMessageChars?: number;
 	}) {
 		this.llmProvider = llmProvider;
 		this.graphStore = graphStore;
@@ -145,7 +204,7 @@ export class HybridRagService {
 	}
 
 	// Retrieval uses the question plus recent chat memory directly; there is no LLM query rewriting.
-	async buildStandaloneRetrievalQuery({ query, conversation, memoryMessages, debugLogger }) {
+	async buildStandaloneRetrievalQuery({ query, conversation, memoryMessages, debugLogger }: { query: string; conversation: string; memoryMessages: MemoryMessage[]; debugLogger: DebugLogger }): Promise<string> {
 		const retrievalQuery = buildRetrievalQuery({ query, memoryMessages });
 		if (conversation && retrievalQuery !== query) {
 			logAsk(debugLogger, "[ask] Using current chat session context directly for retrieval.");
@@ -154,7 +213,7 @@ export class HybridRagService {
 	}
 	
 	// A scope filter value from a request ("" for none); unknown values are a 400 error.
-	scopeFilter(scope) {
+	scopeFilter(scope: ScopeInput): string {
 		return normalizeScopeFilter(scope, loadGraphSchema({ schema: this.prompts.graphSchema }));
 	}
 
@@ -166,7 +225,7 @@ export class HybridRagService {
 		includeUnverifiedKnowledge = false,
 		depth: requestedDepth,
 		scope: requestedScope = "",
-	}) {
+	}: { query: string; memoryMessages?: unknown; includeUnverifiedKnowledge?: boolean; depth?: number; scope?: ScopeInput }): Promise<RetrievedContext> {
 		const scope = this.scopeFilter(requestedScope);
 		const depth = requestedDepth === undefined ? this.depth : Math.max(0, Math.min(Number(requestedDepth) || 0, 4));
 		// Retrieval-only variant of answer(): returns the formatted context plus
@@ -188,12 +247,12 @@ export class HybridRagService {
 		const entryNodes = await this.vectorStore.queryNodes(retrievalQuery, this.topK, { scope });
 		const nodeIds = [...new Set(entryNodes.map((node) => node.id).filter(Boolean))];
 		
-		let unverifiedNotes = [];
+		let unverifiedNotes: ProposalHit[] = [];
 		if (includeUnverifiedKnowledge && typeof this.vectorStore.queryHitlNotes === "function") {
 			unverifiedNotes = await this.vectorStore.queryHitlNotes(retrievalQuery, this.topK, { scope });
 		}
 		
-		const graph = nodeIds.length > 0
+		const graph: RetrievedGraph = nodeIds.length > 0
 		? await this.graphStore.expandFromNodes(nodeIds, depth, { scope })
 		: { nodes: [], relations: [] };
 		
@@ -218,7 +277,7 @@ export class HybridRagService {
 		memoryMessages: incomingMemoryMessages = [],
 		includeUnverifiedKnowledge = false,
 		scope: requestedScope = "",
-	}) {
+	}: { query: string; source?: string; sessionId?: string; memoryMessages?: unknown; includeUnverifiedKnowledge?: boolean; scope?: ScopeInput }): Promise<AskAnswer> {
 		const startedAt = Date.now();
 		const scope = this.scopeFilter(requestedScope);
 		const debugLogger = createDebugLogger({
@@ -273,7 +332,7 @@ export class HybridRagService {
 			debugLogger.json("Vector Entry Nodes", entryNodes);
 			logAsk(debugLogger, `[ask] Vector search returned ${entryNodes.length} result(s), ${nodeIds.length} unique node id(s).`);
 			
-			let unverifiedNotes = [];
+			let unverifiedNotes: ProposalHit[] = [];
 			if (includeUnverifiedKnowledge) {
 				if (typeof this.vectorStore.queryHitlNotes === "function") {
 					logAsk(debugLogger, "[ask] Querying pending HITL notes for unverified knowledge...");
@@ -288,7 +347,7 @@ export class HybridRagService {
 			logAsk(debugLogger, nodeIds.length > 0
 				? `[ask] Expanding graph from entry nodes: ${nodeIds.join(", ")}`
 				: "[ask] No vector entry nodes found; using empty graph context.");
-				const graph = nodeIds.length > 0
+				const graph: RetrievedGraph = nodeIds.length > 0
 				? await this.graphStore.expandFromNodes(nodeIds, this.depth, { scope })
 				: { nodes: [], relations: [] };
 				debugLogger.json("Expanded Graph Summary", {
@@ -312,6 +371,9 @@ export class HybridRagService {
 				}
 				debugLogger.section("Rendered Answer Prompt", answerPrompt);
 				
+				if (!this.llmProvider) {
+					throw Object.assign(new Error("Ask needs an LLM provider; none is configured."), { status: 501, expose: true });
+				}
 				logAsk(debugLogger, "[ask] Sending answer prompt to LLM...");
 				const answer = await generateAnswer(this.llmProvider, {
 					systemPrompt: this.prompts.answerSystemTemplate
@@ -338,7 +400,7 @@ export class HybridRagService {
 					sessionId,
 				};
 			} catch (error) {
-				logAsk(debugLogger, `[ask] Failed after ${Date.now() - startedAt} ms: ${error?.message ?? String(error)}`);
+				logAsk(debugLogger, `[ask] Failed after ${Date.now() - startedAt} ms: ${error instanceof Error ? error.message : String(error)}`);
 				debugLogger.json("Exception", errorDetails(error));
 				
 				if (debugLogger.enabled) {
