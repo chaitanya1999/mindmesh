@@ -1,10 +1,22 @@
-// @ts-nocheck
+import type { HubLlmConfig } from "../../core/contracts/config.ts";
+import type { LlmProvider, TextRequest } from "../../core/contracts/providers.ts";
 
-function trimTrailingSlash(value) {
+export interface ChatMessage {
+	role: "system" | "user";
+	content: string;
+}
+
+interface HubRequestBody {
+	model: string;
+	messages: ChatMessage[];
+	temperature?: number;
+}
+
+function trimTrailingSlash(value: unknown): string {
 	return String(value ?? "").replace(/\/$/, "");
 }
 
-export function buildHubMessages({ systemPrompt, prompt }) {
+export function buildHubMessages({ systemPrompt, prompt }: Partial<TextRequest>): ChatMessage[] {
 	const systemText = String(systemPrompt ?? "").trim();
 	const userText = String(prompt ?? "").trim();
 
@@ -26,8 +38,8 @@ export function buildHubMessages({ systemPrompt, prompt }) {
 	throw new Error("Hub LLM request requires a systemPrompt or prompt.");
 }
 
-export function extractHubChatContent(body) {
-	const content = body?.choices?.[0]?.message?.content;
+export function extractHubChatContent(body: unknown): string {
+	const content = (body as { choices?: { message?: { content?: unknown } }[] } | null)?.choices?.[0]?.message?.content;
 
 	if (typeof content === "string") {
 		return content;
@@ -35,17 +47,18 @@ export function extractHubChatContent(body) {
 
 	if (Array.isArray(content)) {
 		const text = content
-			.map((part) => {
+			.map((part: unknown) => {
 				if (typeof part === "string") {
 					return part;
 				}
 
-				if (part?.type === "text" && typeof part.text === "string") {
-					return part.text;
+				const { type, text } = (part ?? {}) as { type?: unknown; text?: unknown };
+				if (type === "text" && typeof text === "string") {
+					return text;
 				}
 
-				if (typeof part?.text === "string") {
-					return part.text;
+				if (typeof text === "string") {
+					return text;
 				}
 
 				return "";
@@ -61,18 +74,23 @@ export function extractHubChatContent(body) {
 	throw new Error("Hub LLM response did not contain choices[0].message.content.");
 }
 
-export class HubChatProvider {
-	constructor({ baseUrl, apiKey, model, temperature = null }) {
+export class HubChatProvider implements LlmProvider {
+	baseUrl: string;
+	apiKey: string;
+	model: string;
+	temperature: HubLlmConfig["temperature"];
+
+	constructor({ baseUrl, apiKey, model, temperature = null }: HubLlmConfig) {
 		if (!baseUrl) {
-			throw new Error("Missing Hub LLM base URL. Set KG_HUB_LLM_BASE_URL or llm.hub.baseUrl.");
+			throw new Error("Missing Hub LLM base URL. Set llm.hub.baseUrl in config.json.");
 		}
 
 		if (!apiKey) {
-			throw new Error("Missing Hub LLM API key. Set KG_HUB_LLM_API_KEY or llm.hub.apiKey.");
+			throw new Error("Missing Hub LLM API key. Set llm.hub.apiKey in config.json.");
 		}
 
 		if (!model) {
-			throw new Error("Missing Hub LLM model. Set KG_HUB_LLM_MODEL or llm.hub.model.");
+			throw new Error("Missing Hub LLM model. Set llm.hub.model in config.json.");
 		}
 
 		this.baseUrl = trimTrailingSlash(baseUrl);
@@ -81,9 +99,8 @@ export class HubChatProvider {
 		this.temperature = temperature;
 	}
 
-	async generateText({ systemPrompt, prompt, debugLogger }) {
-		
-		const body = {
+	async generateText({ systemPrompt, prompt, debugLogger }: TextRequest): Promise<string> {
+		const body: HubRequestBody = {
 			model: this.model,
 			messages: buildHubMessages({ systemPrompt, prompt }),
 		};
@@ -102,7 +119,7 @@ export class HubChatProvider {
 			body: JSON.stringify(body),
 		});
 		const responseText = await response.text();
-		let responseBody = null;
+		let responseBody: unknown = null;
 
 		debugLogger?.section("Raw LLM Response", `STATUS - ${response.status}\nBODY - ${responseText}`);
 
@@ -123,7 +140,7 @@ export class HubChatProvider {
 		return extractHubChatContent(responseBody);
 	}
 
-	async verifyConnectivity() {
+	async verifyConnectivity(): Promise<string> {
 		const response = await fetch(`${this.baseUrl}/health?model=${encodeURIComponent(this.model)}`, {
 			headers: {
 				"accept": "application/json",

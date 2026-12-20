@@ -1,14 +1,16 @@
-// @ts-nocheck
-function trimTrailingSlash(value) {
+import type { HubEmbeddingConfig } from "../../core/contracts/config.ts";
+import type { EmbeddingProvider } from "../../core/contracts/providers.ts";
+
+function trimTrailingSlash(value: unknown): string {
 	return String(value ?? "").replace(/\/$/, "");
 }
 
-function positiveInteger(value, fallback) {
+function positiveInteger(value: unknown, fallback: number): number {
 	const numberValue = Number(value);
 	return Number.isFinite(numberValue) && numberValue > 0 ? Math.floor(numberValue) : fallback;
 }
 
-function assertEmbedding(value, context) {
+function assertEmbedding(value: unknown, context: string): number[] {
 	if (!Array.isArray(value) || value.length === 0 || value.some((item) => typeof item !== "number" || !Number.isFinite(item))) {
 		throw new Error(`Hub embedding response did not contain a valid numeric embedding for ${context}.`);
 	}
@@ -16,14 +18,21 @@ function assertEmbedding(value, context) {
 	return value;
 }
 
-export class HubEmbeddingProvider {
-	constructor({ baseUrl, apiKey, model = "embeddings", encodingFormat = "float", dimensions = 512, batchSize = 64 }) {
+export class HubEmbeddingProvider implements EmbeddingProvider {
+	baseUrl: string;
+	apiKey: string;
+	model: string;
+	encodingFormat: string;
+	dimensions: number;
+	batchSize: number;
+
+	constructor({ baseUrl, apiKey, model = "embeddings", encodingFormat = "float", dimensions = 512, batchSize = 64 }: HubEmbeddingConfig) {
 		if (!baseUrl) {
-			throw new Error("Missing Hub embedding base URL. Set KG_HUB_EMBEDDING_BASE_URL, embedding.hub.baseUrl, or llm.hub.baseUrl.");
+			throw new Error("Missing Hub embedding base URL. Set embedding.hub.baseUrl in config.json.");
 		}
 
 		if (!apiKey) {
-			throw new Error("Missing Hub embedding API key. Set KG_HUB_EMBEDDING_API_KEY, KG_HUB_LLM_API_KEY, embedding.hub.apiKey, or llm.hub.apiKey.");
+			throw new Error("Missing Hub embedding API key. Set embedding.hub.apiKey in config.json.");
 		}
 
 		this.baseUrl = trimTrailingSlash(baseUrl);
@@ -34,7 +43,7 @@ export class HubEmbeddingProvider {
 		this.batchSize = positiveInteger(batchSize, 64);
 	}
 
-	async requestEmbeddings(texts, batchOffset) {
+	async requestEmbeddings(texts: string[], batchOffset: number): Promise<number[][]> {
 		const response = await fetch(`${this.baseUrl}/v1/embeddings`, {
 			method: "POST",
 			headers: {
@@ -50,7 +59,7 @@ export class HubEmbeddingProvider {
 			}),
 		});
 		const responseText = await response.text();
-		let responseBody = null;
+		let responseBody: unknown = null;
 
 		try {
 			responseBody = responseText ? JSON.parse(responseText) : {};
@@ -66,7 +75,7 @@ export class HubEmbeddingProvider {
 			throw new Error(`Hub embedding request failed: ${response.status} ${response.statusText}${responseText ? ` - ${responseText}` : ""}`);
 		}
 
-		const data = responseBody?.data;
+		const data = (responseBody as { data?: unknown } | null)?.data;
 		if (!Array.isArray(data)) {
 			throw new Error("Hub embedding response did not contain a data array.");
 		}
@@ -75,9 +84,9 @@ export class HubEmbeddingProvider {
 			throw new Error(`Hub embedding response count mismatch. Expected ${texts.length}, received ${data.length}.`);
 		}
 
-		const embeddings = new Array(texts.length);
-		for (const [position, item] of data.entries()) {
-			const index = Number.isInteger(item?.index) ? item.index : position;
+		const embeddings: (number[] | undefined)[] = new Array(texts.length);
+		for (const [position, item] of (data as { index?: unknown; embedding?: unknown }[]).entries()) {
+			const index = Number.isInteger(item?.index) ? Number(item.index) : position;
 			if (index < 0 || index >= texts.length) {
 				throw new Error(`Hub embedding response contained out-of-range index ${index}.`);
 			}
@@ -94,15 +103,15 @@ export class HubEmbeddingProvider {
 			throw new Error(`Hub embedding response was missing embedding for input ${batchOffset + missingIndex + 1}.`);
 		}
 
-		return embeddings;
+		return embeddings as number[][];
 	}
 
-	async embedTexts(texts) {
+	async embedTexts(texts: string[]): Promise<number[][]> {
 		if (texts.length === 0) {
 			return [];
 		}
 
-		const embeddings = [];
+		const embeddings: number[][] = [];
 		for (let start = 0; start < texts.length; start += this.batchSize) {
 			const batch = texts.slice(start, start + this.batchSize);
 			embeddings.push(...await this.requestEmbeddings(batch, start));
@@ -115,12 +124,12 @@ export class HubEmbeddingProvider {
 		return embeddings;
 	}
 
-	async embedDocuments(texts) {
+	async embedDocuments(texts: string[]): Promise<number[][]> {
 		return this.embedTexts(texts);
 	}
 
-	async embedQuery(text) {
+	async embedQuery(text: string): Promise<number[]> {
 		const [embedding] = await this.embedTexts([text]);
-		return embedding;
+		return embedding ?? [];
 	}
 }

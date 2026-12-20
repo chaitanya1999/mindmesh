@@ -1,110 +1,108 @@
-// @ts-nocheck
+import type { CustomLlmConfig, CustomSubProviderConfig } from "../../core/contracts/config.ts";
+import type { LlmProvider, TextRequest } from "../../core/contracts/providers.ts";
 
-function buildPrompt({ systemPrompt, prompt }) {
+interface GeminiResponse {
+	candidates?: { content?: { parts?: { text?: unknown; thought?: unknown }[] } }[];
+}
+
+interface OpenAiResponse {
+	choices?: { message?: { content?: unknown } }[];
+}
+
+function buildPrompt({ systemPrompt, prompt }: Partial<TextRequest>): string {
 	return [systemPrompt, prompt].filter(Boolean).join("\n\n");
 }
 
-export class CustomHttpProvider {
-	constructor(customConfig) {
-		// console.log(customConfig);
-		let { subProvider } = customConfig;
+// Sends the request to a relay ("bridge") endpoint, which forwards it to the sub-provider's real endpoint.
+export class CustomHttpProvider implements LlmProvider {
+	customConfig: CustomLlmConfig;
+	subProvider: string;
+	subProviderConfig: CustomSubProviderConfig;
+
+	constructor(customConfig: CustomLlmConfig) {
+		const { subProvider } = customConfig;
 		this.customConfig = customConfig;
 		this.subProvider = subProvider;
-		this.subProviderConfig = customConfig[this.subProvider];
-		let endpoint = customConfig[subProvider].endpoint;
-        
-		if (!endpoint) {
-			throw new Error(`Missing custom LLM endpoint. Subprovider - ${subProvider}`);
-		}
+		const subProviderConfig = customConfig[subProvider];
+		this.subProviderConfig = typeof subProviderConfig === "object" ? subProviderConfig : {};
 
+		if (!this.subProviderConfig.endpoint) {
+			throw new Error(`Missing custom LLM endpoint. Set llm.custom.${subProvider}.endpoint in config.json.`);
+		}
 	}
 
-	generateFetchRequest(systemPrompt , prompt) {
-		let spConfig = this.subProviderConfig;
-		let endpoint = spConfig.endpoint;
-		// console.log(endpoint);
-		let requestObj = { 
+	generateFetchRequest(systemPrompt: string, prompt: string): Promise<Response> {
+		const spConfig = this.subProviderConfig;
+		const requestObj: RequestInit = {
 			method: "POST",
 			headers: {
 				"accept": "text/plain, */*",
 				"content-type": "application/json",
-			}
+			},
 		};
 
-		if(this.subProvider == 'gemini') {
+		if (this.subProvider === "gemini") {
 			const text = buildPrompt({ systemPrompt, prompt });
-			requestObj.body = (JSON.stringify({
-				endpoint : spConfig.bridgedEndpoint,
-				method : 'POST',
-				headers : {
-					'Content-Type': 'application/json',
-					'X-goog-api-key': spConfig.apiKey
-				},
-				body : {
-					"contents": [
-						{
-							"parts": [
-								{
-									"text": text
-								}
-							]
-						}
-					]
-				}
-			}));
-		} else if(this.subProvider == 'openai') {
 			requestObj.body = JSON.stringify({
-				endpoint : spConfig.bridgedEndpoint,
-				method : 'POST',
-				headers : {
-					'Content-Type': 'application/json',
-					'Authorization': 'Bearer ' + spConfig.apiKey
+				endpoint: spConfig.bridgedEndpoint,
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"X-goog-api-key": spConfig.apiKey,
 				},
-				body : {
-					"model": spConfig.model,
-					"messages": [
+				body: {
+					contents: [{ parts: [{ text }] }],
+				},
+			});
+		} else if (this.subProvider === "openai") {
+			requestObj.body = JSON.stringify({
+				endpoint: spConfig.bridgedEndpoint,
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"Authorization": `Bearer ${spConfig.apiKey}`,
+				},
+				body: {
+					model: spConfig.model,
+					messages: [
 						{ role: "system", content: systemPrompt },
 						{ role: "user", content: prompt },
-					]
-				}
-			})
+					],
+				},
+			});
 		}
-		
-		return fetch(endpoint, requestObj);
+
+		return fetch(spConfig.endpoint ?? "", requestObj);
 	}
 
-	async generateText({ systemPrompt, prompt }) {
+	async generateText({ systemPrompt, prompt }: TextRequest): Promise<string> {
 		const response = await this.generateFetchRequest(systemPrompt, prompt);
 
-		const responseJson = await response.json();
+		const responseJson: unknown = await response.json();
 		const responseText = JSON.stringify(responseJson);
 
 		if (!response.ok) {
 			throw new Error(`Custom LLM request failed: ${response.status} ${response.statusText}${responseText ? ` - ${responseText}` : ""}`);
 		}
 
-		// console.log('#$#$ ' , JSON.stringify(responseJson));
-		return this.extractCustomHttpText(responseJson)
-		// return responseJson;
+		return this.extractCustomHttpText(responseJson);
 	}
 
-	extractCustomHttpText(response) {
+	extractCustomHttpText(response: unknown): string {
 		if (typeof response === "string") {
 			return response;
 		}
-		
-		let llmText = '';
-		if(this.subProvider == 'gemini') {
-			llmText = response?.candidates?.[0]?.content?.parts?.find((part) => !part.thought)?.text;
-		} else if(this.subProvider == 'openai') {
-			llmText = response?.choices?.[0]?.message.content;
+
+		let llmText: unknown = "";
+		if (this.subProvider === "gemini") {
+			llmText = (response as GeminiResponse | null)?.candidates?.[0]?.content?.parts?.find((part) => !part.thought)?.text;
+		} else if (this.subProvider === "openai") {
+			llmText = (response as OpenAiResponse | null)?.choices?.[0]?.message?.content;
 		}
 
 		if (typeof llmText === "string") {
 			return llmText;
 		}
-
-		// console.log('%%%% ' + llmText);
 
 		throw new Error("Custom LLM response did not contain a non-thought text part.");
 	}

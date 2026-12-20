@@ -1,10 +1,24 @@
-// @ts-nocheck
+import type { OllamaConfig } from "../../core/contracts/config.ts";
+import type { LlmProvider, TextRequest } from "../../core/contracts/providers.ts";
 
-function trimTrailingSlash(value) {
+export interface ChatMessage {
+	role: "system" | "user";
+	content: string;
+}
+
+interface OllamaRequestBody {
+	model: string;
+	stream: false;
+	think?: boolean | string;
+	options?: { temperature: number };
+	messages?: ChatMessage[];
+}
+
+function trimTrailingSlash(value: unknown): string {
 	return String(value ?? "").replace(/\/$/, "");
 }
 
-export function buildOllamaMessages({ systemPrompt, prompt }) {
+export function buildOllamaMessages({ systemPrompt, prompt }: Partial<TextRequest>): ChatMessage[] {
 	const systemText = String(systemPrompt ?? "").trim();
 	const userText = String(prompt ?? "").trim();
 
@@ -26,7 +40,7 @@ export function buildOllamaMessages({ systemPrompt, prompt }) {
 	throw new Error("Ollama request requires a systemPrompt or prompt.");
 }
 
-function normalizeThink(value) {
+function normalizeThink(value: OllamaConfig["think"]): boolean | string | undefined {
 	if (value === undefined || value === null || value === "") {
 		return undefined;
 	}
@@ -47,29 +61,35 @@ function normalizeThink(value) {
 	return String(value).trim();
 }
 
-function stripThinkingMarkup(text) {
+function stripThinkingMarkup(text: unknown): string {
 	return String(text ?? "")
 		.replace(/<think>[\s\S]*?<\/think>/gi, "")
 		.replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
 		.trim();
 }
 
-export function extractOllamaText(body) {
-	if (typeof body?.message?.content === "string") {
-		return stripThinkingMarkup(body.message.content);
+export function extractOllamaText(body: unknown): string {
+	const content = (body as { message?: { content?: unknown } } | null)?.message?.content;
+	if (typeof content === "string") {
+		return stripThinkingMarkup(content);
 	}
 
 	throw new Error("Ollama chat response did not contain message.content.");
 }
 
-export class OllamaProvider {
-	constructor({ baseUrl, model, think = false, temperature = null }) {
+export class OllamaProvider implements LlmProvider {
+	baseUrl: string;
+	model: string;
+	think: boolean | string | undefined;
+	temperature: OllamaConfig["temperature"];
+
+	constructor({ baseUrl, model, think = false, temperature = null }: OllamaConfig) {
 		if (!baseUrl) {
-			throw new Error("Missing Ollama base URL. Set OLLAMA_BASE_URL or llm.ollama.baseUrl.");
+			throw new Error("Missing Ollama base URL. Set llm.ollama.baseUrl in config.json.");
 		}
 
 		if (!model) {
-			throw new Error("Missing Ollama model. Set OLLAMA_MODEL or llm.ollama.model.");
+			throw new Error("Missing Ollama model. Set llm.ollama.model in config.json.");
 		}
 
 		this.baseUrl = trimTrailingSlash(baseUrl);
@@ -78,8 +98,8 @@ export class OllamaProvider {
 		this.temperature = temperature;
 	}
 
-	buildRequestBody({ systemPrompt, prompt }) {
-		const body = {
+	buildRequestBody({ systemPrompt, prompt }: Partial<TextRequest>): OllamaRequestBody {
+		const body: OllamaRequestBody = {
 			model: this.model,
 			stream: false,
 		};
@@ -98,7 +118,7 @@ export class OllamaProvider {
 		return body;
 	}
 
-	async generateText({ systemPrompt, prompt }) {
+	async generateText({ systemPrompt, prompt }: TextRequest): Promise<string> {
 		const response = await fetch(`${this.baseUrl}/api/chat`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -106,13 +126,11 @@ export class OllamaProvider {
 		});
 		const responseText = await response.text();
 
-		console.log('#$#$ ' + responseText);
-
 		if (!response.ok) {
 			throw new Error(`Ollama request failed: ${response.status} ${response.statusText}${responseText ? ` - ${responseText}` : ""}`);
 		}
 
-		let body = null;
+		let body: unknown = null;
 		try {
 			body = responseText ? JSON.parse(responseText) : {};
 		} catch {
@@ -122,7 +140,7 @@ export class OllamaProvider {
 		return extractOllamaText(body);
 	}
 
-	async verifyConnectivity() {
+	async verifyConnectivity(): Promise<string> {
 		const response = await fetch(`${this.baseUrl}/api/tags`, {
 			headers: { "accept": "application/json" },
 		});
