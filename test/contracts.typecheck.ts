@@ -4,8 +4,8 @@
 // loose to compare signatures); converted adapters declare `implements` and get full signature checks.
 import type { GraphStore, SearchStore, ProposalStore } from "../src/core/contracts/stores.ts";
 import type { EmbeddingProvider, LlmProvider } from "../src/core/contracts/providers.ts";
-import type { Neo4jGraphStore } from "../src/adapters/neo4j/neo4jGraphStore.js";
-import type { ChromaVectorStore } from "../src/adapters/chroma/chromaVectorStore.js";
+import type { Neo4jGraphStore } from "../src/adapters/neo4j/neo4jGraphStore.ts";
+import type { ChromaVectorStore } from "../src/adapters/chroma/chromaVectorStore.ts";
 import type { GeminiProvider } from "../src/adapters/llm/geminiProvider.ts";
 import type { OllamaProvider } from "../src/adapters/llm/ollamaProvider.ts";
 import type { CustomHttpProvider } from "../src/adapters/llm/customHttpProvider.ts";

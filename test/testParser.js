@@ -1,6 +1,6 @@
 import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, validatePropertyConstraints } from "../src/core/ingestion/graphPayload.js";
 import { resolveGraphPayload } from "../src/core/ingestion/graphResolution.js";
-import { ChromaVectorStore } from "../src/adapters/chroma/chromaVectorStore.js";
+import { ChromaVectorStore } from "../src/adapters/chroma/chromaVectorStore.ts";
 import { formatFieldGuidance, formatSchemaCatalog } from "../src/core/schema/graphSchema.js";
 import { IngestionService } from "../src/core/ingestion/ingestionService.js";
 import { HitlService } from "../src/core/proposals/hitlService.js";

@@ -16,8 +16,8 @@ const WRITE_CALL = /[sS]tore\.(applyGraph|upsertNode|deleteNode|upsertRelation|d
 // Files allowed to write directly, each with the reason.
 const ALLOWED = new Map([
 	["src/core/graph/graphWriteService.js", "the gate itself"],
-	["src/adapters/neo4j/neo4jGraphStore.js", "the Neo4j store implementation"],
-	["src/adapters/chroma/chromaVectorStore.js", "the Chroma store implementation"],
+	["src/adapters/neo4j/neo4jGraphStore.ts", "the Neo4j store implementation"],
+	["src/adapters/chroma/chromaVectorStore.ts", "the Chroma store implementation"],
 ]);
 
 function sourceFiles(directory) {

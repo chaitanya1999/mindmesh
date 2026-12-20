@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { AdminClient, ChromaClient } from "chromadb";
 import { formatScope, knownScopeDimensions, matchesScope, parseScope, scopeByDimension, scopeFilterEntries } from "../../core/contracts/scope.ts";
 

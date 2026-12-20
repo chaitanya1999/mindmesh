@@ -1,7 +1,7 @@
 import { AdminService } from "../core/admin/adminService.js";
 import { GraphReadService } from "../core/graph/graphReadService.js";
 import { GraphWriteService } from "../core/graph/graphWriteService.js";
-import { createGraphStore } from "../adapters/neo4j/providerFactory.js";
+import { createGraphStore } from "../adapters/neo4j/providerFactory.ts";
 import { HitlService } from "../core/proposals/hitlService.js";
 import { IngestionService } from "../core/ingestion/ingestionService.js";
 import { KgJobsService } from "../core/jobs/kgJobsService.js";
@@ -10,7 +10,7 @@ import { loadPrompts } from "../core/prompts/promptRegistry.js";
 import { HybridRagService } from "../core/rag/hybridRagService.js";
 import { setScopeSettings } from "../core/contracts/scope.ts";
 import { storeCapabilities } from "../core/capabilities.ts";
-import { createVectorStore } from "../adapters/chroma/providerFactory.js";
+import { createVectorStore } from "../adapters/chroma/providerFactory.ts";
 
 // Composition root: the one place that knows both the engine (src/core) and the adapters (src/adapters). It
 // reads the config, creates the configured adapters, passes them into the core services, and returns them; core

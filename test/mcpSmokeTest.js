@@ -3,8 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { getConfig } from "../src/core/config.js";
-import { createGraphStore } from "../src/adapters/neo4j/providerFactory.js";
-import { createVectorStore } from "../src/adapters/chroma/providerFactory.js";
+import { createGraphStore } from "../src/adapters/neo4j/providerFactory.ts";
+import { createVectorStore } from "../src/adapters/chroma/providerFactory.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serverPath = path.join(__dirname, "..", "src", "apps", "mcp", "server.js");
