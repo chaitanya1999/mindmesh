@@ -1,7 +1,15 @@
-// @ts-nocheck
 import crypto from "node:crypto";
 import { GraphWriteService } from "../graph/graphWriteService.ts";
+import type { AppliedGraph } from "../graph/graphWriteService.ts";
 import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "../ingestion/graphPayload.ts";
+import type { NormalizedPayload, RawGraphPayload } from "../ingestion/graphPayload.ts";
+import type { ExistingContext, IngestionService } from "../ingestion/ingestionService.ts";
+import type { LoggingConfig } from "../contracts/config.ts";
+import type { DebugLogger } from "../contracts/providers.ts";
+import type { GraphNode, GraphRelation, Proposal, SchemaViolation } from "../contracts/records.ts";
+import type { Scope, ScopeInput, ScopeKind } from "../contracts/scope.ts";
+import type { GraphStore, ProposalReceipt, VectorStore } from "../contracts/stores.ts";
+import type { GraphSchema, GraphSchemaFile, SchemaSource } from "../schema/graphSchema.ts";
 import { toSnakeCase } from "../../shared/text.ts";
 import { resolveGraphPayload } from "../ingestion/graphResolution.ts";
 import { countReviewSignals, reviewReasons } from "../ingestion/reviewSignals.ts";
@@ -18,13 +26,58 @@ import { matchesScope, mergeScope, normalizeScopeFilter, parseScope, scopeDimens
 
 const PREVIEW_NOTE_LIMIT = 500;
 
-function httpError(message, status) {
-	const error = new Error(message);
-	error.status = status;
-	return error;
+// The structured form of a proposal, returned next to its pipe-delimited text.
+export type ProposalRecords = Pick<NormalizedPayload, "nodes" | "relations" | "nodeDeletes" | "relationDeletes" | "schemaSuggestions" | "schemaViolations" | "schemaWarnings">;
+
+// List filters. signal: "ambiguity" | "contradiction"; operation: "create" | "update" | "delete";
+// author / source: case-insensitive exact match; scope: a scope filter value.
+export interface ProposalFilter {
+	signal?: string;
+	operation?: string;
+	author?: string;
+	source?: string;
+	scope?: ScopeInput;
 }
 
-function requireString(value, fieldName) {
+// Manual and reviewer edits arrive as form fields.
+export interface RecordFormFields {
+	id?: string;
+	name?: string;
+	label?: string;
+	type?: string;
+	description?: string;
+	scope?: ScopeInput;
+	sourceId?: string;
+	targetId?: string;
+	relation?: string;
+	information?: string;
+}
+
+// Records of hand-made proposals and reviewer edits; formatGraphRecords() turns them into proposal text.
+type FormRecords = Parameters<typeof formatGraphRecords>[0];
+
+// Graph previews: approved records with the pending proposals merged over them. Placeholder endpoints and
+// pending deletes may lack fields, so everything but the id is optional.
+interface PendingFields {
+	pendingHitl?: boolean;
+	pendingOperation?: string;
+	hitlNoteId?: string;
+	ingestedBy?: string;
+	metadata?: string;
+	operation?: string;
+}
+type PreviewNode = Partial<GraphNode> & { id: string } & PendingFields & { approved?: PreviewNode | undefined };
+type PreviewRelation = Partial<GraphRelation> & { id: string } & PendingFields & { approved?: PreviewRelation | undefined };
+interface PreviewGraph {
+	nodes: PreviewNode[];
+	relations: PreviewRelation[];
+}
+
+function httpError(message: string, status: number): Error & { status: number } {
+	return Object.assign(new Error(message), { status });
+}
+
+function requireString(value: unknown, fieldName: string): string {
 	const text = String(value ?? "").trim();
 	if (!text) {
 		throw httpError(`${fieldName} is required.`, 400);
@@ -33,7 +86,7 @@ function requireString(value, fieldName) {
 	return text;
 }
 
-function requireUserName(value) {
+function requireUserName(value: unknown): string {
 	const userName = String(value ?? "").trim();
 	if (!userName) {
 		throw httpError("User name is required.", 400);
@@ -42,11 +95,11 @@ function requireUserName(value) {
 	return userName;
 }
 
-function stableHash(value) {
+function stableHash(value: string): string {
 	return crypto.createHash("sha1").update(value).digest("hex").slice(0, 12);
 }
 
-function labelFromName(name) {
+function labelFromName(name: string): string {
 	return name
 		.split("_")
 		.filter(Boolean)
@@ -54,19 +107,19 @@ function labelFromName(name) {
 		.join(" ");
 }
 
-function graphNameFromId(id) {
+function graphNameFromId(id: unknown): string {
 	return String(id ?? "").replace(/^node:/, "");
 }
 
-function createHitlNoteId() {
+function createHitlNoteId(): string {
 	return `hitl:${Date.now().toString(36)}:${crypto.randomBytes(6).toString("hex")}`;
 }
 
-function countSchemaSuggestions(schemaSuggestions = {}) {
+function countSchemaSuggestions(schemaSuggestions: { nodeTypes?: unknown[]; relationshipTypes?: unknown[] } = {}): number {
 	return (schemaSuggestions.nodeTypes?.length ?? 0) + (schemaSuggestions.relationshipTypes?.length ?? 0);
 }
 
-function recordCount(graph) {
+function recordCount(graph: RawGraphPayload): number {
 	return (graph.nodes?.length ?? 0)
 		+ (graph.relations?.length ?? 0)
 		+ (graph.nodeDeletes?.length ?? 0)
@@ -75,15 +128,12 @@ function recordCount(graph) {
 		+ (graph.schemaSuggestions?.relationshipTypes?.length ?? 0);
 }
 
-function schemaViolationError(graphPayload) {
+function schemaViolationError(graphPayload: { schemaViolations?: SchemaViolation[] }): Error & { status: number; schemaViolations: SchemaViolation[] } {
 	const messages = (graphPayload.schemaViolations ?? []).map((violation) => violation.message);
-	const error = httpError(`Schema validation failed: ${messages.join("; ")}`, 400);
-	error.schemaViolations = graphPayload.schemaViolations ?? [];
-	return error;
+	return Object.assign(httpError(`Schema validation failed: ${messages.join("; ")}`, 400), { schemaViolations: graphPayload.schemaViolations ?? [] });
 }
 
-// The structured form of a proposal, returned next to its pipe-delimited text.
-function proposalRecords(graphPayload) {
+function proposalRecords(graphPayload: NormalizedPayload): ProposalRecords {
 	return {
 		nodes: graphPayload.nodes,
 		relations: graphPayload.relations,
@@ -95,11 +145,11 @@ function proposalRecords(graphPayload) {
 	};
 }
 
-function nodeFields(node) {
+function nodeFields(node: Pick<GraphNode, "name" | "label" | "type" | "description" | "scope">) {
 	return { name: node.name, label: node.label, type: node.type, description: node.description ?? "", scope: parseScope(node.scope) };
 }
 
-function relationFields(relation) {
+function relationFields(relation: Pick<GraphRelation, "relation" | "sourceId" | "targetId"> & { information?: string; description?: string; scope?: ScopeInput }) {
 	return {
 		relation: relation.relation,
 		sourceId: relation.sourceId,
@@ -111,8 +161,8 @@ function relationFields(relation) {
 }
 
 // The records of a proposal that would touch one node: its own records and relations that use it.
-function changesTouchingNode(graphPayload, nodeId) {
-	const touches = (relation) => relation.sourceId === nodeId || relation.targetId === nodeId;
+function changesTouchingNode(graphPayload: NormalizedPayload, nodeId: string) {
+	const touches = (relation: { sourceId: string; targetId: string }): boolean => relation.sourceId === nodeId || relation.targetId === nodeId;
 	return [
 		...graphPayload.nodes.filter((node) => node.id === nodeId).map((node) => ({ kind: "node", operation: node.operation, proposed: nodeFields(node) })),
 		...graphPayload.nodeDeletes.filter((node) => node.id === nodeId).map(() => ({ kind: "node", operation: "delete" })),
@@ -124,7 +174,7 @@ function changesTouchingNode(graphPayload, nodeId) {
 // List filters. signal: "ambiguity" | "contradiction"; operation: "create" | "update" | "delete";
 // author / source: case-insensitive exact match. scope: the proposal's ingest scope matches like a node scope
 // (a dimension it does not name matches).
-function matchesProposalFilter(item, { signal, operation, author, source, scope }) {
+function matchesProposalFilter(item: ProposalListItem, { signal, operation, author, source, scope }: ProposalFilter): boolean {
 	if (signal === "ambiguity" && !(item.ambiguityCount > 0)) {
 		return false;
 	}
@@ -132,7 +182,7 @@ function matchesProposalFilter(item, { signal, operation, author, source, scope 
 		return false;
 	}
 	if (operation) {
-		const records = item.records ?? { nodes: [], relations: [], nodeDeletes: [], relationDeletes: [] };
+		const records = item.records ?? { nodes: [], relations: [], nodeDeletes: [], relationDeletes: [] } as Pick<ProposalRecords, "nodes" | "relations" | "nodeDeletes" | "relationDeletes">;
 		const upserts = [...records.nodes, ...records.relations];
 		const found = operation === "delete"
 			? records.nodeDeletes.length + records.relationDeletes.length > 0
@@ -142,7 +192,7 @@ function matchesProposalFilter(item, { signal, operation, author, source, scope 
 			return false;
 		}
 	}
-	const same = (left, right) => String(left ?? "").toLowerCase() === String(right ?? "").toLowerCase();
+	const same = (left: unknown, right: unknown): boolean => String(left ?? "").toLowerCase() === String(right ?? "").toLowerCase();
 	if (author && !same(item.userName, author)) {
 		return false;
 	}
@@ -156,10 +206,8 @@ function matchesProposalFilter(item, { signal, operation, author, source, scope 
 	return true;
 }
 
-// Manual and reviewer edits arrive as form fields.
-
 // `schema`: a new node's name left empty is derived from the label with its type's name prefix (apex_ + label).
-function normalizeManualNode(body, existingId = "", schema = null) {
+function normalizeManualNode(body: RecordFormFields | null | undefined, existingId = "", schema: GraphSchemaFile | null = null): GraphNode {
 	// A node's id is node:<name>, so the name of an existing node is fixed; only the label is free text.
 	const existingName = existingId.replace(/^node:/, "");
 	if (existingName && body?.name && toSnakeCase(body.name) !== existingName) {
@@ -182,12 +230,12 @@ function normalizeManualNode(body, existingId = "", schema = null) {
 }
 
 // Accepts a node id ("node:booking_screen") or a bare name typed into the relation form.
-function manualNodeId(value, fieldName) {
+function manualNodeId(value: unknown, fieldName: string): string {
 	const text = requireString(value, fieldName);
 	return text.startsWith("node:") ? text : `node:${toSnakeCase(text)}`;
 }
 
-function normalizeManualRelation(body, existingId = "") {
+function normalizeManualRelation(body: RecordFormFields | null | undefined, existingId = ""): GraphRelation {
 	const sourceId = manualNodeId(body?.sourceId, "sourceId");
 	const targetId = manualNodeId(body?.targetId, "targetId");
 	const relation = requireString(toSnakeCase(body?.relation), "Relation type");
@@ -205,7 +253,7 @@ function normalizeManualRelation(body, existingId = "") {
 
 // Graph previews: a proposal merged over the approved graph, with markers for the review UI.
 
-function pendingMarker(note, operation) {
+function pendingMarker(note: Proposal, operation: string | undefined): PendingFields {
 	return {
 		pendingHitl: true,
 		pendingOperation: operation || "upsert",
@@ -215,7 +263,7 @@ function pendingMarker(note, operation) {
 }
 
 // The approved DB version of a graph item, kept so reviewers can compare it with the pending proposal.
-function approvedSnapshot(existing) {
+function approvedSnapshot<Item extends { pendingHitl?: boolean; approved?: Item | undefined }>(existing: Item | undefined): Item | undefined {
 	if (!existing) {
 		return undefined;
 	}
@@ -224,11 +272,11 @@ function approvedSnapshot(existing) {
 }
 
 // Dimensions a proposal does not state keep their stored values, so the preview shows the scope after approval.
-function previewScope(item, existing) {
+function previewScope(item: { scope?: ScopeInput }, existing: { scope?: ScopeInput } | undefined): Scope {
 	return mergeScope(existing?.scope, item.scope);
 }
 
-function mergePendingNode(nodeMap, node, note, operation) {
+function mergePendingNode(nodeMap: Map<string, PreviewNode>, node: PreviewNode, note: Proposal, operation: string | undefined): void {
 	const existing = nodeMap.get(node.id);
 	nodeMap.set(node.id, {
 		...(existing ?? {}),
@@ -239,7 +287,7 @@ function mergePendingNode(nodeMap, node, note, operation) {
 	});
 }
 
-function mergePendingRelation(relationMap, relation, note, operation) {
+function mergePendingRelation(relationMap: Map<string, PreviewRelation>, relation: PreviewRelation, note: Proposal, operation: string | undefined): void {
 	const existing = relationMap.get(relation.id);
 	relationMap.set(relation.id, {
 		...(existing ?? {}),
@@ -250,7 +298,7 @@ function mergePendingRelation(relationMap, relation, note, operation) {
 	});
 }
 
-function ensurePendingEndpointNode(nodeMap, nodeId, note) {
+function ensurePendingEndpointNode(nodeMap: Map<string, PreviewNode>, nodeId: string | undefined, note: Proposal): void {
 	if (!nodeId || nodeMap.has(nodeId)) {
 		return;
 	}
@@ -266,7 +314,7 @@ function ensurePendingEndpointNode(nodeMap, nodeId, note) {
 	});
 }
 
-function mergeHitlPayloadIntoGraph(baseGraph, note, graphPayload) {
+function mergeHitlPayloadIntoGraph(baseGraph: PreviewGraph, note: Proposal, graphPayload: NormalizedPayload): PreviewGraph {
 	const nodeMap = new Map(baseGraph.nodes.map((node) => [node.id, node]));
 	const relationMap = new Map(baseGraph.relations.map((relation) => [relation.id, relation]));
 
@@ -313,7 +361,7 @@ function mergeHitlPayloadIntoGraph(baseGraph, note, graphPayload) {
 }
 
 // Readable source -> relation -> target rows for API responses.
-export function buildTriplets(graph) {
+export function buildTriplets(graph: { nodes: { id: string; label?: string }[]; relations: (Pick<GraphRelation, "sourceId" | "targetId" | "relation"> & { information?: string })[] }) {
 	const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
 
 	return graph.relations.map((relation) => {
@@ -331,9 +379,59 @@ export function buildTriplets(graph) {
 	});
 }
 
+export interface ProposalSummary {
+	id: string;
+	status: string;
+	userName: string;
+	ingestedBy: string;
+	source?: string;
+	scope: string;
+	createdAt: string;
+	inputPreview?: string;
+	llmPreview?: string;
+	nodeCount?: number;
+	relationCount?: number;
+	nodeDeleteCount?: number;
+	relationDeleteCount?: number;
+	schemaSuggestionCount?: number;
+	ambiguityCount: number;
+	contradictionCount: number;
+	reviewerNotes: string;
+	regenerated: boolean;
+	regeneratedBy: string;
+	regeneratedAt: string;
+	regenerationOrigin: string;
+}
+
+export type ProposalListItem = ProposalSummary & { llmResponse: string; records: ProposalRecords | null };
+
+// What submit() returns when the records go to review instead of the graph.
+export interface PendingProposal extends ProposalRecords {
+	status: "pending_hitl";
+	applied: false;
+	hitlNote: ProposalReceipt;
+	deletedNodeIds: string[];
+	deletedRelationIds: string[];
+	reviewReasons: string[];
+}
+
 export class HitlService {
+	ingestionService: IngestionService;
+	graphStore: GraphStore;
+	vectorStore: VectorStore;
+	graphWriter: GraphWriteService;
+	schemaConfig: SchemaSource;
+	logging: LoggingConfig | null;
+
 	// `schemaConfig` locates the schema file (a config with `schema.path`, or `{ schema: { path } }`).
-	constructor({ ingestionService, graphStore, vectorStore, graphWriter = null, schemaConfig, logging = null }) {
+	constructor({ ingestionService, graphStore, vectorStore, graphWriter = null, schemaConfig, logging = null }: {
+		ingestionService: IngestionService;
+		graphStore: GraphStore;
+		vectorStore: VectorStore;
+		graphWriter?: GraphWriteService | null;
+		schemaConfig: SchemaSource;
+		logging?: LoggingConfig | null;
+	}) {
 		this.ingestionService = ingestionService;
 		this.graphStore = graphStore;
 		this.vectorStore = vectorStore;
@@ -342,19 +440,19 @@ export class HitlService {
 		this.logging = logging;
 	}
 
-	get mode() {
+	get mode(): "auto" | "hitl" {
 		return this.ingestionService.ingestion.mode;
 	}
 
-	get defaultUserName() {
+	get defaultUserName(): string {
 		return this.ingestionService.ingestion.hitlDefaultUserName;
 	}
 
-	currentSchema() {
+	currentSchema(): GraphSchema {
 		return loadGraphSchema(this.schemaConfig);
 	}
 
-	requireProposalStore() {
+	requireProposalStore(): void {
 		if (
 			typeof this.vectorStore.listHitlNotes !== "function"
 			|| typeof this.vectorStore.getHitlNote !== "function"
@@ -364,7 +462,7 @@ export class HitlService {
 		}
 	}
 
-	requireDirectEditSupport() {
+	requireDirectEditSupport(): void {
 		if (
 			typeof this.graphStore.upsertNode !== "function"
 			|| typeof this.graphStore.deleteNode !== "function"
@@ -376,7 +474,7 @@ export class HitlService {
 	}
 
 	// Form edits: an invalid scope is the user's typo, not something a reviewer could approve, so it is a 400.
-	requireValidScope(record, kind) {
+	requireValidScope<Item extends { scope: ScopeInput }>(record: Item, kind: ScopeKind): Item {
 		const schema = this.currentSchema();
 		const problems = scopeProblems(record.scope, scopeDimensions(schema, kind));
 		if (problems.length > 0) {
@@ -386,24 +484,23 @@ export class HitlService {
 	}
 
 	// Parses proposal text and normalizes it against the current schema (graph-blind; see resolveGraphPayload).
-	parseRecords(llmResponse) {
+	parseRecords(llmResponse: string): { graphSchema: GraphSchema; graphPayload: NormalizedPayload } {
 		try {
 			const graphSchema = this.currentSchema();
 			const graphPayload = normalizeGraphPayload(parseGraphExtraction(llmResponse), { schema: graphSchema });
 			return { graphSchema, graphPayload };
 		} catch (error) {
-			error.status = 400;
-			throw error;
+			throw Object.assign(error instanceof Error ? error : new Error(String(error)), { status: 400 });
 		}
 	}
 
 	// Card fields for the review list. Signal counts come from the current text, so edits are reflected.
-	noteSummary(note) {
+	noteSummary(note: Proposal): { summary: ProposalSummary; records: ProposalRecords | null } {
 		let reviewSignals = {
 			ambiguityCount: Number(note.ambiguityCount ?? note.metadata?.ambiguityCount ?? 0),
 			contradictionCount: Number(note.contradictionCount ?? note.metadata?.contradictionCount ?? 0),
 		};
-		let records = null;
+		let records: ProposalRecords | null = null;
 		if (note.llmResponse) {
 			try {
 				const { graphPayload } = this.parseRecords(note.llmResponse);
@@ -442,7 +539,7 @@ export class HitlService {
 		};
 	}
 
-	noteDetail(note) {
+	noteDetail(note: Proposal) {
 		const { summary, records } = this.noteSummary(note);
 		return {
 			...summary,
@@ -457,7 +554,7 @@ export class HitlService {
 	// Reading proposals
 	// ---------------------------------------------------------------------------------------------------
 
-	async getProposal(noteId) {
+	async getProposal(noteId: string): Promise<Proposal> {
 		this.requireProposalStore();
 		const note = await this.vectorStore.getHitlNote(noteId);
 		if (!note) {
@@ -468,7 +565,7 @@ export class HitlService {
 	}
 
 	// Accepts a full note id ("hitl:muzxnk3c:d964dbbae577") or a short reference such as "#d964db".
-	async resolveRef(reference) {
+	async resolveRef(reference: unknown): Promise<string> {
 		const value = String(reference ?? "").trim();
 		if (value.startsWith("hitl:")) {
 			return value;
@@ -480,26 +577,27 @@ export class HitlService {
 		}
 
 		const notes = await this.vectorStore.listHitlNotes({ status: "pending", limit: 0 });
-		const matches = notes.filter((note) => String(note.id).split(":").pop().startsWith(suffix));
-		if (matches.length !== 1) {
+		const matches = notes.filter((note) => (String(note.id).split(":").pop() ?? "").startsWith(suffix));
+		const [match] = matches;
+		if (matches.length !== 1 || !match) {
 			throw httpError(matches.length === 0
 				? `No pending HITL proposal matches "${value}".`
 				: `"${value}" matches ${matches.length} pending HITL proposals; use more characters or the full id.`, 400);
 		}
 
-		return matches[0].id;
+		return match.id;
 	}
 
-	listItem(note) {
+	listItem(note: Proposal): ProposalListItem {
 		const { summary, records } = this.noteSummary(note);
 		return { ...summary, llmResponse: note.llmResponse, records };
 	}
 
 	// Oldest first. llmResponse lets the review list show per-operation counts parsed exactly like the detail view.
 	// Filters (signal, operation, author, source) apply to every pending proposal before the page is cut.
-	async listProposals({ limit, filter: requestedFilter = {} }) {
+	async listProposals({ limit, filter: requestedFilter = {} }: { limit: number; filter?: ProposalFilter }): Promise<{ notes: ProposalListItem[]; total: number }> {
 		this.requireProposalStore();
-		const filter = { ...requestedFilter, scope: normalizeScopeFilter(requestedFilter.scope, this.currentSchema()) };
+		const filter: ProposalFilter = { ...requestedFilter, scope: normalizeScopeFilter(requestedFilter.scope, this.currentSchema()) };
 		if (!Object.values(filter).some(Boolean)) {
 			const { notes, total } = await this.vectorStore.listHitlNotePage({ status: "pending", limit });
 			return { notes: notes.map((note) => this.listItem(note)), total };
@@ -513,7 +611,7 @@ export class HitlService {
 	// Admin maintenance -----------------------------------------------------------------------------------
 
 	// Every pending proposal with its stored fields, for the admin backup (proposals cannot be rebuilt).
-	async exportProposals() {
+	async exportProposals(): Promise<Proposal[]> {
 		this.requireProposalStore();
 		const notes = await this.vectorStore.listHitlNotes({ status: "pending", limit: 0 });
 		return notes.map((note) => ({
@@ -535,12 +633,12 @@ export class HitlService {
 
 	// Admin restore: writes backed-up proposals with their ids, authors and review history. The list counts are
 	// recomputed from the text against the current (restored) schema; text that no longer parses keeps zeros.
-	async importProposals(proposals = []) {
+	async importProposals(proposals: Proposal[] = []): Promise<{ restoredProposals: number }> {
 		if (typeof this.vectorStore.upsertHitlNote !== "function") {
 			throw new Error("The configured vector store does not support HITL notes.");
 		}
 		for (const proposal of proposals) {
-			let counts = {};
+			let counts: Partial<Proposal> = {};
 			try {
 				const { graphPayload } = this.parseRecords(proposal.llmResponse);
 				const reviewSignals = countReviewSignals(graphPayload);
@@ -562,26 +660,26 @@ export class HitlService {
 	}
 
 	// Drops the whole proposal collection (admin wipe).
-	async clearAllProposals() {
+	async clearAllProposals(): Promise<{ deletedProposals: number; clearedCollections: string[] }> {
 		const count = (await this.vectorStore.listHitlNotePage({ status: "", limit: 1 })).total;
 		const clearedCollections = await this.vectorStore.clearHitlCollection();
 		return { deletedProposals: count, clearedCollections };
 	}
 
 	// Pending proposals ranked by meaning (vector search over the proposal collection). Always unverified.
-	async searchProposals({ query, limit = 10 }) {
+	async searchProposals({ query, limit = 10 }: { query: string; limit?: number }) {
 		this.requireProposalStore();
 		const notes = await this.vectorStore.queryHitlNotes(query, limit);
 		return notes.map((note) => ({ ...this.listItem(note), distance: note.distance, verified: false }));
 	}
 
 	// Pending changes that would touch one node: its own records and relations that use it.
-	async proposalsTouchingNode(nodeId) {
+	async proposalsTouchingNode(nodeId: string) {
 		this.requireProposalStore();
 		const notes = await this.vectorStore.listHitlNotes({ status: "pending", limit: PREVIEW_NOTE_LIMIT });
-		const touching = [];
+		const touching: { id: string; author: string; createdAt: string; verified: false; changes: ReturnType<typeof changesTouchingNode> }[] = [];
 		for (const note of notes) {
-			let graphPayload;
+			let graphPayload: NormalizedPayload;
 			try {
 				({ graphPayload } = this.parseRecords(note.llmResponse));
 			} catch {
@@ -597,10 +695,10 @@ export class HitlService {
 	}
 
 	// One proposal for review: its detail, plus every record next to the current graph value it would change.
-	async getProposalReview({ ref }) {
+	async getProposalReview({ ref }: { ref: string }) {
 		const note = await this.getProposal(await this.resolveRef(ref));
 		const proposal = this.noteDetail(note);
-		const records = proposal.records ?? { nodes: [], relations: [], nodeDeletes: [], relationDeletes: [] };
+		const records = proposal.records ?? { nodes: [], relations: [], nodeDeletes: [], relationDeletes: [] } as Pick<ProposalRecords, "nodes" | "relations" | "nodeDeletes" | "relationDeletes">;
 		const currentNodes = new Map((await this.graphStore.getNodesByIds(
 			[...records.nodes, ...records.nodeDeletes].map((record) => record.id),
 		)).map((node) => [node.id, node]));
@@ -608,13 +706,21 @@ export class HitlService {
 			[...records.relations, ...records.relationDeletes].map((record) => record.id),
 		)).map((relation) => [relation.id, relation]));
 
+		const currentNode = (id: string) => {
+			const node = currentNodes.get(id);
+			return node ? nodeFields(node) : null;
+		};
+		const currentRelation = (id: string) => {
+			const relation = currentRelations.get(id);
+			return relation ? relationFields(relation) : null;
+		};
 		const changes = [
 			...records.nodes.map((record) => ({
 				kind: "node",
 				operation: record.operation,
 				id: record.id,
 				proposed: nodeFields(record),
-				current: currentNodes.has(record.id) ? nodeFields(currentNodes.get(record.id)) : null,
+				current: currentNode(record.id),
 				reviewSignal: record.metadata || "",
 			})),
 			...records.nodeDeletes.map((record) => ({
@@ -622,7 +728,7 @@ export class HitlService {
 				operation: "delete",
 				id: record.id,
 				proposed: null,
-				current: currentNodes.has(record.id) ? nodeFields(currentNodes.get(record.id)) : null,
+				current: currentNode(record.id),
 				reviewSignal: record.metadata || "",
 			})),
 			...records.relations.map((record) => ({
@@ -630,7 +736,7 @@ export class HitlService {
 				operation: record.operation,
 				id: record.id,
 				proposed: relationFields(record),
-				current: currentRelations.has(record.id) ? relationFields(currentRelations.get(record.id)) : null,
+				current: currentRelation(record.id),
 				reviewSignal: record.metadata || "",
 			})),
 			...records.relationDeletes.map((record) => ({
@@ -638,7 +744,7 @@ export class HitlService {
 				operation: "delete",
 				id: record.id,
 				proposed: null,
-				current: currentRelations.has(record.id) ? relationFields(currentRelations.get(record.id)) : null,
+				current: currentRelation(record.id),
 				reviewSignal: record.metadata || "",
 			})),
 		];
@@ -647,11 +753,11 @@ export class HitlService {
 	}
 
 	// One proposal merged over the approved graph around it. `llmResponse` previews unsaved edits.
-	async previewProposal({ noteId, depth = 2, llmResponse }) {
+	async previewProposal({ noteId, depth = 2, llmResponse }: { noteId: string; depth?: number; llmResponse?: string }) {
 		const note = await this.getProposal(noteId);
 		const text = llmResponse === undefined ? note.llmResponse : requireString(llmResponse, "llmResponse");
 		const { graphPayload } = this.parseRecords(text);
-		const pendingNodeIds = new Set();
+		const pendingNodeIds = new Set<string>();
 		for (const node of graphPayload.nodes) {
 			pendingNodeIds.add(node.id);
 		}
@@ -663,7 +769,7 @@ export class HitlService {
 			pendingNodeIds.add(item.targetId);
 		}
 
-		const approvedContext = pendingNodeIds.size > 0
+		const approvedContext: PreviewGraph = pendingNodeIds.size > 0
 			? await this.graphStore.expandFromNodes([...pendingNodeIds], depth)
 			: { nodes: [], relations: [] };
 
@@ -676,21 +782,21 @@ export class HitlService {
 	}
 
 	// Every pending proposal merged over the approved graph preview.
-	async previewAll(limit) {
+	async previewAll(limit: number) {
 		this.requireProposalStore();
 		const approvedGraph = await this.graphStore.getGraphPreview(limit);
 		const notes = await this.vectorStore.listHitlNotes({ status: "pending", limit: PREVIEW_NOTE_LIMIT });
-		let previewGraph = {
+		let previewGraph: PreviewGraph = {
 			nodes: approvedGraph.nodes ?? [],
 			relations: approvedGraph.relations ?? [],
 		};
-		const warnings = [];
+		const warnings: { id: string; message: string }[] = [];
 		for (const note of notes) {
 			try {
 				const { graphPayload } = this.parseRecords(note.llmResponse);
 				previewGraph = mergeHitlPayloadIntoGraph(previewGraph, note, graphPayload);
 			} catch (error) {
-				warnings.push({ id: note.id, message: error.message });
+				warnings.push({ id: note.id, message: error instanceof Error ? error.message : String(error) });
 			}
 		}
 
@@ -708,7 +814,7 @@ export class HitlService {
 	// ---------------------------------------------------------------------------------------------------
 
 	// Text ingestion: IngestionService extracts, then submit() decides between applying and proposing.
-	async ingestText({ text, source, userName, scope = "" }) {
+	async ingestText({ text, source, userName, scope = "" }: { text: string; source?: string; userName?: string; scope?: string }) {
 		return this.ingestionService.ingestText({
 			text,
 			source,
@@ -720,7 +826,14 @@ export class HitlService {
 
 	// Records an external agent extracted (MCP apply-ingestion). Prepared exactly like a text ingestion,
 	// including reconciliation with pending proposals.
-	async submitRecords({ graphRecords, text, userName, source, scope: requestedScope = "", debugLogger }) {
+	async submitRecords({ graphRecords, text, userName, source, scope: requestedScope = "", debugLogger }: {
+		graphRecords: string;
+		text: string;
+		userName?: string;
+		source?: string;
+		scope?: string;
+		debugLogger?: DebugLogger | null;
+	}) {
 		const graphSchema = this.currentSchema();
 		const scope = normalizeScopeFilter(requestedScope, graphSchema);
 		const pendingHitl = await this.ingestionService.retrievePendingHitlContext({ text, graphSchema });
@@ -737,7 +850,16 @@ export class HitlService {
 
 	// Auto mode applies only clean creates and updates; hitl mode, or any review reason, stores a proposal.
 	// `scope` is the ingest scope; it is stored on a proposal so regeneration uses the same scope.
-	async submit({ text, source, userName, scope = "", graphPayload, proposalText, debugLogger = null, startedAt = Date.now() }) {
+	async submit({ text, source, userName, scope = "", graphPayload, proposalText, debugLogger = null, startedAt = Date.now() }: {
+		text: string;
+		source?: string;
+		userName?: string;
+		scope?: string;
+		graphPayload: NormalizedPayload;
+		proposalText: string;
+		debugLogger?: DebugLogger | null;
+		startedAt?: number;
+	}): Promise<PendingProposal | AppliedGraph> {
 		const pendingReasons = reviewReasons(graphPayload);
 		if (this.mode === "hitl" || pendingReasons.length > 0) {
 			logStep(debugLogger, this.mode === "hitl"
@@ -771,7 +893,15 @@ export class HitlService {
 		return storedGraph;
 	}
 
-	async storeProposal({ text, source, userName, scope = "", proposalText, graphPayload, debugLogger = null }) {
+	async storeProposal({ text, source, userName, scope = "", proposalText, graphPayload, debugLogger = null }: {
+		text: string;
+		source?: string;
+		userName?: string;
+		scope?: string;
+		proposalText: string;
+		graphPayload: NormalizedPayload;
+		debugLogger?: DebugLogger | null;
+	}): Promise<PendingProposal> {
 		if (typeof this.vectorStore.upsertHitlNote !== "function") {
 			throw new Error("The configured vector store does not support HITL notes.");
 		}
@@ -827,7 +957,7 @@ export class HitlService {
 	// Reviewing proposals
 	// ---------------------------------------------------------------------------------------------------
 
-	async saveReviewerNotes({ noteId, reviewerNotes }) {
+	async saveReviewerNotes({ noteId, reviewerNotes }: { noteId: string; reviewerNotes?: string }): Promise<Proposal> {
 		const note = await this.getProposal(noteId);
 		await this.vectorStore.upsertHitlNote({
 			...note,
@@ -839,7 +969,7 @@ export class HitlService {
 
 	// Approves the proposal text, or the reviewer's edited text. Type suggestions in it count as approved;
 	// they are written to the schema only after the graph apply succeeds.
-	async approve({ noteId, reviewedBy, llmResponse }) {
+	async approve({ noteId, reviewedBy, llmResponse }: { noteId: string; reviewedBy?: string; llmResponse?: string }) {
 		const note = await this.getProposal(noteId);
 		requireString(reviewedBy, "reviewedBy");
 		const text = requireString(llmResponse ?? note.llmResponse, "llmResponse");
@@ -848,7 +978,7 @@ export class HitlService {
 		const baseSchema = this.currentSchema();
 		const approvalSchema = buildApprovalSchema(baseSchema, extractedGraph.schemaSuggestions);
 		const graphPayload = normalizeGraphPayload(extractedGraph, { schema: approvalSchema });
-		if ((graphPayload.schemaViolations?.length ?? 0) > 0) {
+		if (graphPayload.schemaViolations.length > 0) {
 			throw schemaViolationError(graphPayload);
 		}
 
@@ -860,7 +990,7 @@ export class HitlService {
 		return { note, storedGraph, graphPayload };
 	}
 
-	async reject({ noteId }) {
+	async reject({ noteId }: { noteId: string }): Promise<Proposal> {
 		const note = await this.getProposal(noteId);
 		await this.vectorStore.deleteHitlNotes([note.id]);
 		return note;
@@ -868,7 +998,7 @@ export class HitlService {
 
 	// UI regeneration: re-runs the extraction on the original input with the reviewer notes and the current
 	// draft as baseline, then overwrites the proposal. The note is untouched if anything fails.
-	async regenerate({ noteId, reviewerNotes, previousProposal, regeneratedBy }) {
+	async regenerate({ noteId, reviewerNotes, previousProposal, regeneratedBy }: { noteId: string; reviewerNotes?: string; previousProposal?: string; regeneratedBy?: string }) {
 		const note = await this.getProposal(noteId);
 		requireString(regeneratedBy, "reviewedBy");
 		const startedAt = Date.now();
@@ -912,7 +1042,7 @@ export class HitlService {
 			logStep(debugLogger, `[regenerate] Overwrote HITL proposal ${note.id} in ${Date.now() - startedAt} ms.`);
 			return result;
 		} catch (error) {
-			logStep(debugLogger, `[regenerate] Failed after ${Date.now() - startedAt} ms: ${error?.message ?? String(error)}`);
+			logStep(debugLogger, `[regenerate] Failed after ${Date.now() - startedAt} ms: ${error instanceof Error ? error.message : String(error)}`);
 			debugLogger.json("Regeneration Error", errorDetails(error));
 			throw error;
 		}
@@ -929,7 +1059,16 @@ export class HitlService {
 		reviewerNotes,
 		regeneratedBy,
 		origin,
-	}) {
+	}: {
+		note: Proposal;
+		rawResponse: string;
+		extractedGraph?: RawGraphPayload | null;
+		existingContext?: Pick<ExistingContext, "pendingHitl"> | null;
+		graphSchema?: GraphSchema | null;
+		reviewerNotes?: string;
+		regeneratedBy?: string;
+		origin: string;
+	}): Promise<{ note: Proposal; graphPayload: NormalizedPayload }> {
 		const schema = graphSchema ?? this.currentSchema();
 		const parsedGraph = extractedGraph ?? parseGraphExtraction(rawResponse);
 		// The parser returns an empty graph for unparseable text; never overwrite a proposal with nothing.
@@ -978,7 +1117,7 @@ export class HitlService {
 	// ---------------------------------------------------------------------------------------------------
 
 	// Stores hand-made records as a proposal, checked against the graph like any extraction.
-	async proposeRecords({ records, userInput, userName }) {
+	async proposeRecords({ records, userInput, userName }: { records: FormRecords; userInput: string; userName: string }) {
 		this.requireProposalStore();
 		const requestedText = formatGraphRecords(records);
 		const { graphPayload: parsedPayload } = this.parseRecords(requestedText);
@@ -995,7 +1134,7 @@ export class HitlService {
 	}
 
 	// A relation implies both nodes exist; a typo in the relation form must not create a node.
-	async requireExistingEndpoints(relation) {
+	async requireExistingEndpoints(relation: Pick<GraphRelation, "sourceId" | "targetId">): Promise<void> {
 		const endpointIds = [...new Set([relation.sourceId, relation.targetId])];
 		const existingIds = new Set(await this.graphStore.getExistingNodeIds(endpointIds));
 		const missingIds = endpointIds.filter((id) => !existingIds.has(id));
@@ -1004,7 +1143,7 @@ export class HitlService {
 		}
 	}
 
-	async proposeNode({ body, nodeId = "", userName }) {
+	async proposeNode({ body, nodeId = "", userName }: { body: RecordFormFields; nodeId?: string; userName?: string }) {
 		const node = this.requireValidScope(normalizeManualNode(body, nodeId, this.currentSchema()), "node");
 		const user = requireUserName(userName);
 		return this.proposeRecords({
@@ -1014,7 +1153,7 @@ export class HitlService {
 		});
 	}
 
-	async proposeNodeDelete({ nodeId, userName }) {
+	async proposeNodeDelete({ nodeId, userName }: { nodeId: string; userName?: string }) {
 		const user = requireUserName(userName);
 		const existingNode = await this.graphStore.getNode(nodeId);
 		const nodeName = graphNameFromId(nodeId);
@@ -1026,12 +1165,12 @@ export class HitlService {
 	}
 
 	// An edit of an existing relation is proposed as a delete of the old relation plus a create of the new one.
-	async proposeRelation({ body, relationId = "", userName }) {
+	async proposeRelation({ body, relationId = "", userName }: { body: RecordFormFields; relationId?: string; userName?: string }) {
 		const relation = this.requireValidScope(normalizeManualRelation(body, relationId), "relation");
 		const user = requireUserName(userName);
 		await this.requireExistingEndpoints(relation);
 		const existingRelation = relationId ? await this.graphStore.getRelation(relationId) : null;
-		const records = existingRelation
+		const records: FormRecords = existingRelation
 			? { relationDeletes: [existingRelation], relations: [{ ...relation, operation: "create" }] }
 			: { relations: [{ ...relation, operation: relationId ? "update" : "create" }] };
 		return this.proposeRecords({
@@ -1041,7 +1180,7 @@ export class HitlService {
 		});
 	}
 
-	async proposeRelationDelete({ relationId, userName }) {
+	async proposeRelationDelete({ relationId, userName }: { relationId: string; userName?: string }) {
 		const user = requireUserName(userName);
 		const relation = await this.graphStore.getRelation(relationId);
 		if (!relation) {
@@ -1057,16 +1196,16 @@ export class HitlService {
 	// A reviewer's direct edit is written at once when it fits the schema; otherwise it becomes a proposal,
 	// so a new type can still be approved through HITL. Returns { pending } or { node } / { relation }.
 	// Checked against the graph too, so the rules for new nodes (such as the name prefix) apply to direct edits.
-	async proposalIfSchemaInvalid({ records, userInput, reviewedBy }) {
+	async proposalIfSchemaInvalid({ records, userInput, reviewedBy }: { records: FormRecords; userInput: string; reviewedBy: string }) {
 		const { graphPayload } = await resolveGraphPayload(this.parseRecords(formatGraphRecords(records)).graphPayload, this.graphStore);
-		if ((graphPayload.schemaViolations?.length ?? 0) === 0) {
+		if (graphPayload.schemaViolations.length === 0) {
 			return null;
 		}
 
 		return this.proposeRecords({ records, userInput, userName: reviewedBy });
 	}
 
-	async editNode({ body, nodeId = "", reviewedBy }) {
+	async editNode({ body, nodeId = "", reviewedBy }: { body: RecordFormFields; nodeId?: string; reviewedBy?: string }) {
 		this.requireDirectEditSupport();
 		const reviewer = requireString(reviewedBy, "reviewedBy");
 		const node = this.requireValidScope(normalizeManualNode(body, nodeId, this.currentSchema()), "node");
@@ -1085,7 +1224,7 @@ export class HitlService {
 		return { node: await this.graphWriter.writeNode(node) };
 	}
 
-	async deleteNode({ nodeId, reviewedBy }) {
+	async deleteNode({ nodeId, reviewedBy }: { nodeId: string; reviewedBy?: string }) {
 		this.requireDirectEditSupport();
 		requireString(reviewedBy, "reviewedBy");
 		return this.graphWriter.deleteNode(nodeId);
@@ -1093,7 +1232,7 @@ export class HitlService {
 
 	// The id is recomputed from source, relation and target, so a changed relation or endpoint gets its
 	// canonical id; the old relation is replaced in the same write.
-	async editRelation({ body, relationId = "", reviewedBy }) {
+	async editRelation({ body, relationId = "", reviewedBy }: { body: RecordFormFields; relationId?: string; reviewedBy?: string }) {
 		this.requireDirectEditSupport();
 		const reviewer = requireString(reviewedBy, "reviewedBy");
 		const relation = this.requireValidScope(normalizeManualRelation(body), "relation");
@@ -1113,7 +1252,7 @@ export class HitlService {
 		return { relation: await this.graphWriter.writeRelation(relation, { replaceId: relationId }) };
 	}
 
-	async deleteRelation({ relationId, reviewedBy }) {
+	async deleteRelation({ relationId, reviewedBy }: { relationId: string; reviewedBy?: string }) {
 		this.requireDirectEditSupport();
 		requireString(reviewedBy, "reviewedBy");
 		return this.graphWriter.deleteRelation(relationId);

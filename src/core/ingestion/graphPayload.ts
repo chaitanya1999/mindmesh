@@ -77,7 +77,8 @@ export interface ExtractedGraph extends RawGraphPayload {
 	relations: RawRelationRecord[];
 	nodeDeletes: RawNodeDelete[];
 	relationDeletes: RawRelationDelete[];
-	schemaSuggestions: { nodeTypes: RawSuggestion[]; relationshipTypes: RawSuggestion[] };
+	// The parser keeps only suggestions with a name and a description.
+	schemaSuggestions: { nodeTypes: TypeSuggestion[]; relationshipTypes: TypeSuggestion[] };
 }
 
 // Normalized records (normalizeGraphPayload()): canonical ids, snake_case names and types, parsed scopes, and the
@@ -710,7 +711,7 @@ function graphRecordLine(recordType: string, fields: unknown[]): string {
 export function formatGraphRecords(graphPayload: {
 	nodes?: (GraphNode & { operation?: string })[];
 	relations?: (GraphRelation & { operation?: string })[];
-	nodeDeletes?: NodeDelete[];
+	nodeDeletes?: { id?: string; name?: string; metadata?: string }[];
 	relationDeletes?: RelationDelete[];
 	schemaSuggestions?: { nodeTypes?: RawSuggestion[]; relationshipTypes?: RawSuggestion[] };
 }): string {
