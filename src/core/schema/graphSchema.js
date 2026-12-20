@@ -2,8 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { writeFileAtomic } from "../../shared/files.js";
-import { toSnakeCase } from "../../shared/text.js";
+import { writeFileAtomic } from "../../shared/files.ts";
+import { toSnakeCase } from "../../shared/text.ts";
 import { rememberScopeDimensions, scopeEnabled } from "../contracts/scope.ts";
 
 function readJson(filePath) {

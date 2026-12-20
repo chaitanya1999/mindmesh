@@ -1,4 +1,4 @@
-import { importOptional } from "../../shared/modules.js";
+import { importOptional } from "../../shared/modules.ts";
 
 // Loads only the configured LLM provider; the Gemini one needs @google/genai, the others use fetch.
 export async function createLlmProvider(config, overrideProvider) {

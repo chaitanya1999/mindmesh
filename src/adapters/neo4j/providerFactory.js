@@ -1,4 +1,4 @@
-import { importOptional } from "../../shared/modules.js";
+import { importOptional } from "../../shared/modules.ts";
 
 // Loads the Neo4j store (and with it neo4j-driver) only when Neo4j is the configured graph provider.
 export async function createGraphStore(config) {

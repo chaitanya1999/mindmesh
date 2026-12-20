@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, it } from "node:test";
-import { importOptional } from "../src/shared/modules.js";
+import { importOptional } from "../src/shared/modules.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const url = (relative) => pathToFileURL(path.join(ROOT, relative)).href;

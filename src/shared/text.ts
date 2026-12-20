@@ -2,7 +2,7 @@
 // import it, and it imports nothing from the project.
 
 // "AccountHelper", "Account Helper" and "account-helper" all become "account_helper".
-export function toSnakeCase(value) {
+export function toSnakeCase(value: unknown): string {
 	return String(value ?? "")
 		.trim()
 		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")

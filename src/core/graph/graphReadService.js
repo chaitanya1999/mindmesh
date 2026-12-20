@@ -1,4 +1,4 @@
-import { toSnakeCase } from "../../shared/text.js";
+import { toSnakeCase } from "../../shared/text.ts";
 import { formatFieldGuidance, loadGraphSchema } from "../schema/graphSchema.js";
 import { normalizeScopeFilter, scopeDimensions } from "../contracts/scope.ts";
 import { requireCapability, storeCapabilities } from "../capabilities.ts";

@@ -1,4 +1,4 @@
-import { importOptional } from "../../shared/modules.js";
+import { importOptional } from "../../shared/modules.ts";
 
 // Loads only the configured embedding provider; the Gemini one needs @google/genai.
 export async function createEmbeddingProvider(config) {

@@ -1,4 +1,4 @@
-import { importOptional } from "../../shared/modules.js";
+import { importOptional } from "../../shared/modules.ts";
 import { createEmbeddingProvider } from "../embedding/providerFactory.js";
 
 // Loads the Chroma store (and with it chromadb) only when Chroma is the configured vector provider.

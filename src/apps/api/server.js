@@ -5,7 +5,7 @@ import multer from "multer";
 import { getConfig, describeRuntime } from "../../core/config.js";
 import { buildTriplets } from "../../core/proposals/hitlService.js";
 import { createMindMesh } from "../../bootstrap/createMindMesh.js";
-import { isMainModule } from "../../shared/process.js";
+import { isMainModule } from "../../shared/process.ts";
 import { registerAdminRoutes } from "./adminRoutes.js";
 import { readEditableGraphSchema, saveEditableGraphSchema } from "../../core/schema/graphSchema.js";
 import { getScopeSettings } from "../../core/contracts/scope.ts";

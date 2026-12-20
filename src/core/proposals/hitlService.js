@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { GraphWriteService } from "../graph/graphWriteService.js";
 import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "../ingestion/graphPayload.js";
-import { toSnakeCase } from "../../shared/text.js";
+import { toSnakeCase } from "../../shared/text.ts";
 import { resolveGraphPayload } from "../ingestion/graphResolution.js";
 import { countReviewSignals, reviewReasons } from "../ingestion/reviewSignals.js";
 import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.js";

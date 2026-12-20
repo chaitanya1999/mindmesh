@@ -6,7 +6,7 @@ import * as z from "zod/v4";
 import { getConfig } from "../../core/config.js";
 import { createDebugLogger } from "../../core/logging/debugLogger.js";
 import { createMindMesh } from "../../bootstrap/createMindMesh.js";
-import { isMainModule } from "../../shared/process.js";
+import { isMainModule } from "../../shared/process.ts";
 import { buildExtractionPrompt } from "../../core/prompts/promptRegistry.js";
 import { readEditableGraphSchema } from "../../core/schema/graphSchema.js";
 import { normalizeScopeFilter, scopeDimensions, scopeEnabled } from "../../core/contracts/scope.ts";
