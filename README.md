@@ -410,6 +410,7 @@ On Windows, if a client cannot start `npm`, use `npm.cmd` as the command. After 
 ### Conventions
 
 - Tool names are `verb_noun` in snake_case. Descriptions carry the workflow; the agent needs no extra setup.
+- `search_relations`, `find_paths` and `query_cypher` exist only when the configured stores support them (capabilities `relationSearch`, `paths`, `cypher`; see Provider Interfaces). With Neo4j and Chroma all three are registered.
 - `node`, `from`, and `to` accept a node id (`node:booking_screen`) or a bare name (`booking_screen`); `ref` accepts a proposal id or a short ref (`#d964db`).
 - One node shape (`id`, `name`, `label`, `type`, `description`, `scope`) and one relation shape (`id`, `relation`, `sourceId`, `targetId`, `information`, `description`, `scope`).
 - `scope` arguments are an object with one string per scope dimension declared in the schema when the server starts (a `"bu:roofing;module:warranty"` string when none are declared), and exist only for the kinds of scope switched on in config: node scopes add it to `search_context`, `search_nodes`, `explore_graph`, `list_proposals`, `get_ingest_prompt`, and `submit_ingest`; relation scopes add it to `search_relations`. On the read tools it is an optional filter (see Scope). On `get_ingest_prompt` and `submit_ingest` it is required with a value for every dimension, and the description tells the agent to ask the user for each dimension they have not given; `""` means none for that dimension. Semantic results come from Chroma, but records are always read from Neo4j; vectors whose node is gone are skipped.
@@ -488,7 +489,7 @@ Tabs:
 - **Maintenance**:
   - The consistency check compares Neo4j ids with the node and relation vectors and reports records without a vector and vectors without a record. **Repair** indexes the missing records and deletes the orphan vectors.
   - **Download backup** saves a JSON file (`format: "mindmesh-backup"`, `version: 2`) with the graph schema (the schema file's content: types, field guidance, scope dimensions), the graph (up to 10000 nodes; `truncated` says when there were more) and all pending proposals, the only data that cannot be rebuilt. Vectors are not included; they are rebuilt from the graph.
-- **Query console**: read-only Cypher with JSON parameters and a row limit, under the same rules as MCP `query_cypher`, with the results in a table. Vector match runs one text query against the selected Chroma collections and lists the top matches per collection; a collection that fails (for example one built with another embedding) shows its error without stopping the others.
+- **Query console** (each part shows only when the stores support it: capabilities `cypher` and `vectorInspection`, see Provider Interfaces): read-only Cypher with JSON parameters and a row limit, under the same rules as MCP `query_cypher`, with the results in a table. Vector match runs one text query against the selected Chroma collections and lists the top matches per collection; a collection that fails (for example one built with another embedding) shows its error without stopping the others.
 - **Danger zone**:
   - **Reindex** rebuilds `kg_nodes` and `kg_relationships` from Neo4j, like `npm run kg:reindex-vectors`.
   - **Delete Neo4j data** removes every `KnowledgeNode` and its relations (in batches of 1000) and clears the graph vectors to keep the stores in sync. Other node labels, constraints, and indexes are kept.
@@ -1092,48 +1093,22 @@ LLM providers (`LlmProvider`) only send text and return the model's text:
 
 Core builds the extraction and answer requests, logs the raw response, and parses the extraction records (`src/core/llm/llmRequests.ts`: `extractGraph()` returns `{ graph, rawResponse }`, so the stored HITL proposal is the model's exact output; `generateAnswer()`).
 
-Graph stores should implement the methods currently used by CLIs and services:
+Stores implement the interfaces in `src/core/contracts/stores.ts`, which list every method with its parameters:
 
-- `verifyConnectivity()`
-- `applyGraph(graphPayload)` (deletes and upserts in one transaction; returns stored records and deleted ids)
-- `getExistingNodeIds(nodeIds)`
-- `getNodesByIds(nodeIds)`, `getRelationsByIds(relationIds)`
-- `countByType()` (nodes per node type, relations per relation type)
-- `expandFromNodes(nodeIds, depth, { direction, relationTypes, nodeTypes, limit })`
-- `findPaths(fromId, toId, { maxDepth, relationTypes, limit })`
-- `runReadOnlyQuery(cypher, params, { limit, timeoutMs })` (enforces read-only; used by `query_cypher`)
-- `getGraphPreview(limit)`
-- `getGraphSnapshot(limit)`
-- `getRandomNode()`
-- `searchNodes(query, limit, { type })`
-- `getNode(nodeId)`
-- `getNodeNeighborhood(nodeId, depth)`
-- `getRelationsForNode(nodeId)`
-- `getRelation(relationId)`
-- `upsertNode(node)`
-- `deleteNode(nodeId)`
-- `upsertRelation(relation, { replaceId })`
-- `deleteRelation(relationId)`
-- `smokeTest()`
-- `close()`
+- `GraphStore`: the graph, the source of truth (Neo4j): writes through `applyGraph()` and the single-record upserts and deletes, reads, expansion, maintenance (`deleteAllKnowledge()`, `restoreGraph()`, `listIds()`, `getDatabaseInfo()`), `close()`.
+- `SearchStore`: the node and relation search index, derived from the graph and rebuildable (Chroma): `upsertGraphIndex()`, `queryNodes()`, the deletes, `listIndexIds()` (admin consistency check), `clearGraphIndex()` (`kg:reindex-vectors`).
+- `ProposalStore`: HITL proposals, which live only here (Chroma today): `upsertHitlNote()`, `listHitlNotePage({ status, limit, offset, order })` (sorted by `createdAt` across all matching notes before the page is cut; `limit` 0 returns all), `listHitlNotes()`, `getHitlNote()`, `deleteHitlNotes()`, `queryHitlNotes()`, `clearHitlCollection()`.
 
-Vector stores should implement:
+Optional features. A store declares the ones it supports in its `capabilities` property; a feature counts only when it is declared and its methods exist (`src/core/capabilities.ts`). The services expose the result as `capabilities`, and the admin overview (`GET /api/admin/overview`) reports it.
 
-- `verifyConnectivity()`
-- `upsertGraphIndex(graphPayload)`
-- `upsertNode(node)`
-- `upsertRelation(relation)`
-- `deleteNodes(nodeIds)`
-- `deleteRelations(relationIds)`
-- `deleteRelationsForNodes(nodeIds)`
-- `queryNodes(query, topK, { type })`, `queryRelations(query, topK, { relation })`
-- `upsertHitlNote(note)`
-- `listHitlNotePage({ status, limit, offset, order })` returning `{ notes, total }`, and `listHitlNotes(options)` returning the notes. Notes are sorted by `createdAt` across all matching notes before the page is cut (`order`: `oldest` default, or `newest`); `limit` 0 returns all
-- `getHitlNote(id)`
-- `deleteHitlNotes(ids)`
-- `queryHitlNotes(query, topK)`
-- `clearGraphIndex()` (drops only the node and relation collections; used by `kg:reindex-vectors`)
-- `smokeTest()`
+| Capability | Store and methods | Without it |
+|---|---|---|
+| `cypher` | graph store: `runReadOnlyQuery(cypher, params, { limit, timeoutMs })`, which enforces read-only itself | no MCP `query_cypher`; the admin Cypher console is hidden and `POST /api/admin/query/cypher` answers 501 |
+| `paths` | graph store: `findPaths(fromId, toId, { maxDepth, relationTypes, limit })` | no MCP `find_paths` |
+| `relationSearch` | search store: `queryRelations(query, topK, { relation, scope })` | no MCP `search_relations` |
+| `vectorInspection` | search store: `listCollectionsWithCounts()`, `queryCollections(names, query, topK)` | the admin overview shows no collections, the admin vector match is hidden and `POST /api/admin/query/vector` answers 501 |
+
+Neo4j declares `cypher` and `paths`; Chroma declares `relationSearch` and `vectorInspection`. The MCP server instructions name only the tools that are registered. The connection checks (`kg:test-db`) also call each store's `smokeTest()`, outside the contracts.
 
 The Neo4j store also enforces id uniqueness itself (`ensureConstraints()`, called before writes); another graph store must guarantee unique node and relation ids in its own way.
 

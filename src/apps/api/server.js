@@ -563,7 +563,8 @@ export function createApp(services) {
 		// failure, where the user must know the graph was saved).
 		const message = status >= 500 && !error.expose ? "Server error. Check the terminal for details." : error.message;
 
-		if (status >= 500) {
+		// 501: a feature the configured stores do not support; an expected answer, not a server fault.
+		if (status >= 500 && status !== 501) {
 			console.error(error);
 		}
 

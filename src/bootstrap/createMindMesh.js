@@ -9,6 +9,7 @@ import { createLlmProvider } from "../adapters/llm/providerFactory.js";
 import { loadPrompts } from "../core/prompts/promptRegistry.js";
 import { HybridRagService } from "../core/rag/hybridRagService.js";
 import { setScopeSettings } from "../core/contracts/scope.ts";
+import { storeCapabilities } from "../core/capabilities.ts";
 import { createVectorStore } from "../adapters/chroma/providerFactory.js";
 
 // Composition root: the one place that knows both the engine (src/core) and the adapters (src/adapters). It
@@ -70,6 +71,8 @@ export function createMindMesh(config, overrides = {}) {
 		llmProvider,
 		graphStore,
 		vectorStore,
+		// Optional features the configured stores support (src/core/capabilities.ts).
+		capabilities: storeCapabilities(graphStore, vectorStore),
 		graphReadService,
 		graphWriteService,
 		ingestionService,

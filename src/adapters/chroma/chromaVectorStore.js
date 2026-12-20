@@ -164,6 +164,9 @@ function uniqueById(records = []) {
 }
 
 export class ChromaVectorStore {
+	// Optional features this store supports (src/core/contracts/stores.ts).
+	capabilities = Object.freeze({ relationSearch: true, vectorInspection: true });
+
 	constructor(config, { embeddingProvider = null } = {}) {
 		this.config = config;
 		this.embeddingProvider = embeddingProvider;

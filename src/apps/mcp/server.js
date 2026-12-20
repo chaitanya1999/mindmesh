@@ -10,6 +10,7 @@ import { isMainModule } from "../../shared/process.js";
 import { buildExtractionPrompt } from "../../core/prompts/promptRegistry.js";
 import { readEditableGraphSchema } from "../../core/schema/graphSchema.js";
 import { normalizeScopeFilter, scopeDimensions, scopeEnabled } from "../../core/contracts/scope.ts";
+import { storeCapabilities } from "../../core/capabilities.ts";
 
 // MCP server for coding agents. The agent does all reasoning: MindMesh retrieves context, hands out its
 // extraction prompts, and stores the agent's records through the same HITL path as the web UI. Transport only:
@@ -152,6 +153,16 @@ export function createMcpServer(services) {
 	// for retrieval, normalization, and persistence.
 	const { config, prompts, graphStore, vectorStore, graphReadService, hitlService, ingestionService, ragService } = services;
 	const allowReviewDecisions = config.mcp?.allowReviewDecisions === true;
+	// Tools for optional store features are registered only when the configured stores support them.
+	const capabilities = services.capabilities ?? storeCapabilities(graphStore, vectorStore);
+	const deeperTools = [
+		"search_nodes",
+		capabilities.relationSearch && "search_relations",
+		"get_node",
+		"explore_graph",
+		capabilities.paths && "find_paths",
+		capabilities.cypher && "query_cypher",
+	].filter(Boolean).map((name) => `\`${name}\``);
 	// In auto mode submit_ingest can apply updates directly, which overwrite stored values.
 	const submitIngestAnnotations = {
 		readOnlyHint: false,
@@ -196,9 +207,9 @@ export function createMcpServer(services) {
 				resources: {},
 			},
 			instructions: [
-				"MindMesh is a human-reviewed knowledge graph (Neo4j + Chroma). Approved facts are in the graph; new knowledge becomes a pending proposal that a person reviews.",
+				"MindMesh is a human-reviewed knowledge graph. Approved facts are in the graph; new knowledge becomes a pending proposal that a person reviews.",
 				"",
-				"Questions: start with `search_context`; use `search_nodes`, `search_relations`, `get_node`, `explore_graph`, `find_paths`, and `query_cypher` to go deeper. Cite node and relation ids. Pending proposals (`search_proposals`, includePending) are unverified: keep them separate from approved facts.",
+				`Questions: start with \`search_context\`; use ${deeperTools.slice(0, -1).join(", ")}, and ${deeperTools.at(-1)} to go deeper. Cite node and relation ids. Pending proposals (\`search_proposals\`, includePending) are unverified: keep them separate from approved facts.`,
 				nodeScopes
 					? "Ingestion: `get_ingest_prompt` with the user's text and its scope (ask the user for the scope if they did not give it), look up any entity it did not retrieve, extract records, then `submit_ingest` with the same scope."
 					: "Ingestion: `get_ingest_prompt` with the user's text, look up any entity it did not retrieve, extract records, then `submit_ingest`.",
@@ -287,18 +298,20 @@ export function createMcpServer(services) {
 		async ({ query, match, type, scope, limit }) => graphReadService.searchNodes({ query, match, type, scope, limit }),
 	);
 
-	readTool(
-		"search_relations",
-		"Search Relations",
-		"Finds approved relations (facts between two nodes) by meaning, optionally of one relation type. Each result has the relation, its information and description, and both endpoint nodes.",
-		{
-			query: z.string().describe("The fact or relationship to search for."),
-			relationType: z.string().optional().describe("Only relations of this type (see get_schema)."),
-			...relationScopeFilter,
-			limit: z.number().int().min(1).max(50).optional().describe("Maximum results. Default 10."),
-		},
-		async ({ query, relationType, scope, limit }) => graphReadService.searchRelations({ query, relationType, scope, limit }),
-	);
+	if (capabilities.relationSearch) {
+		readTool(
+			"search_relations",
+			"Search Relations",
+			"Finds approved relations (facts between two nodes) by meaning, optionally of one relation type. Each result has the relation, its information and description, and both endpoint nodes.",
+			{
+				query: z.string().describe("The fact or relationship to search for."),
+				relationType: z.string().optional().describe("Only relations of this type (see get_schema)."),
+				...relationScopeFilter,
+				limit: z.number().int().min(1).max(50).optional().describe("Maximum results. Default 10."),
+			},
+			async ({ query, relationType, scope, limit }) => graphReadService.searchRelations({ query, relationType, scope, limit }),
+		);
+	}
 
 	readTool(
 		"get_node",
@@ -334,31 +347,35 @@ export function createMcpServer(services) {
 		async ({ from, depth, direction, relationTypes, nodeTypes, scope, limit }) => graphReadService.exploreGraph({ from, depth, direction, relationTypes, nodeTypes, scope, limit }),
 	);
 
-	readTool(
-		"find_paths",
-		"Find Paths",
-		"Shortest paths between two approved nodes, following relations in either direction, up to `maxDepth` relations (1-6): how X is connected to Y. Each path has a one-line summary with relation directions, plus its nodes and relations.",
-		{
-			from: z.string().describe("Start node id (node:...) or exact name."),
-			to: z.string().describe("End node id (node:...) or exact name."),
-			maxDepth: z.number().int().min(1).max(6).optional().describe("Longest path to look for. Default 4."),
-			relationTypes: z.array(z.string()).optional().describe("Only paths made of these relation types."),
-			limit: z.number().int().min(1).max(20).optional().describe("Maximum paths. Default 5."),
-		},
-		async ({ from, to, maxDepth, relationTypes, limit }) => graphReadService.findPaths({ from, to, maxDepth, relationTypes, limit }),
-	);
+	if (capabilities.paths) {
+		readTool(
+			"find_paths",
+			"Find Paths",
+			"Shortest paths between two approved nodes, following relations in either direction, up to `maxDepth` relations (1-6): how X is connected to Y. Each path has a one-line summary with relation directions, plus its nodes and relations.",
+			{
+				from: z.string().describe("Start node id (node:...) or exact name."),
+				to: z.string().describe("End node id (node:...) or exact name."),
+				maxDepth: z.number().int().min(1).max(6).optional().describe("Longest path to look for. Default 4."),
+				relationTypes: z.array(z.string()).optional().describe("Only paths made of these relation types."),
+				limit: z.number().int().min(1).max(20).optional().describe("Maximum paths. Default 5."),
+			},
+			async ({ from, to, maxDepth, relationTypes, limit }) => graphReadService.findPaths({ from, to, maxDepth, relationTypes, limit }),
+		);
+	}
 
-	readTool(
-		"query_cypher",
-		"Query Cypher",
-		QUERY_CYPHER_DESCRIPTION,
-		{
-			cypher: z.string().describe("A read-only Cypher query. Use $name placeholders for values."),
-			params: z.record(z.string(), z.any()).optional().describe("Values for the $name placeholders."),
-			limit: z.number().int().min(1).max(500).optional().describe("Maximum rows. Default 100."),
-		},
-		async ({ cypher, params, limit }) => graphReadService.queryCypher({ cypher, params, limit }),
-	);
+	if (capabilities.cypher) {
+		readTool(
+			"query_cypher",
+			"Query Cypher",
+			QUERY_CYPHER_DESCRIPTION,
+			{
+				cypher: z.string().describe("A read-only Cypher query. Use $name placeholders for values."),
+				params: z.record(z.string(), z.any()).optional().describe("Values for the $name placeholders."),
+				limit: z.number().int().min(1).max(500).optional().describe("Maximum rows. Default 100."),
+			},
+			async ({ cypher, params, limit }) => graphReadService.queryCypher({ cypher, params, limit }),
+		);
+	}
 
 	readTool(
 		"get_schema",

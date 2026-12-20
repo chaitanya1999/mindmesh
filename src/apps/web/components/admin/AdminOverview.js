@@ -25,7 +25,7 @@ export function AdminOverview({ overview, onRefresh, loading }) {
 		return <p class="muted-copy">{loading ? "Loading overview..." : "No overview loaded."}</p>;
 	}
 
-	const { runtime, neo4j, chroma, proposals, schemaHealth } = overview;
+	const { runtime, neo4j, chroma, proposals, schemaHealth, capabilities } = overview;
 	const unapprovedNodes = schemaHealth.unapprovedTypesInGraph.nodeTypes;
 	const unapprovedRelations = schemaHealth.unapprovedTypesInGraph.relationTypes;
 
@@ -39,7 +39,7 @@ export function AdminOverview({ overview, onRefresh, loading }) {
 				<div><span>Nodes</span><strong>{neo4j.totals.nodes}</strong></div>
 				<div><span>Relations</span><strong>{neo4j.totals.relations}</strong></div>
 				<div><span>Pending proposals</span><strong>{proposals.pending}</strong></div>
-				<div><span>Chroma collections</span><strong>{chroma.collections.length}</strong></div>
+				{capabilities.vectorInspection && <div><span>Chroma collections</span><strong>{chroma.collections.length}</strong></div>}
 			</div>
 
 			<div class="admin-grid">
@@ -60,18 +60,20 @@ export function AdminOverview({ overview, onRefresh, loading }) {
 						<dt>URL</dt><dd>{chroma.url}</dd>
 						<dt>Tenant / database</dt><dd>{chroma.tenant} / {chroma.database}</dd>
 					</dl>
-					<table class="admin-table">
-						<thead><tr><th>Collection</th><th>Role</th><th class="admin-number">Records</th></tr></thead>
-						<tbody>
-							{chroma.collections.map((collection) => (
-								<tr key={collection.name}>
-									<td>{collection.name}</td>
-									<td><span class={`admin-role role-${collection.role}`}>{collection.role}</span></td>
-									<td class="admin-number">{collection.count}</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
+					{capabilities.vectorInspection && (
+						<table class="admin-table">
+							<thead><tr><th>Collection</th><th>Role</th><th class="admin-number">Records</th></tr></thead>
+							<tbody>
+								{chroma.collections.map((collection) => (
+									<tr key={collection.name}>
+										<td>{collection.name}</td>
+										<td><span class={`admin-role role-${collection.role}`}>{collection.role}</span></td>
+										<td class="admin-number">{collection.count}</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					)}
 				</section>
 
 				<CountTable title="Nodes per type" rows={neo4j.nodeTypes} emptyText="No nodes." />

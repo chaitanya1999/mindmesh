@@ -43,8 +43,12 @@ export function createScriptedLlm() {
 }
 
 // `adminPassword` enables the admin panel (its hash goes into config.admin.passwordHash). `scope` is config.scope
-// (which kinds of scope are switched on; process-wide, so one setting per test file).
-export function createTestServices({ mode = "auto", adminPassword = "", scope = undefined } = {}) {
+// (which kinds of scope are switched on; process-wide, so one setting per test file). `graphCapabilities` and
+// `vectorCapabilities` replace the stores' declared optional features (src/core/capabilities.ts).
+/**
+ * @param {{ mode?: string, adminPassword?: string, scope?: { nodes?: boolean, relations?: boolean }, graphCapabilities?: Record<string, boolean> | null, vectorCapabilities?: Record<string, boolean> | null }} [options]
+ */
+export function createTestServices({ mode = "auto", adminPassword = "", scope = undefined, graphCapabilities = null, vectorCapabilities = null } = {}) {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), "mindmesh-test-"));
 	const schemaPath = path.join(directory, "graphSchema.json");
 	const prompt = (name) => path.join(ROOT, "prompts", name);
@@ -68,6 +72,12 @@ export function createTestServices({ mode = "auto", adminPassword = "", scope = 
 
 	const graphStore = new MemoryGraphStore();
 	const vectorStore = createMemoryVectorStore();
+	if (graphCapabilities) {
+		graphStore.capabilities = graphCapabilities;
+	}
+	if (vectorCapabilities) {
+		vectorStore.capabilities = vectorCapabilities;
+	}
 	const llmProvider = createScriptedLlm();
 	const services = createMindMesh(config, { graphStore, vectorStore, llmProvider });
 
@@ -105,6 +115,7 @@ export async function startHttp(app) {
 		return { status: response.status, body: await response.json().catch(() => null) };
 	}
 	return {
+		baseUrl,
 		request,
 		get: (url) => request("GET", url),
 		post: (url, body) => request("POST", url, body),

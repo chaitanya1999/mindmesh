@@ -1,0 +1,44 @@
+// Which optional features the configured stores support. A feature counts only when the store declares it
+// (`capabilities`) and has its methods, so a declaration cannot promise a method that is not there.
+
+import type { GraphStore, SearchStore } from "./contracts/stores.ts";
+
+export interface Capabilities {
+	cypher: boolean;
+	paths: boolean;
+	relationSearch: boolean;
+	vectorInspection: boolean;
+}
+
+export type Capability = keyof Capabilities;
+
+type MaybeStore<T> = (Partial<T> & { capabilities?: Record<string, unknown> }) | null | undefined;
+
+function declares(store: MaybeStore<unknown>, name: string, ...methods: string[]): boolean {
+	const record = store as Record<string, unknown> | null | undefined;
+	return store?.capabilities?.[name] === true && methods.every((method) => typeof record?.[method] === "function");
+}
+
+export function storeCapabilities(graphStore: MaybeStore<GraphStore>, vectorStore: MaybeStore<SearchStore>): Capabilities {
+	return {
+		cypher: declares(graphStore, "cypher", "runReadOnlyQuery"),
+		paths: declares(graphStore, "paths", "findPaths"),
+		relationSearch: declares(vectorStore, "relationSearch", "queryRelations"),
+		vectorInspection: declares(vectorStore, "vectorInspection", "listCollectionsWithCounts", "queryCollections"),
+	};
+}
+
+const FEATURE_NAMES: Record<Capability, string> = {
+	cypher: "Cypher queries",
+	paths: "Path search",
+	relationSearch: "Relation search",
+	vectorInspection: "Vector index inspection",
+};
+
+// Throws a 501 error when a feature is not supported by the configured stores. `expose`: the API shows the
+// message, which tells the user what is missing, instead of a generic server error.
+export function requireCapability(capabilities: Capabilities, name: Capability): void {
+	if (!capabilities[name]) {
+		throw Object.assign(new Error(`${FEATURE_NAMES[name]} ${name === "cypher" ? "are" : "is"} not supported by the configured stores.`), { status: 501, expose: true });
+	}
+}

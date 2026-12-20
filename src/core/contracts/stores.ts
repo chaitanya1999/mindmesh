@@ -32,8 +32,25 @@ export interface ReadOnlyQueryOptions {
 	timeoutMs?: number;
 }
 
+// Optional features. A store supports one when it declares it here and has its methods; core checks both
+// (src/core/capabilities.ts), and the MCP server, the API and the UI offer only what is supported.
+export interface GraphStoreCapabilities {
+	// runReadOnlyQuery(): read-only Cypher (MCP query_cypher, admin query console).
+	cypher?: boolean;
+	// findPaths(): shortest paths between two nodes (MCP find_paths).
+	paths?: boolean;
+}
+
+export interface SearchStoreCapabilities {
+	// queryRelations(): relation search by meaning (MCP search_relations).
+	relationSearch?: boolean;
+	// listCollectionsWithCounts() and queryCollections(): raw index inspection (admin overview and query console).
+	vectorInspection?: boolean;
+}
+
 // The graph: the source of truth for nodes and relations.
 export interface GraphStore {
+	readonly capabilities: GraphStoreCapabilities;
 	verifyConnectivity(): Promise<unknown>;
 	// Deletes and upserts in one transaction; returns the stored records and the deleted ids.
 	applyGraph(graphPayload: GraphPayload): Promise<StoredGraph>;
@@ -42,9 +59,10 @@ export interface GraphStore {
 	getRelationsByIds(relationIds: string[]): Promise<GraphRelation[]>;
 	countByType(): Promise<unknown>;
 	expandFromNodes(nodeIds: string[], depth: number, options?: ExpandOptions): Promise<GraphSlice>;
-	findPaths(fromId: string, toId: string, options?: PathOptions): Promise<unknown>;
-	// Enforces read-only itself; used by the query_cypher tool and the admin query console.
-	runReadOnlyQuery(query: string, params?: Record<string, unknown>, options?: ReadOnlyQueryOptions): Promise<unknown>;
+	// Capability "paths".
+	findPaths?(fromId: string, toId: string, options?: PathOptions): Promise<unknown>;
+	// Capability "cypher". Enforces read-only itself.
+	runReadOnlyQuery?(query: string, params?: Record<string, unknown>, options?: ReadOnlyQueryOptions): Promise<unknown>;
 	getGraphPreview(limit?: number): Promise<GraphSlice>;
 	getGraphSnapshot(limit?: number): Promise<GraphSlice>;
 	getRandomNode(): Promise<GraphNode | null>;
@@ -74,6 +92,7 @@ export interface SearchHit<T> {
 
 // Finds entry points by meaning: the node and relation search index, derived from the graph and rebuildable.
 export interface SearchStore {
+	readonly capabilities: SearchStoreCapabilities;
 	verifyConnectivity(): Promise<unknown>;
 	upsertGraphIndex(graphPayload: GraphPayload | StoredGraph): Promise<unknown>;
 	upsertNode(node: GraphNode): Promise<unknown>;
@@ -82,9 +101,15 @@ export interface SearchStore {
 	deleteRelations(relationIds: string[]): Promise<unknown>;
 	deleteRelationsForNodes(nodeIds: string[]): Promise<unknown>;
 	queryNodes(query: string, topK: number, options?: { type?: string; scope?: ScopeInput }): Promise<unknown>;
-	queryRelations(query: string, topK: number, options?: { relation?: string; scope?: ScopeInput }): Promise<unknown>;
+	// Capability "relationSearch".
+	queryRelations?(query: string, topK: number, options?: { relation?: string; scope?: ScopeInput }): Promise<unknown>;
+	// Node and relation ids in the index (admin consistency check).
+	listIndexIds(): Promise<{ nodeIds: string[]; relationIds: string[] }>;
 	// Drops only the node and relation index (kg:reindex-vectors).
 	clearGraphIndex(): Promise<unknown>;
+	// Capability "vectorInspection".
+	listCollectionsWithCounts?(): Promise<unknown[]>;
+	queryCollections?(names: string[], query: string, topK?: number): Promise<unknown>;
 }
 
 // HITL proposals. Not derived from anything: they live only here.
@@ -96,6 +121,8 @@ export interface ProposalStore {
 	getHitlNote(id: string): Promise<Proposal | null>;
 	deleteHitlNotes(ids: string[]): Promise<unknown>;
 	queryHitlNotes(query: string, topK: number, options?: { scope?: ScopeInput }): Promise<unknown>;
+	// Deletes every proposal (admin wipe).
+	clearHitlCollection(): Promise<unknown>;
 }
 
 // Today one adapter (Chroma) serves both; the SQLite proposal store will split them.

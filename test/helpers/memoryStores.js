@@ -20,6 +20,9 @@ function inScope(item, scope, kind = "node") {
 }
 
 export class MemoryGraphStore {
+	// Like Neo4j by default; a test can switch features off (src/core/contracts/stores.ts).
+	capabilities = { cypher: true, paths: true };
+
 	constructor() {
 		this.reset();
 	}

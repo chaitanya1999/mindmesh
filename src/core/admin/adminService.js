@@ -1,4 +1,5 @@
 import { describeRuntime } from "../config.js";
+import { requireCapability, storeCapabilities } from "../capabilities.ts";
 import { normalizeEditableGraphSchema, readEditableGraphSchema, saveEditableGraphSchema } from "../schema/graphSchema.js";
 
 // Admin panel logic: overview, consistency check and repair, backup, wipes, reindex, and trial queries.
@@ -111,19 +112,21 @@ export class AdminService {
 		this.graphReadService = graphReadService;
 		this.graphWriteService = graphWriteService;
 		this.hitlService = hitlService;
+		this.capabilities = storeCapabilities(graphStore, vectorStore);
 	}
 
 	async overview() {
 		const [database, schema, collections, pending] = await Promise.all([
 			this.graphStore.getDatabaseInfo(),
 			this.graphReadService.getSchemaOverview(),
-			this.vectorStore.listCollectionsWithCounts(),
+			this.capabilities.vectorInspection ? this.vectorStore.listCollectionsWithCounts() : [],
 			this.vectorStore.listHitlNotePage({ status: "pending", limit: 1 }),
 		]);
 		const chroma = this.config.vector?.chroma ?? {};
 
 		return {
 			runtime: describeRuntime(this.config),
+			capabilities: this.capabilities,
 			neo4j: {
 				...database,
 				totals: schema.totals,
@@ -246,6 +249,7 @@ export class AdminService {
 	}
 
 	async vectorMatch({ query, collections, topK }) {
+		requireCapability(this.capabilities, "vectorInspection");
 		const text = String(query ?? "").trim();
 		if (!text) {
 			throw httpError("query is required.", 400);

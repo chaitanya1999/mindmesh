@@ -108,6 +108,9 @@ function sessionOptions(config) {
 }
 
 export class Neo4jGraphStore {
+	// Optional features this store supports (src/core/contracts/stores.ts).
+	capabilities = Object.freeze({ cypher: true, paths: true });
+
 	constructor(config) {
 		this.config = config;
 		this.driver = neo4j.driver(config.uri, neo4j.auth.basic(config.username, config.password));

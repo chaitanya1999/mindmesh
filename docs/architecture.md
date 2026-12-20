@@ -139,6 +139,7 @@ flowchart TB
     end
     prompts["prompts/promptRegistry.js"]
     llmReq["llm/llmRequests.ts"]
+    caps["capabilities.ts"]
     jobs["jobs/kgJobsService.js"]
     logger["logging/debugLogger.js"]
   end
@@ -212,6 +213,7 @@ flowchart TB
   mcpServer --> config
   mcpServer --> logger
   mcpServer --> prompts
+  mcpServer --> caps
   mcpServer -.-> schema
   mcpServer -.-> scope
 
@@ -248,6 +250,8 @@ flowchart TB
   mindmesh --> ragSvc
   mindmesh --> prompts
   mindmesh -.-> scope
+  mindmesh --> caps
+  caps -.-> contractTypes
   mindmesh --> neoFactory
   mindmesh --> chrFactory
   mindmesh --> llmFactory
@@ -280,9 +284,11 @@ flowchart TB
   ragSvc -.-> scope
   readSvc --> sharedText
   readSvc -.-> schema
+  readSvc --> caps
   readSvc -.-> scope
   writeSvc --> resolution
   adminSvc --> config
+  adminSvc --> caps
   adminSvc -.-> schema
   prompts -.-> schema
   prompts -.-> scope

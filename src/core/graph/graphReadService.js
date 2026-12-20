@@ -1,6 +1,7 @@
 import { toSnakeCase } from "../../shared/text.js";
 import { formatFieldGuidance, loadGraphSchema } from "../schema/graphSchema.js";
 import { normalizeScopeFilter, scopeDimensions } from "../contracts/scope.ts";
+import { requireCapability, storeCapabilities } from "../capabilities.ts";
 
 // Read-only views of the approved graph for agents (MCP). Chroma finds candidates by meaning; the records
 // returned are always read from Neo4j, the source of truth. Pending proposals are HitlService's business.
@@ -67,6 +68,7 @@ export class GraphReadService {
 		this.graphStore = graphStore;
 		this.vectorStore = vectorStore;
 		this.schemaConfig = schemaConfig;
+		this.capabilities = storeCapabilities(graphStore, vectorStore);
 	}
 
 	// Accepts a node id ("node:booking_screen") or a bare name ("booking_screen", "Booking Screen").
@@ -110,6 +112,7 @@ export class GraphReadService {
 	}
 
 	async searchRelations({ query, relationType = "", scope = "", limit }) {
+		requireCapability(this.capabilities, "relationSearch");
 		const hits = await this.vectorStore.queryRelations(query, safeLimit(limit), { relation: toSnakeCase(relationType), scope: this.scopeFilter(scope) });
 		const relations = await this.graphStore.getRelationsByIds(hits.map((hit) => hit.id));
 		const relationById = new Map(relations.map((relation) => [relation.id, relation]));
@@ -194,6 +197,7 @@ export class GraphReadService {
 
 	// Shortest paths between two nodes (either direction), each with a readable one-line summary.
 	async findPaths({ from, to, maxDepth = 4, relationTypes = [], limit = 5 }) {
+		requireCapability(this.capabilities, "paths");
 		const source = await this.requireNode(from);
 		const target = await this.requireNode(to);
 		if (source.id === target.id) {
@@ -217,8 +221,9 @@ export class GraphReadService {
 		};
 	}
 
-	// A read-only Cypher query; Neo4jGraphStore.runReadOnlyQuery() enforces read-only, the timeout, and the row cap.
+	// A read-only Cypher query; the store's runReadOnlyQuery() enforces read-only, the timeout, and the row cap.
 	async queryCypher({ cypher, params = {}, limit = 100 }) {
+		requireCapability(this.capabilities, "cypher");
 		if (params === null || typeof params !== "object" || Array.isArray(params)) {
 			throw httpError("params must be an object of query parameters.", 400);
 		}
