@@ -49,6 +49,16 @@ export interface RelationDelete {
 export interface TypeSuggestion {
 	name: string;
 	description?: string;
+	reason?: string;
+}
+
+// A schema finding in a proposal: an unknown type, a scope problem, a missing name prefix, a relation endpoint
+// that does not exist. It blocks approval until the reviewer fixes the record or the schema.
+export interface SchemaViolation {
+	kind: string;
+	value: string;
+	message: string;
+	record: Record<string, unknown>;
 }
 
 export interface SchemaSuggestions {
@@ -64,7 +74,7 @@ export interface GraphPayload {
 	nodeDeletes: NodeDelete[];
 	relationDeletes: RelationDelete[];
 	schemaSuggestions?: SchemaSuggestions;
-	schemaViolations?: unknown[];
+	schemaViolations?: SchemaViolation[];
 	schemaWarnings?: string[];
 	scopeDropped?: boolean;
 }

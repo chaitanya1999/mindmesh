@@ -40,7 +40,7 @@ describe("extractGraph", () => {
 		assert.equal(llm.requests[0]?.prompt, "", "an empty prompt is sent as it is");
 		assert.equal(llm.requests[0]?.debugLogger, logger, "the logger reaches providers that log requests");
 		assert.equal(result.rawResponse, RECORDS);
-		assert.deepEqual(result.graph.nodes.map((node: { name: string }) => node.name), ["booking_screen"]);
+		assert.deepEqual(result.graph.nodes.map((node) => node.name), ["booking_screen"]);
 		assert.deepEqual(logger.sections, [["Raw LLM Extraction Response", RECORDS]]);
 	});
 

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Checks a normalized payload against the graph. normalizeGraphPayload() sees only the payload and the
 // schema; this step knows which nodes already exist, so it enforces the rules that need the graph:
 // - a relation never creates a node: each endpoint must have a node record in the payload or already
@@ -12,13 +11,38 @@
 // - a new node whose name lacks its type's name prefix (marked by normalizeGraphPayload()) is a schema violation;
 //   existing nodes keep their names, so they are never checked.
 
+import type { GraphNode, GraphRelation, SchemaViolation } from "../contracts/records.ts";
 import { formatScope, matchesScope, parseScope, scopeByDimension, scopeEnabled } from "../contracts/scope.ts";
+import type { GraphStore } from "../contracts/stores.ts";
 
-function graphNameFromId(value) {
+// Normalized payloads (normalizeGraphPayload()) and stored proposals both pass through here; operation, review
+// signals and the name-prefix mark are optional because reviewer edits may leave them out.
+type ResolvableNode = GraphNode & { operation?: string; missingNamePrefix?: string };
+type ResolvableRelation = GraphRelation & { operation?: string };
+
+export interface ResolvablePayload {
+	nodes?: ResolvableNode[];
+	relations?: ResolvableRelation[];
+	nodeDeletes?: { id: string }[];
+	schemaViolations?: SchemaViolation[];
+	schemaWarnings?: string[];
+}
+
+export interface ResolvedPayload<Payload extends ResolvablePayload> {
+	changed: boolean;
+	graphPayload: Payload & {
+		nodes: NonNullable<Payload["nodes"]>;
+		relations: NonNullable<Payload["relations"]>;
+		schemaViolations: SchemaViolation[];
+		schemaWarnings: string[];
+	};
+}
+
+function graphNameFromId(value: unknown): string {
 	return String(value ?? "").replace(/^node:/i, "");
 }
 
-function appendSignal(metadata, signal) {
+function appendSignal(metadata: string | undefined, signal: string): string {
 	const text = String(metadata ?? "").trim();
 	if (text.includes(signal)) {
 		return text;
@@ -28,32 +52,38 @@ function appendSignal(metadata, signal) {
 }
 
 // `scope`: the ingest scope of the extraction ("" when there is none, for example at approval time).
-export async function resolveGraphPayload(graphPayload, graphStore, { scope = "" } = {}) {
+export async function resolveGraphPayload<Payload extends ResolvablePayload>(
+	graphPayload: Payload,
+	graphStore: Pick<GraphStore, "getExistingNodeIds"> & Partial<Pick<GraphStore, "getNodesByIds">>,
+	{ scope = "" }: { scope?: string } = {},
+): Promise<ResolvedPayload<Payload>> {
 	if (typeof graphStore?.getExistingNodeIds !== "function") {
 		throw new Error("The configured graph store cannot check which nodes exist.");
 	}
 
-	const payloadNodeIds = new Set((graphPayload.nodes ?? []).map((node) => node.id));
+	const payloadNodes: ResolvableNode[] = graphPayload.nodes ?? [];
+	const payloadRelations: ResolvableRelation[] = graphPayload.relations ?? [];
+	const payloadNodeIds = new Set(payloadNodes.map((node) => node.id));
 	const deletedNodeIds = new Set((graphPayload.nodeDeletes ?? []).map((nodeDelete) => nodeDelete.id));
-	const endpointIds = (graphPayload.relations ?? []).flatMap((relation) => [relation.sourceId, relation.targetId]);
+	const endpointIds = payloadRelations.flatMap((relation) => [relation.sourceId, relation.targetId]);
 	const lookupIds = [...new Set([...payloadNodeIds, ...endpointIds])].filter(Boolean);
 	const existingNodeIds = new Set(lookupIds.length > 0 ? await graphStore.getExistingNodeIds(lookupIds) : []);
 	// Stored node scopes are needed for the scope checks only when node scopes are in use.
 	const ingestScope = scopeEnabled("node") ? formatScope(scope) : "";
-	const checksScopes = scopeEnabled("node") && (Boolean(ingestScope) || (graphPayload.nodes ?? []).some((node) => parseScope(node.scope).length > 0));
+	const checksScopes = scopeEnabled("node") && (Boolean(ingestScope) || payloadNodes.some((node) => parseScope(node.scope).length > 0));
 	const existingIds = [...existingNodeIds];
-	const storedScopes = new Map(checksScopes && existingIds.length > 0 && typeof graphStore.getNodesByIds === "function"
-		? (await graphStore.getNodesByIds(existingIds)).map((node) => [node.id, formatScope(node.scope)])
+	const storedScopes = new Map<string, string>(checksScopes && existingIds.length > 0 && typeof graphStore.getNodesByIds === "function"
+		? (await graphStore.getNodesByIds(existingIds)).map((node): [string, string] => [node.id, formatScope(node.scope)])
 		: []);
 	// A stored scope that the ingest scope does not match (a dimension the node does not state always matches).
-	const outsideScope = (nodeId) => {
+	const outsideScope = (nodeId: string): boolean => {
 		const stored = storedScopes.get(nodeId);
 		return Boolean(ingestScope && stored && !matchesScope(stored, ingestScope));
 	};
 	let changed = false;
-	const violations = [];
+	const violations: SchemaViolation[] = [];
 
-	const nodes = (graphPayload.nodes ?? []).map((node) => {
+	const nodes = payloadNodes.map((node) => {
 		let next = node;
 		if (node.operation === "create" && existingNodeIds.has(node.id)) {
 			next = {
@@ -98,8 +128,8 @@ export async function resolveGraphPayload(graphPayload, graphStore, { scope = ""
 		return next;
 	});
 
-	const relations = (graphPayload.relations ?? []).map((relation) => {
-		const problems = [];
+	const relations = payloadRelations.map((relation) => {
+		const problems: string[] = [];
 		for (const endpointId of [relation.sourceId, relation.targetId]) {
 			const name = graphNameFromId(endpointId);
 			if (deletedNodeIds.has(endpointId)) {
@@ -142,8 +172,8 @@ export async function resolveGraphPayload(graphPayload, graphStore, { scope = ""
 		changed,
 		graphPayload: {
 			...graphPayload,
-			nodes,
-			relations,
+			nodes: nodes as NonNullable<Payload["nodes"]>,
+			relations: relations as NonNullable<Payload["relations"]>,
 			schemaViolations: [...(graphPayload.schemaViolations ?? []), ...violations],
 			schemaWarnings: [...new Set([...(graphPayload.schemaWarnings ?? []), ...violations.map((violation) => violation.message)])],
 		},

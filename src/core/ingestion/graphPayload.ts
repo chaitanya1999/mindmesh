@@ -1,13 +1,138 @@
-// @ts-nocheck
 import crypto from "node:crypto";
 import { toSnakeCase } from "../../shared/text.ts";
+import type { GraphNode, GraphRelation, NodeDelete, RelationDelete, SchemaViolation, TypeSuggestion } from "../contracts/records.ts";
 import { formatScope, mergeScope, parseScope, scopeDimensions, scopeEnabled, scopeProblems } from "../contracts/scope.ts";
+import type { Scope, ScopeDimension, ScopeInput, ScopeKind } from "../contracts/scope.ts";
+import type { GraphSchemaFile, PropertyConstraints, PropertyField } from "../schema/graphSchema.ts";
 
-function normalizeNodeName(value) {
+export type RecordOperation = "create" | "update" | "upsert" | "delete";
+
+// Records as the model (or an agent, or the reviewer's edit) wrote them: every field optional, names not yet
+// normalized. Endpoints may be given by name or by id.
+export interface RawNodeRecord {
+	id?: string;
+	name?: string;
+	label?: string;
+	type?: string;
+	description?: string;
+	scope?: ScopeInput;
+	metadata?: string;
+	operation?: string;
+}
+
+export interface RawRelationRecord {
+	id?: string;
+	sourceName?: string;
+	source?: string;
+	sourceId?: string;
+	targetName?: string;
+	target?: string;
+	targetId?: string;
+	relation?: string;
+	information?: string;
+	description?: string;
+	scope?: ScopeInput;
+	metadata?: string;
+	operation?: string;
+}
+
+export interface RawNodeDelete {
+	id?: string;
+	name?: string;
+	metadata?: string;
+	operation?: string;
+}
+
+export interface RawRelationDelete {
+	id?: string;
+	sourceName?: string;
+	source?: string;
+	sourceId?: string;
+	targetName?: string;
+	target?: string;
+	targetId?: string;
+	relation?: string;
+	metadata?: string;
+	operation?: string;
+}
+
+export interface RawSuggestion {
+	name?: string;
+	description?: string;
+	reason?: string;
+}
+
+export interface RawGraphPayload {
+	nodes?: RawNodeRecord[];
+	relations?: RawRelationRecord[];
+	nodeDeletes?: RawNodeDelete[];
+	relationDeletes?: RawRelationDelete[];
+	schemaSuggestions?: { nodeTypes?: RawSuggestion[]; relationshipTypes?: RawSuggestion[] };
+	warnings?: string[];
+}
+
+// What extractCustomGraph() reads out of a response: every list present, warnings for skipped lines.
+export interface ExtractedGraph extends RawGraphPayload {
+	nodes: RawNodeRecord[];
+	relations: RawRelationRecord[];
+	nodeDeletes: RawNodeDelete[];
+	relationDeletes: RawRelationDelete[];
+	schemaSuggestions: { nodeTypes: RawSuggestion[]; relationshipTypes: RawSuggestion[] };
+}
+
+// Normalized records (normalizeGraphPayload()): canonical ids, snake_case names and types, parsed scopes, and the
+// review signals and operation that exist only in proposals.
+export interface PayloadNode extends GraphNode {
+	metadata: string;
+	operation: RecordOperation;
+	// Set when a node type's name prefix is missing; a violation only for a new node (resolveGraphPayload()).
+	missingNamePrefix?: string;
+}
+
+export interface PayloadRelation extends GraphRelation {
+	metadata: string;
+	operation: RecordOperation;
+}
+
+export interface PayloadNodeDelete extends NodeDelete {
+	name: string;
+	metadata: string;
+	operation: "delete";
+}
+
+export interface PayloadRelationDelete extends RelationDelete {
+	sourceId: string;
+	targetId: string;
+	relation: string;
+	metadata: string;
+	operation: "delete";
+}
+
+export interface NormalizedSuggestions {
+	nodeTypes: (TypeSuggestion & { description: string; reason: string })[];
+	relationshipTypes: (TypeSuggestion & { description: string; reason: string })[];
+}
+
+export interface NormalizedPayload {
+	nodes: PayloadNode[];
+	relations: PayloadRelation[];
+	nodeDeletes: PayloadNodeDelete[];
+	relationDeletes: PayloadRelationDelete[];
+	schemaSuggestions: NormalizedSuggestions;
+	schemaViolations: SchemaViolation[];
+	schemaWarnings: string[];
+	scopeDropped: boolean;
+}
+
+function operationOf(value: string | undefined, fallback: RecordOperation): RecordOperation {
+	return value === "create" || value === "update" || value === "upsert" || value === "delete" ? value : fallback;
+}
+
+function normalizeNodeName(value: unknown): string {
 	return toSnakeCase(String(value ?? "").trim().replace(/^node:/i, ""));
 }
 
-function labelFromName(name) {
+function labelFromName(name: string): string {
 	return name
 		.split("_")
 		.filter(Boolean)
@@ -15,15 +140,15 @@ function labelFromName(name) {
 		.join(" ");
 }
 
-function stableHash(value) {
+function stableHash(value: string): string {
 	return crypto.createHash("sha1").update(value).digest("hex").slice(0, 12);
 }
 
-function relationIdFor(sourceId, relation, targetId) {
+function relationIdFor(sourceId: string, relation: string, targetId: string): string {
 	return `rel:${stableHash(`${sourceId}:${relation}:${targetId}`)}`;
 }
 
-function normalizeSuggestions(rawSuggestions = {}) {
+function normalizeSuggestions(rawSuggestions: RawGraphPayload["schemaSuggestions"] = {}): NormalizedSuggestions {
 	const nodeTypes = (rawSuggestions.nodeTypes ?? []).map((suggestion) => ({
 		name: toSnakeCase(suggestion.name),
 		description: suggestion.description || "",
@@ -39,7 +164,7 @@ function normalizeSuggestions(rawSuggestions = {}) {
 	return { nodeTypes, relationshipTypes };
 }
 
-function addImplicitSuggestionsFromPayload(payload, schema, schemaSuggestions) {
+function addImplicitSuggestionsFromPayload(payload: RawGraphPayload, schema: GraphSchemaFile, schemaSuggestions: NormalizedSuggestions): void {
 	const approvedNodeTypes = new Set((schema?.nodeTypes ?? []).map((entry) => toSnakeCase(entry.name)).filter(Boolean));
 	const approvedRelationshipTypes = new Set((schema?.relationshipTypes ?? []).map((entry) => toSnakeCase(entry.name)).filter(Boolean));
 	const suggestedNodeTypes = new Set(schemaSuggestions.nodeTypes.map((entry) => entry.name));
@@ -77,7 +202,7 @@ function addImplicitSuggestionsFromPayload(payload, schema, schemaSuggestions) {
 }
 
 // There are no fallback types: a blank or unknown type is a schema violation, so it always reaches review.
-function buildSchemaRules(schema) {
+function buildSchemaRules(schema: GraphSchemaFile | null) {
 	const enforceSchema = Boolean(schema);
 	const allowedNodeTypes = new Set((schema?.nodeTypes ?? []).map((entry) => toSnakeCase(entry.name)).filter(Boolean));
 	const allowedRelationshipTypes = new Set((schema?.relationshipTypes ?? []).map((entry) => toSnakeCase(entry.name)).filter(Boolean));
@@ -87,7 +212,7 @@ function buildSchemaRules(schema) {
 		allowedNodeTypes,
 		allowedRelationshipTypes,
 		// Node type -> required name prefix (schema nodeTypes[].namePrefix).
-		namePrefixes: new Map((schema?.nodeTypes ?? []).filter((entry) => entry.namePrefix).map((entry) => [toSnakeCase(entry.name), entry.namePrefix])),
+		namePrefixes: new Map((schema?.nodeTypes ?? []).filter((entry) => entry.namePrefix).map((entry) => [toSnakeCase(entry.name), String(entry.namePrefix)])),
 		nodeScopeDimensions: scopeDimensions(schema, "node"),
 		relationScopeDimensions: scopeDimensions(schema, "relation"),
 	};
@@ -95,7 +220,7 @@ function buildSchemaRules(schema) {
 
 // The scope of a record, or [] with a warning when that kind of scope is switched off (config scope.*).
 // `dropped` collects the records whose scope was ignored.
-function recordScope(rawScope, kind, label, warnings, dropped) {
+function recordScope(rawScope: ScopeInput, kind: ScopeKind, label: string, warnings: string[], dropped: string[]): Scope {
 	const scope = parseScope(rawScope);
 	if (scope.length > 0 && !scopeEnabled(kind)) {
 		warnings.push(`Ignored scope "${formatScope(scope)}" on ${label}: ${kind} scopes are switched off.`);
@@ -105,7 +230,7 @@ function recordScope(rawScope, kind, label, warnings, dropped) {
 	return scope;
 }
 
-function schemaViolation(kind, value, message, record = {}) {
+function schemaViolation(kind: string, value: string, message: string, record: Record<string, unknown> = {}): SchemaViolation {
 	return {
 		kind,
 		value,
@@ -114,7 +239,7 @@ function schemaViolation(kind, value, message, record = {}) {
 	};
 }
 
-function preferText(existingValue, nextValue) {
+function preferText(existingValue: unknown, nextValue: unknown): string {
 	const existingText = String(existingValue ?? "");
 	const nextText = String(nextValue ?? "");
 
@@ -129,7 +254,7 @@ function preferText(existingValue, nextValue) {
 	return nextText.length > existingText.length ? nextText : existingText;
 }
 
-function mergeRelation(existingRelation, nextRelation) {
+function mergeRelation(existingRelation: PayloadRelation | undefined, nextRelation: PayloadRelation): PayloadRelation {
 	if (!existingRelation) {
 		return nextRelation;
 	}
@@ -143,7 +268,7 @@ function mergeRelation(existingRelation, nextRelation) {
 	};
 }
 
-function mergeNode(existingNode, nextNode) {
+function mergeNode(existingNode: PayloadNode | undefined, nextNode: PayloadNode): PayloadNode {
 	if (!existingNode) {
 		return nextNode;
 	}
@@ -162,11 +287,11 @@ function mergeNode(existingNode, nextNode) {
 	};
 }
 
-export function normalizeGraphPayload(payload, { schema = null } = {}) {
-	const nodeMap = new Map();
+export function normalizeGraphPayload(payload: RawGraphPayload, { schema = null }: { schema?: GraphSchemaFile | null } = {}): NormalizedPayload {
+	const nodeMap = new Map<string, PayloadNode>();
 	const warnings = [...(payload.warnings ?? [])];
-	const droppedScopes = [];
-	const schemaViolations = [];
+	const droppedScopes: string[] = [];
+	const schemaViolations: SchemaViolation[] = [];
 	const schemaSuggestions = normalizeSuggestions(payload.schemaSuggestions);
 	if (schema) {
 		addImplicitSuggestionsFromPayload(payload, schema, schemaSuggestions);
@@ -196,7 +321,7 @@ export function normalizeGraphPayload(payload, { schema = null } = {}) {
 			schemaViolations.push(schemaViolation("scope", formatScope(scope), message, { name, label: rawNode.label || labelFromName(name) }));
 		}
 
-		const normalizedNode = {
+		const normalizedNode: PayloadNode = {
 			id: rawNode.id || `node:${name}`,
 			label: rawNode.label || labelFromName(name),
 			name,
@@ -204,7 +329,7 @@ export function normalizeGraphPayload(payload, { schema = null } = {}) {
 			description: rawNode.description || "",
 			scope,
 			metadata: rawNode.metadata || "",
-			operation: rawNode.operation || "upsert",
+			operation: operationOf(rawNode.operation, "upsert"),
 		};
 		// Only marked here: whether the missing prefix is a violation depends on the node being new, which
 		// resolveGraphPayload() knows (an existing node keeps its name).
@@ -215,7 +340,7 @@ export function normalizeGraphPayload(payload, { schema = null } = {}) {
 		nodeMap.set(name, mergeNode(nodeMap.get(name), normalizedNode));
 	}
 
-	const relationMap = new Map();
+	const relationMap = new Map<string, PayloadRelation>();
 
 	for (const rawRelation of payload.relations ?? []) {
 		const sourceName = normalizeNodeName(rawRelation.sourceName || rawRelation.source || rawRelation.sourceId);
@@ -248,7 +373,7 @@ export function normalizeGraphPayload(payload, { schema = null } = {}) {
 		const targetId = nodeMap.get(targetName)?.id ?? `node:${targetName}`;
 		const relationId = rawRelation.id || relationIdFor(sourceId, relation, targetId);
 
-		const normalizedRelation = {
+		const normalizedRelation: PayloadRelation = {
 			id: relationId,
 			sourceId,
 			targetId,
@@ -257,12 +382,12 @@ export function normalizeGraphPayload(payload, { schema = null } = {}) {
 			description: rawRelation.description ?? "",
 			scope,
 			metadata: rawRelation.metadata ?? "",
-			operation: rawRelation.operation || "upsert",
+			operation: operationOf(rawRelation.operation, "upsert"),
 		};
 		relationMap.set(relationId, mergeRelation(relationMap.get(relationId), normalizedRelation));
 	}
 
-	const nodeDeleteMap = new Map();
+	const nodeDeleteMap = new Map<string, PayloadNodeDelete>();
 	for (const rawNodeDelete of payload.nodeDeletes ?? []) {
 		const name = normalizeNodeName(rawNodeDelete.name || rawNodeDelete.id);
 		if (!name) {
@@ -279,7 +404,7 @@ export function normalizeGraphPayload(payload, { schema = null } = {}) {
 		});
 	}
 
-	const relationDeleteMap = new Map();
+	const relationDeleteMap = new Map<string, PayloadRelationDelete>();
 	for (const rawRelationDelete of payload.relationDeletes ?? []) {
 		const sourceName = normalizeNodeName(rawRelationDelete.sourceName || rawRelationDelete.source || rawRelationDelete.sourceId);
 		const targetName = normalizeNodeName(rawRelationDelete.targetName || rawRelationDelete.target || rawRelationDelete.targetId);
@@ -317,8 +442,8 @@ export function normalizeGraphPayload(payload, { schema = null } = {}) {
 }
 
 // Pipeline parsing utilities for custom extraction format.
-export function splitPipelineFields(line) {
-	const parts = [];
+export function splitPipelineFields(line: string): string[] {
+	const parts: string[] = [];
 	let current = "";
 	for (let i = 0; i < line.length; i += 1) {
 		const ch = line[i];
@@ -343,7 +468,7 @@ export function splitPipelineFields(line) {
 	return parts;
 }
 
-export function decodePipelineField(value) {
+export function decodePipelineField(value: unknown): string {
 	if (value === undefined || value === null) {
 		return "";
 	}
@@ -379,7 +504,7 @@ export function decodePipelineField(value) {
 	return decoded.trim();
 }
 
-export function encodePipelineField(value) {
+export function encodePipelineField(value: unknown): string {
 	if (value === undefined || value === null) {
 		return "";
 	}
@@ -393,21 +518,21 @@ export function encodePipelineField(value) {
 		.trim();
 }
 
-function stripFence(text) {
+function stripFence(text: unknown): string {
 	const raw = String(text ?? "").trim();
 	const fencedMatch = raw.match(/```(?:graph|text)?\s*([\s\S]*?)```/i);
-	return fencedMatch ? fencedMatch[1].trim() : raw;
+	return fencedMatch ? String(fencedMatch[1]).trim() : raw;
 }
 
-function isCustomGraphStartTag(line) {
+function isCustomGraphStartTag(line: string): boolean {
 	return ["<start#$#$>", "start#$#$"].includes(String(line ?? "").trim().toLowerCase());
 }
 
-function isCustomGraphEndTag(line) {
+function isCustomGraphEndTag(line: string): boolean {
 	return ["</end#$#$>", "<end#$#$>", "end#$#$"].includes(String(line ?? "").trim().toLowerCase());
 }
 
-function extractCustomGraphBody(text) {
+function extractCustomGraphBody(text: unknown): string {
 	const raw = stripFence(text);
 	const lines = raw.split(/\r?\n/);
 	const startIndex = lines.findIndex(isCustomGraphStartTag);
@@ -424,13 +549,13 @@ function extractCustomGraphBody(text) {
 	return bodyLines.join("\n").trim();
 }
 
-function cleanField(value) {
+function cleanField(value: unknown): string {
 	return String(value ?? "").trim();
 }
 
-export function extractCustomGraph(text) {
+export function extractCustomGraph(text: unknown): ExtractedGraph {
 	const raw = extractCustomGraphBody(text);
-	const payload = {
+	const payload: ExtractedGraph = {
 		nodes: [],
 		relations: [],
 		nodeDeletes: [],
@@ -440,7 +565,7 @@ export function extractCustomGraph(text) {
 			relationshipTypes: [],
 		},
 	};
-	const skippedLines = [];
+	const skippedLines: number[] = [];
 
 	for (const [index, line] of raw.split(/\r?\n/).entries()) {
 		const trimmedLine = line.trim().replace(/^[-*]\s+/, "");
@@ -568,21 +693,28 @@ export function extractCustomGraph(text) {
 	return payload;
 }
 
-export function parseGraphExtraction(text) {
+export function parseGraphExtraction(text: unknown): ExtractedGraph {
 	return extractCustomGraph(text);
 }
 
-function graphNameFromId(value) {
+function graphNameFromId(value: unknown): string {
 	return String(value ?? "").replace(/^node:/i, "");
 }
 
-function graphRecordLine(recordType, fields) {
+function graphRecordLine(recordType: string, fields: unknown[]): string {
 	return [recordType, ...fields].map(encodePipelineField).join("|");
 }
 
 // Renders a normalized payload back into the pipe-delimited record block stored on HITL proposals.
-export function formatGraphRecords(graphPayload) {
-	const lines = [];
+// Accepts normalized records and records from reviewer edits (operation and metadata optional).
+export function formatGraphRecords(graphPayload: {
+	nodes?: (GraphNode & { operation?: string })[];
+	relations?: (GraphRelation & { operation?: string })[];
+	nodeDeletes?: NodeDelete[];
+	relationDeletes?: RelationDelete[];
+	schemaSuggestions?: { nodeTypes?: RawSuggestion[]; relationshipTypes?: RawSuggestion[] };
+}): string {
+	const lines: string[] = [];
 	for (const node of graphPayload.nodes ?? []) {
 		lines.push(graphRecordLine(node.operation === "update" ? "NODE_UPDATE" : "NODE_CREATE", [
 			node.name || graphNameFromId(node.id),
@@ -652,16 +784,28 @@ export function formatGraphRecords(graphPayload) {
  * @param {boolean} [options.strict=false] - If true, violations are returned as errors (strings); otherwise as warnings
  * @returns {{ violations: Array<{field:string, value:*, constraint:string, message:string, record:object}>, errors: string[] }}
  */
-export function validatePropertyConstraints(graphPayload, schema, { strict = false } = {}) {
-	const violations = [];
-	const errors = [];
+export interface ConstraintViolation {
+	field: string;
+	value: unknown;
+	constraint: string;
+	message: string;
+	record: object;
+}
+
+export function validatePropertyConstraints(
+	graphPayload: { nodes?: GraphNode[]; relations?: GraphRelation[] },
+	schema: GraphSchemaFile,
+	{ strict = false }: { strict?: boolean } = {},
+): { violations: ConstraintViolation[]; errors: string[] } {
+	const violations: ConstraintViolation[] = [];
+	const errors: string[] = [];
 
 	const nodeFieldMap = buildFieldMap(schema.nodeProperties?.fields);
 	const relationFieldMap = buildFieldMap(schema.relationshipProperties?.fields);
 
 	for (const node of graphPayload.nodes ?? []) {
 		for (const [fieldName, constraints] of nodeFieldMap) {
-			const value = node[fieldName];
+			const value = (node as unknown as Record<string, unknown>)[fieldName];
 			const result = checkConstraints(fieldName, value, constraints, node);
 			if (result) {
 				violations.push(result);
@@ -675,7 +819,7 @@ export function validatePropertyConstraints(graphPayload, schema, { strict = fal
 
 	for (const relation of graphPayload.relations ?? []) {
 		for (const [fieldName, constraints] of relationFieldMap) {
-			const value = relation[fieldName];
+			const value = (relation as unknown as Record<string, unknown>)[fieldName];
 			const result = checkConstraints(fieldName, value, constraints, relation);
 			if (result) {
 				violations.push(result);
@@ -689,8 +833,8 @@ export function validatePropertyConstraints(graphPayload, schema, { strict = fal
 	return { violations, errors };
 }
 
-function buildFieldMap(fields = []) {
-	const map = new Map();
+function buildFieldMap(fields: PropertyField[] = []): Map<string, PropertyConstraints> {
+	const map = new Map<string, PropertyConstraints>();
 	for (const field of fields) {
 		if (field.constraints && typeof field.constraints === "object" && Object.keys(field.constraints).length > 0) {
 			map.set(field.name, field.constraints);
@@ -699,7 +843,7 @@ function buildFieldMap(fields = []) {
 	return map;
 }
 
-function checkConstraints(fieldName, value, constraints, record) {
+function checkConstraints(fieldName: string, value: unknown, constraints: PropertyConstraints, record: object): ConstraintViolation | null {
 	if (constraints.pattern && value && !new RegExp(constraints.pattern).test(String(value))) {
 		return {
 			field: fieldName,
@@ -722,12 +866,13 @@ function checkConstraints(fieldName, value, constraints, record) {
 
 	// List fields (scope) are checked value by value.
 	const values = Array.isArray(value) ? value : [value];
-	if (constraints.allowedValues && Array.isArray(constraints.allowedValues) && value && values.some((item) => !constraints.allowedValues.includes(String(item)))) {
+	const allowedValues = constraints.allowedValues;
+	if (allowedValues && Array.isArray(allowedValues) && value && values.some((item) => !allowedValues.includes(String(item)))) {
 		return {
 			field: fieldName,
 			value,
-			constraint: `allowedValues: [${constraints.allowedValues.join(", ")}]`,
-			message: `Field "${fieldName}" value "${value}" is not in allowed values: ${constraints.allowedValues.join(", ")}.`,
+			constraint: `allowedValues: [${allowedValues.join(", ")}]`,
+			message: `Field "${fieldName}" value "${value}" is not in allowed values: ${allowedValues.join(", ")}.`,
 			record,
 		};
 	}
