@@ -48,38 +48,71 @@ export interface SearchStoreCapabilities {
 	vectorInspection?: boolean;
 }
 
+// expandFromNodes(): the start nodes (distance 0), every node reached within the depth (with its hop distance),
+// the relations traversed, and whether the node limit cut the expansion short.
+export interface ExpandedGraph {
+	nodes: (GraphNode & { distance: number })[];
+	relations: GraphRelation[];
+	truncated: boolean;
+}
+
+// runReadOnlyQuery(): at most `limit` rows of plain JSON values.
+export interface QueryRows {
+	columns: string[];
+	rows: Record<string, unknown>[];
+	truncated: boolean;
+}
+
+export interface TypeCount {
+	type: string;
+	count: number;
+}
+
+// Facts about the database for the admin overview; each store reports what it knows.
+export interface DatabaseInfo {
+	name?: string;
+	version?: string;
+	edition?: string;
+	database?: string;
+	nodesOutsideMindMesh?: number;
+	constraints?: Record<string, unknown>[];
+	indexes?: Record<string, unknown>[];
+}
+
 // The graph: the source of truth for nodes and relations.
 export interface GraphStore {
 	readonly capabilities: GraphStoreCapabilities;
-	verifyConnectivity(): Promise<unknown>;
+	verifyConnectivity(): Promise<void>;
 	// Deletes and upserts in one transaction; returns the stored records and the deleted ids.
 	applyGraph(graphPayload: GraphPayload): Promise<StoredGraph>;
 	getExistingNodeIds(nodeIds: string[]): Promise<string[]>;
 	getNodesByIds(nodeIds: string[]): Promise<GraphNode[]>;
 	getRelationsByIds(relationIds: string[]): Promise<GraphRelation[]>;
-	countByType(): Promise<unknown>;
-	expandFromNodes(nodeIds: string[], depth: number, options?: ExpandOptions): Promise<GraphSlice>;
-	// Capability "paths".
-	findPaths?(fromId: string, toId: string, options?: PathOptions): Promise<unknown>;
+	countByType(): Promise<{ nodeTypes: TypeCount[]; relationTypes: TypeCount[] }>;
+	expandFromNodes(nodeIds: string[], depth: number, options?: ExpandOptions): Promise<ExpandedGraph>;
+	// Capability "paths". Each path lists its nodes and relations in order.
+	findPaths?(fromId: string, toId: string, options?: PathOptions): Promise<GraphSlice[]>;
 	// Capability "cypher". Enforces read-only itself.
-	runReadOnlyQuery?(query: string, params?: Record<string, unknown>, options?: ReadOnlyQueryOptions): Promise<unknown>;
+	runReadOnlyQuery?(query: string, params?: Record<string, unknown>, options?: ReadOnlyQueryOptions): Promise<QueryRows>;
 	getGraphPreview(limit?: number): Promise<GraphSlice>;
 	getGraphSnapshot(limit?: number): Promise<GraphSlice>;
 	getRandomNode(): Promise<GraphNode | null>;
 	searchNodes(query: string, limit?: number, options?: { type?: string; scope?: ScopeInput }): Promise<GraphNode[]>;
 	getNode(nodeId: string): Promise<GraphNode | null>;
-	getNodeNeighborhood(nodeId: string, depth?: number): Promise<GraphSlice>;
+	getNodeNeighborhood(nodeId: string, depth?: number): Promise<ExpandedGraph>;
 	getRelationsForNode(nodeId: string): Promise<GraphRelation[]>;
 	getRelation(relationId: string): Promise<GraphRelation | null>;
 	upsertNode(node: GraphNode): Promise<GraphNode>;
-	deleteNode(nodeId: string): Promise<unknown>;
+	// Returns the ids of the relations deleted with the node.
+	deleteNode(nodeId: string): Promise<{ nodeId: string; relationIds: string[] }>;
 	upsertRelation(relation: GraphRelation, options?: { replaceId?: string }): Promise<GraphRelation>;
-	deleteRelation(relationId: string): Promise<unknown>;
+	deleteRelation(relationId: string): Promise<{ relationId: string }>;
 	// Maintenance (admin panel and CLIs).
-	deleteAllKnowledge(): Promise<unknown>;
-	restoreGraph(graph: { nodes?: GraphNode[]; relations?: GraphRelation[] }): Promise<unknown>;
-	listIds(): Promise<unknown>;
-	getDatabaseInfo(): Promise<unknown>;
+	deleteAllKnowledge(): Promise<{ deletedNodes: number; deletedRelations: number }>;
+	// Writes a backup into the emptied graph; returns what was stored.
+	restoreGraph(graph: { nodes?: GraphNode[]; relations?: GraphRelation[] }): Promise<GraphSlice>;
+	listIds(): Promise<{ nodeIds: string[]; relationIds: string[] }>;
+	getDatabaseInfo(): Promise<DatabaseInfo>;
 	close(): Promise<void>;
 }
 
@@ -110,7 +143,7 @@ export interface CollectionMatches {
 // Finds entry points by meaning: the node and relation search index, derived from the graph and rebuildable.
 export interface SearchStore {
 	readonly capabilities: SearchStoreCapabilities;
-	verifyConnectivity(): Promise<unknown>;
+	verifyConnectivity(): Promise<void>;
 	upsertGraphIndex(graph: GraphSlice): Promise<void>;
 	upsertNode(node: GraphNode): Promise<void>;
 	upsertRelation(relation: GraphRelation): Promise<void>;

@@ -1,26 +1,38 @@
-// @ts-nocheck
 import neo4j from "neo4j-driver";
+import type { Driver, Node, QueryResult, Relationship, SessionConfig } from "neo4j-driver";
+import type { Neo4jConfig } from "../../core/contracts/config.ts";
+import type { GraphNode, GraphPayload, GraphRelation, GraphSlice, StoredGraph } from "../../core/contracts/records.ts";
 import { parseScope, scopeByDimension, scopeFilterEntries } from "../../core/contracts/scope.ts";
+import type { ScopeInput } from "../../core/contracts/scope.ts";
+import type {
+	DatabaseInfo,
+	ExpandedGraph,
+	ExpandOptions,
+	GraphStore,
+	GraphStoreCapabilities,
+	PathOptions,
+	QueryRows,
+	ReadOnlyQueryOptions,
+	TypeCount,
+} from "../../core/contracts/stores.ts";
 
 // Upper bound on nodes returned by one expansion.
 const EXPANSION_NODE_LIMIT = 2000;
 
-function httpError(message, status) {
-	const error = new Error(message);
-	error.status = status;
-	return error;
+function httpError(message: string, status: number): Error & { status: number } {
+	return Object.assign(new Error(message), { status });
 }
 
 // Neo4j values as plain JSON: integers as numbers, nodes and relationships as their properties.
-function toPlainValue(value) {
+function toPlainValue(value: unknown): unknown {
 	if (neo4j.isInt(value)) {
 		return neo4j.integer.inSafeRange(value) ? neo4j.integer.toNumber(value) : neo4j.integer.toString(value);
 	}
 	if (neo4j.isNode(value)) {
-		return { labels: value.labels, ...toPlainValue(value.properties) };
+		return { labels: value.labels, ...(toPlainValue(value.properties) as Record<string, unknown>) };
 	}
 	if (neo4j.isRelationship(value)) {
-		return { type: value.type, ...toPlainValue(value.properties) };
+		return { type: value.type, ...(toPlainValue(value.properties) as Record<string, unknown>) };
 	}
 	if (neo4j.isPath(value)) {
 		return {
@@ -41,7 +53,7 @@ function toPlainValue(value) {
 	return value;
 }
 
-function formatNode(node) {
+function formatNode(node: Node): GraphNode {
 	return {
 		id: node.properties.id,
 		label: node.properties.label,
@@ -54,7 +66,7 @@ function formatNode(node) {
 	};
 }
 
-function formatRelationship(relationship) {
+function formatRelationship(relationship: Relationship): GraphRelation {
 	return {
 		id: relationship.properties.id,
 		sourceId: relationship.properties.sourceId,
@@ -68,7 +80,7 @@ function formatRelationship(relationship) {
 	};
 }
 
-function formatRelationshipWithEndpoints(relationship, sourceId, targetId) {
+function formatRelationshipWithEndpoints(relationship: Relationship, sourceId: string, targetId: string): GraphRelation {
 	return {
 		...formatRelationship(relationship),
 		sourceId,
@@ -76,29 +88,29 @@ function formatRelationshipWithEndpoints(relationship, sourceId, targetId) {
 	};
 }
 
-function compactString(value) {
+function compactString(value: unknown): string {
 	return String(value ?? "").trim();
 }
 
 // Cypher condition for the scope filter on the node or relation bound to `variable`. `parameter` holds
 // scopeFilterEntries() for that kind ("dimension:value", one per dimension; an empty list disables the filter).
 // Each filtered dimension matches when the item states no value for it or states the filtered one.
-function scopeCondition(variable, parameter = "nodeScopeFilter") {
+function scopeCondition(variable: string, parameter = "nodeScopeFilter"): string {
 	return `all(f IN $${parameter} WHERE f IN coalesce(${variable}.scope, []) OR none(s IN coalesce(${variable}.scope, []) WHERE split(s, ":")[0] = split(f, ":")[0]))`;
 }
 
 // Cypher expression for a payload apply: the dimensions `$scope` states replace the stored ones, the others are
 // kept (`$scopeDimensions` lists the stated dimensions).
-function mergedScope(variable) {
+function mergedScope(variable: string): string {
 	return `CASE WHEN size($scope) = 0 THEN ${variable}.scope ELSE [s IN coalesce(${variable}.scope, []) WHERE NOT split(s, ":")[0] IN $scopeDimensions] + $scope END`;
 }
 
-function scopeParameters(scope) {
+function scopeParameters(scope: ScopeInput): { scope: string[]; scopeDimensions: string[] } {
 	const entries = parseScope(scope);
 	return { scope: entries, scopeDimensions: [...scopeByDimension(entries).keys()] };
 }
 
-function sessionOptions(config) {
+function sessionOptions(config: Neo4jConfig): SessionConfig {
 	// Omitting the database uses the server's default database (the only user
 	// database on Community Edition).
 	if (!config.database || config.database === "neo4j") {
@@ -108,23 +120,32 @@ function sessionOptions(config) {
 	return { database: config.database };
 }
 
-export class Neo4jGraphStore {
-	// Optional features this store supports (src/core/contracts/stores.ts).
-	capabilities = Object.freeze({ cypher: true, paths: true });
+// Rows of plain values (SHOW CONSTRAINTS, SHOW INDEXES).
+function plainRows(result: QueryResult): Record<string, unknown>[] {
+	return result.records.map((record) => Object.fromEntries(record.keys.map((key) => [key, toPlainValue(record.get(key))])));
+}
 
-	constructor(config) {
+export class Neo4jGraphStore implements GraphStore {
+	// Optional features this store supports (src/core/contracts/stores.ts).
+	capabilities: GraphStoreCapabilities = Object.freeze({ cypher: true, paths: true });
+	config: Neo4jConfig;
+	driver: Driver;
+	sessionOptions: SessionConfig;
+	constraintsReady: Promise<void> | null = null;
+
+	constructor(config: Neo4jConfig) {
 		this.config = config;
 		this.driver = neo4j.driver(config.uri, neo4j.auth.basic(config.username, config.password));
 		this.sessionOptions = sessionOptions(config);
 	}
 
-	async verifyConnectivity() {
+	async verifyConnectivity(): Promise<void> {
 		await this.driver.verifyConnectivity();
 	}
 
 	// Uniqueness of the custom `id` is enforced by Neo4j constraints, created once per process before
 	// the first write. Requires Neo4j 5.23+ (calendar versions such as 2025.x count as newer).
-	ensureConstraints() {
+	ensureConstraints(): Promise<void> {
 		this.constraintsReady ??= this.createConstraints().catch((error) => {
 			this.constraintsReady = null;
 			throw error;
@@ -132,7 +153,7 @@ export class Neo4jGraphStore {
 		return this.constraintsReady;
 	}
 
-	async createConstraints() {
+	async createConstraints(): Promise<void> {
 		const session = this.driver.session(this.sessionOptions);
 
 		try {
@@ -147,7 +168,7 @@ export class Neo4jGraphStore {
 			try {
 				await session.run("CREATE CONSTRAINT knowledge_node_id IF NOT EXISTS FOR (n:KnowledgeNode) REQUIRE n.id IS UNIQUE");
 			} catch (error) {
-				throw new Error(`Could not enforce unique KnowledgeNode ids (duplicate ids may exist): ${error.message}`);
+				throw new Error(`Could not enforce unique KnowledgeNode ids (duplicate ids may exist): ${(error as Error).message}`);
 			}
 
 			await session.run("CREATE CONSTRAINT relates_to_id IF NOT EXISTS FOR ()-[r:RELATES_TO]-() REQUIRE r.id IS UNIQUE");
@@ -163,14 +184,14 @@ export class Neo4jGraphStore {
 	// upserts. Either everything is committed or nothing is. Deletes of items that are already gone are
 	// no-ops, so applying the same payload again is safe. Returns what Neo4j actually stored, so vector
 	// documents match the graph exactly (same as a reindex).
-	async applyGraph(graphPayload) {
+	async applyGraph(graphPayload: GraphPayload): Promise<StoredGraph> {
 		await this.ensureConstraints();
 		const session = this.driver.session(this.sessionOptions);
 		const now = new Date().toISOString();
-		const storedNodes = [];
-		const storedRelations = [];
-		const deletedNodeIds = new Set();
-		const deletedRelationIds = new Set();
+		const storedNodes: GraphNode[] = [];
+		const storedRelations: GraphRelation[] = [];
+		const deletedNodeIds = new Set<string>();
+		const deletedRelationIds = new Set<string>();
 
 		try {
 			await session.executeWrite(async (tx) => {
@@ -253,9 +274,7 @@ export class Neo4jGraphStore {
 					);
 					// Endpoints are checked before apply; a missing one here means the graph changed meanwhile.
 					if (relationResult.records.length === 0) {
-						const error = new Error(`Relation ${relation.sourceId} -> ${relation.targetId} was not stored: an endpoint node does not exist.`);
-						error.status = 409;
-						throw error;
+						throw httpError(`Relation ${relation.sourceId} -> ${relation.targetId} was not stored: an endpoint node does not exist.`, 409);
 					}
 					storedRelations.push(...relationResult.records.map((record) => (
 						formatRelationshipWithEndpoints(record.get("r"), record.get("sourceId"), record.get("targetId"))
@@ -279,7 +298,7 @@ export class Neo4jGraphStore {
 	// every node within `depth` hops (each with its hop `distance`), and every relation traversed.
 	// Options (explore_graph): direction "both" | "out" | "in", relationTypes, nodeTypes, limit (max nodes),
 	// scope (a scope filter: neighbours and relations that fail it are not followed).
-	async expandFromNodes(nodeIds, depth, { direction = "both", relationTypes = [], nodeTypes = [], limit = EXPANSION_NODE_LIMIT, scope = "" } = {}) {
+	async expandFromNodes(nodeIds: string[], depth: number, { direction = "both", relationTypes = [], nodeTypes = [], limit = EXPANSION_NODE_LIMIT, scope = "" }: ExpandOptions = {}): Promise<ExpandedGraph> {
 		const safeDepth = Math.max(0, Math.min(Number(depth) || 0, 8));
 		const ids = [...new Set((nodeIds ?? []).filter(Boolean))];
 		const pattern = direction === "out"
@@ -288,8 +307,8 @@ export class Neo4jGraphStore {
 				? "(n)<-[r:RELATES_TO]-(m:KnowledgeNode)"
 				: "(n)-[r:RELATES_TO]-(m:KnowledgeNode)";
 		const session = this.driver.session(this.sessionOptions);
-		const nodes = new Map();
-		const relations = new Map();
+		const nodes = new Map<string, GraphNode & { distance: number }>();
+		const relations = new Map<string, GraphRelation>();
 		let truncated = false;
 
 		try {
@@ -318,7 +337,7 @@ export class Neo4jGraphStore {
 						{ frontier, relationTypes, nodeTypes, nodeScopeFilter: scopeFilterEntries(scope, "node"), relationScopeFilter: scopeFilterEntries(scope, "relation") },
 					),
 				);
-				const next = [];
+				const next: string[] = [];
 				for (const record of hopResult.records) {
 					const neighbour = formatNode(record.get("m"));
 					if (!nodes.has(neighbour.id)) {
@@ -342,7 +361,7 @@ export class Neo4jGraphStore {
 	}
 
 	// Shortest paths between two nodes, in either direction, up to maxDepth (1..6) relations.
-	async findPaths(fromId, toId, { maxDepth = 4, relationTypes = [], limit = 5 } = {}) {
+	async findPaths(fromId: string, toId: string, { maxDepth = 4, relationTypes = [], limit = 5 }: PathOptions = {}): Promise<GraphSlice[]> {
 		const depth = Math.max(1, Math.min(Number(maxDepth) || 4, 6));
 		const session = this.driver.session(this.sessionOptions);
 
@@ -362,8 +381,9 @@ export class Neo4jGraphStore {
 			);
 
 			return result.records.map((record) => ({
-				nodes: record.get("pathNodes").map(formatNode),
-				relations: record.get("pathRelations").map((item) => formatRelationshipWithEndpoints(item.relationship, item.sourceId, item.targetId)),
+				nodes: (record.get("pathNodes") as Node[]).map(formatNode),
+				relations: (record.get("pathRelations") as { relationship: Relationship; sourceId: string; targetId: string }[])
+					.map((item) => formatRelationshipWithEndpoints(item.relationship, item.sourceId, item.targetId)),
 			}));
 		} finally {
 			await session.close();
@@ -372,7 +392,7 @@ export class Neo4jGraphStore {
 
 	// Runs an agent's Cypher only if Neo4j itself reports it as read-only (EXPLAIN query type "r"), in a read
 	// transaction with a timeout, returning at most `limit` rows as plain JSON values.
-	async runReadOnlyQuery(cypher, params = {}, { limit = 100, timeoutMs = 10000 } = {}) {
+	async runReadOnlyQuery(cypher: string, params: Record<string, unknown> = {}, { limit = 100, timeoutMs = 10000 }: ReadOnlyQueryOptions = {}): Promise<QueryRows> {
 		const text = String(cypher ?? "").trim();
 		if (!text) {
 			throw httpError("A Cypher query is required.", 400);
@@ -387,11 +407,11 @@ export class Neo4jGraphStore {
 
 		const session = this.driver.session({ ...this.sessionOptions, defaultAccessMode: neo4j.session.READ });
 		try {
-			let plan;
+			let plan: QueryResult;
 			try {
 				plan = await session.run(`EXPLAIN ${text}`, params);
 			} catch (error) {
-				throw httpError(`Invalid Cypher: ${error.message}`, 400);
+				throw httpError(`Invalid Cypher: ${(error as Error).message}`, 400);
 			}
 			const queryType = plan.summary.queryType;
 			if (queryType !== "r") {
@@ -400,7 +420,7 @@ export class Neo4jGraphStore {
 
 			return await session.executeRead(async (tx) => {
 				const result = tx.run(text, params);
-				const rows = [];
+				const rows: Record<string, unknown>[] = [];
 				let truncated = false;
 				for await (const record of result) {
 					if (rows.length >= limit) {
@@ -409,14 +429,14 @@ export class Neo4jGraphStore {
 					}
 					rows.push(Object.fromEntries(record.keys.map((key) => [key, toPlainValue(record.get(key))])));
 				}
-				return { columns: rows.length > 0 ? Object.keys(rows[0]) : [], rows, truncated };
+				return { columns: rows[0] ? Object.keys(rows[0]) : [], rows, truncated };
 			}, { timeout: timeoutMs });
 		} finally {
 			await session.close();
 		}
 	}
 
-	async getGraphPreview(limit = 150) {
+	async getGraphPreview(limit = 150): Promise<GraphSlice> {
 		const session = this.driver.session(this.sessionOptions);
 		const safeLimit = Math.max(1, Math.min(Number(limit) || 150, 500));
 
@@ -451,7 +471,7 @@ export class Neo4jGraphStore {
 		}
 	}
 
-	async getGraphSnapshot(limit = 5000) {
+	async getGraphSnapshot(limit = 5000): Promise<GraphSlice> {
 		const session = this.driver.session(this.sessionOptions);
 		const safeLimit = Math.max(1, Math.min(Number(limit) || 5000, 10000));
 
@@ -486,7 +506,7 @@ export class Neo4jGraphStore {
 		}
 	}
 
-	async getRandomNode() {
+	async getRandomNode(): Promise<GraphNode | null> {
 		const session = this.driver.session(this.sessionOptions);
 
 		try {
@@ -508,7 +528,7 @@ export class Neo4jGraphStore {
 	}
 
 	// Case-insensitive substring match on id, label, name, type, and description; exact label/name matches first.
-	async searchNodes(query, limit = 20, { type = "", scope = "" } = {}) {
+	async searchNodes(query: string, limit = 20, { type = "", scope = "" }: { type?: string; scope?: ScopeInput } = {}): Promise<GraphNode[]> {
 		const session = this.driver.session(this.sessionOptions);
 		const text = compactString(query).toLowerCase();
 		const safeLimit = Math.max(1, Math.min(Number(limit) || 20, 100));
@@ -551,7 +571,7 @@ export class Neo4jGraphStore {
 		}
 	}
 
-	async getNodesByIds(nodeIds) {
+	async getNodesByIds(nodeIds: string[]): Promise<GraphNode[]> {
 		const ids = [...new Set((nodeIds ?? []).filter(Boolean))];
 		if (ids.length === 0) {
 			return [];
@@ -570,7 +590,7 @@ export class Neo4jGraphStore {
 		}
 	}
 
-	async getRelationsByIds(relationIds) {
+	async getRelationsByIds(relationIds: string[]): Promise<GraphRelation[]> {
 		const ids = [...new Set((relationIds ?? []).filter(Boolean))];
 		if (ids.length === 0) {
 			return [];
@@ -597,7 +617,7 @@ export class Neo4jGraphStore {
 	}
 
 	// How many nodes use each node type and how many relations use each relation type.
-	async countByType() {
+	async countByType(): Promise<{ nodeTypes: TypeCount[]; relationTypes: TypeCount[] }> {
 		const session = this.driver.session(this.sessionOptions);
 
 		try {
@@ -607,7 +627,7 @@ export class Neo4jGraphStore {
 			const relationResult = await session.executeRead((tx) =>
 				tx.run("MATCH ()-[r:RELATES_TO]->() RETURN r.relation AS type, count(r) AS count ORDER BY count DESC, type ASC"),
 			);
-			const rows = (result) => result.records.map((record) => ({
+			const rows = (result: QueryResult): TypeCount[] => result.records.map((record) => ({
 				type: record.get("type") ?? "",
 				count: neo4j.integer.toNumber(record.get("count")),
 			}));
@@ -620,7 +640,7 @@ export class Neo4jGraphStore {
 
 	// Admin wipe: deletes every KnowledgeNode and its relations (MindMesh's data only; other labels in the
 	// same database are left alone), in batches so a large graph does not need one huge transaction.
-	async deleteAllKnowledge() {
+	async deleteAllKnowledge(): Promise<{ deletedNodes: number; deletedRelations: number }> {
 		await this.ensureConstraints();
 		const session = this.driver.session(this.sessionOptions);
 
@@ -633,8 +653,8 @@ export class Neo4jGraphStore {
 			await session.run("MATCH (n:KnowledgeNode) CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 1000 ROWS");
 			const record = before.records[0];
 			return {
-				deletedNodes: neo4j.integer.toNumber(record.get("nodes")),
-				deletedRelations: neo4j.integer.toNumber(record.get("relations")),
+				deletedNodes: record ? neo4j.integer.toNumber(record.get("nodes")) : 0,
+				deletedRelations: record ? neo4j.integer.toNumber(record.get("relations")) : 0,
 			};
 		} finally {
 			await session.close();
@@ -643,7 +663,7 @@ export class Neo4jGraphStore {
 
 	// Admin restore into an emptied graph: writes nodes and relations exactly as backed up, timestamps included,
 	// in one transaction, so a failed restore leaves the graph empty instead of half written.
-	async restoreGraph({ nodes = [], relations = [] }) {
+	async restoreGraph({ nodes = [], relations = [] }: { nodes?: GraphNode[]; relations?: GraphRelation[] }): Promise<GraphSlice> {
 		await this.ensureConstraints();
 		const session = this.driver.session(this.sessionOptions);
 		const nodeRows = nodes.map((node) => ({
@@ -712,7 +732,7 @@ export class Neo4jGraphStore {
 	}
 
 	// Every node and relation id, for the admin consistency check against the vector index.
-	async listIds() {
+	async listIds(): Promise<{ nodeIds: string[]; relationIds: string[] }> {
 		const session = this.driver.session(this.sessionOptions);
 
 		try {
@@ -728,7 +748,7 @@ export class Neo4jGraphStore {
 	}
 
 	// Version, edition, database, data outside MindMesh, constraints, and indexes, for the admin overview.
-	async getDatabaseInfo() {
+	async getDatabaseInfo(): Promise<DatabaseInfo> {
 		const session = this.driver.session(this.sessionOptions);
 
 		try {
@@ -736,14 +756,14 @@ export class Neo4jGraphStore {
 			const other = (await session.run("MATCH (n) WHERE NOT n:KnowledgeNode RETURN count(n) AS count")).records[0];
 			const constraints = await session.run("SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties RETURN name, type, entityType, labelsOrTypes, properties");
 			const indexes = await session.run("SHOW INDEXES YIELD name, type, state, entityType, labelsOrTypes, properties RETURN name, type, state, entityType, labelsOrTypes, properties");
-			const rows = (result) => result.records.map((record) => Object.fromEntries(record.keys.map((key) => [key, toPlainValue(record.get(key))])));
+			const rows = plainRows;
 
 			return {
 				name: component?.get("name") ?? "",
 				version: component?.get("version") ?? "",
 				edition: component?.get("edition") ?? "",
 				database: this.config.database || "(default)",
-				nodesOutsideMindMesh: neo4j.integer.toNumber(other.get("count")),
+				nodesOutsideMindMesh: other ? neo4j.integer.toNumber(other.get("count")) : 0,
 				constraints: rows(constraints),
 				indexes: rows(indexes),
 			};
@@ -752,7 +772,7 @@ export class Neo4jGraphStore {
 		}
 	}
 
-	async getNode(nodeId) {
+	async getNode(nodeId: string): Promise<GraphNode | null> {
 		const session = this.driver.session(this.sessionOptions);
 
 		try {
@@ -766,7 +786,7 @@ export class Neo4jGraphStore {
 		}
 	}
 
-	async getExistingNodeIds(nodeIds) {
+	async getExistingNodeIds(nodeIds: string[]): Promise<string[]> {
 		const ids = [...new Set((nodeIds ?? []).filter(Boolean))];
 		if (ids.length === 0) {
 			return [];
@@ -785,11 +805,11 @@ export class Neo4jGraphStore {
 		}
 	}
 
-	async getNodeNeighborhood(nodeId, depth = 1) {
+	async getNodeNeighborhood(nodeId: string, depth = 1): Promise<ExpandedGraph> {
 		return this.expandFromNodes([nodeId], depth);
 	}
 
-	async getRelationsForNode(nodeId) {
+	async getRelationsForNode(nodeId: string): Promise<GraphRelation[]> {
 		const session = this.driver.session(this.sessionOptions);
 
 		try {
@@ -815,7 +835,7 @@ export class Neo4jGraphStore {
 		}
 	}
 
-	async getRelation(relationId) {
+	async getRelation(relationId: string): Promise<GraphRelation | null> {
 		const session = this.driver.session(this.sessionOptions);
 
 		try {
@@ -833,14 +853,14 @@ export class Neo4jGraphStore {
 				return null;
 			}
 
-			const record = result.records[0];
+			const record = result.records[0]!;
 			return formatRelationshipWithEndpoints(record.get("relationship"), record.get("sourceId"), record.get("targetId"));
 		} finally {
 			await session.close();
 		}
 	}
 
-	async upsertNode(node) {
+	async upsertNode(node: GraphNode): Promise<GraphNode> {
 		await this.ensureConstraints();
 		const session = this.driver.session(this.sessionOptions);
 		const now = new Date().toISOString();
@@ -871,13 +891,13 @@ export class Neo4jGraphStore {
 				),
 			);
 
-			return formatNode(result.records[0].get("n"));
+			return formatNode(result.records[0]!.get("n"));
 		} finally {
 			await session.close();
 		}
 	}
 
-	async deleteNode(nodeId) {
+	async deleteNode(nodeId: string): Promise<{ nodeId: string; relationIds: string[] }> {
 		const session = this.driver.session(this.sessionOptions);
 
 		try {
@@ -896,7 +916,7 @@ export class Neo4jGraphStore {
 
 			return {
 				nodeId,
-				relationIds: [...new Set((result.records[0]?.get("relationIds") ?? []).filter(Boolean))],
+				relationIds: [...new Set(((result.records[0]?.get("relationIds") ?? []) as string[]).filter(Boolean))],
 			};
 		} finally {
 			await session.close();
@@ -906,7 +926,7 @@ export class Neo4jGraphStore {
 	// Writes the relation exactly as given. With `replaceId` (a direct edit that changed the relation's id),
 	// the old relation is deleted in the same transaction, so a failed write never loses it. The earliest
 	// createdAt of the replaced relations is kept.
-	async upsertRelation(relation, { replaceId = "" } = {}) {
+	async upsertRelation(relation: GraphRelation, { replaceId = "" }: { replaceId?: string } = {}): Promise<GraphRelation> {
 		await this.ensureConstraints();
 		const session = this.driver.session(this.sessionOptions);
 		const now = new Date().toISOString();
@@ -951,20 +971,18 @@ export class Neo4jGraphStore {
 				),
 			);
 
-			if (result.records.length === 0) {
-				const error = new Error("Source or target node was not found.");
-				error.status = 404;
-				throw error;
+			const record = result.records[0];
+			if (!record) {
+				throw httpError("Source or target node was not found.", 404);
 			}
 
-			const record = result.records[0];
 			return formatRelationshipWithEndpoints(record.get("relationship"), record.get("sourceId"), record.get("targetId"));
 		} finally {
 			await session.close();
 		}
 	}
 
-	async deleteRelation(relationId) {
+	async deleteRelation(relationId: string): Promise<{ relationId: string }> {
 		const session = this.driver.session(this.sessionOptions);
 
 		try {
@@ -980,9 +998,7 @@ export class Neo4jGraphStore {
 			);
 
 			if (result.records.length === 0) {
-				const error = new Error("Relation was not found.");
-				error.status = 404;
-				throw error;
+				throw httpError("Relation was not found.", 404);
 			}
 
 			return { relationId };
@@ -991,7 +1007,7 @@ export class Neo4jGraphStore {
 		}
 	}
 
-	async smokeTest() {
+	async smokeTest(): Promise<void> {
 		const session = this.driver.session(this.sessionOptions);
 		const id = `node:kg_poc_smoke_${Date.now()}`;
 
@@ -1029,7 +1045,7 @@ export class Neo4jGraphStore {
 		}
 	}
 
-	async close() {
+	async close(): Promise<void> {
 		await this.driver.close();
 	}
 }

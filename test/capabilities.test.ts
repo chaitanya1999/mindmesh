@@ -21,7 +21,10 @@ async function mcpClient(services: Awaited<ReturnType<typeof createTestServices>
 }
 
 describe("storeCapabilities", () => {
-	const method = async () => [];
+	// Only its presence counts; it is never called.
+	const method = async (): Promise<never> => {
+		throw new Error("not called");
+	};
 
 	it("counts a feature only when the store declares it and has its methods", () => {
 		const graph = { capabilities: { cypher: true, paths: true }, runReadOnlyQuery: method, findPaths: method };
