@@ -1,11 +1,12 @@
-import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "./graphPayload.js";
+// @ts-nocheck
+import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "./graphPayload.ts";
 import { extractGraph } from "../llm/llmRequests.ts";
 import { toSnakeCase } from "../../shared/text.ts";
-import { resolveGraphPayload } from "./graphResolution.js";
-import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.js";
-import { buildExtractionPrompt } from "../prompts/promptRegistry.js";
-import { formatExtractionGraphContext } from "../rag/graphContext.js";
-import { loadGraphSchema } from "../schema/graphSchema.js";
+import { resolveGraphPayload } from "./graphResolution.ts";
+import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.ts";
+import { buildExtractionPrompt } from "../prompts/promptRegistry.ts";
+import { formatExtractionGraphContext } from "../rag/graphContext.ts";
+import { loadGraphSchema } from "../schema/graphSchema.ts";
 import { formatScope, normalizeScopeFilter } from "../contracts/scope.ts";
 
 function previewText(value, maxLength = 180) {

@@ -2,12 +2,12 @@ import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import multer from "multer";
-import { getConfig, describeRuntime } from "../../core/config.js";
-import { buildTriplets } from "../../core/proposals/hitlService.js";
+import { getConfig, describeRuntime } from "../../core/config.ts";
+import { buildTriplets } from "../../core/proposals/hitlService.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.js";
 import { isMainModule } from "../../shared/process.ts";
 import { registerAdminRoutes } from "./adminRoutes.js";
-import { readEditableGraphSchema, saveEditableGraphSchema } from "../../core/schema/graphSchema.js";
+import { readEditableGraphSchema, saveEditableGraphSchema } from "../../core/schema/graphSchema.ts";
 import { getScopeSettings } from "../../core/contracts/scope.ts";
 
 // HTTP layer only: request parsing, file uploads, and response shapes. HITL decisions live in HitlService,

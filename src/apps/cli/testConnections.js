@@ -1,4 +1,4 @@
-import { getConfig, describeRuntime } from "../../core/config.js";
+import { getConfig, describeRuntime } from "../../core/config.ts";
 import { createGraphStore } from "../../adapters/neo4j/providerFactory.ts";
 import { createVectorStore } from "../../adapters/chroma/providerFactory.ts";
 

@@ -1,16 +1,16 @@
-import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, validatePropertyConstraints } from "../src/core/ingestion/graphPayload.js";
-import { resolveGraphPayload } from "../src/core/ingestion/graphResolution.js";
+import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, validatePropertyConstraints } from "../src/core/ingestion/graphPayload.ts";
+import { resolveGraphPayload } from "../src/core/ingestion/graphResolution.ts";
 import { ChromaVectorStore } from "../src/adapters/chroma/chromaVectorStore.ts";
-import { formatFieldGuidance, formatSchemaCatalog } from "../src/core/schema/graphSchema.js";
-import { IngestionService } from "../src/core/ingestion/ingestionService.js";
-import { HitlService } from "../src/core/proposals/hitlService.js";
-import { countReviewSignals } from "../src/core/ingestion/reviewSignals.js";
+import { formatFieldGuidance, formatSchemaCatalog } from "../src/core/schema/graphSchema.ts";
+import { IngestionService } from "../src/core/ingestion/ingestionService.ts";
+import { HitlService } from "../src/core/proposals/hitlService.ts";
+import { countReviewSignals } from "../src/core/ingestion/reviewSignals.ts";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { applyPlaceholders, getConfig, readReplacementsFile } from "../src/core/config.js";
-import { buildExtractionPrompt, loadPrompts } from "../src/core/prompts/promptRegistry.js";
-import { formatExtractionGraphContext } from "../src/core/rag/graphContext.js";
+import { applyPlaceholders, getConfig, readReplacementsFile } from "../src/core/config.ts";
+import { buildExtractionPrompt, loadPrompts } from "../src/core/prompts/promptRegistry.ts";
+import { formatExtractionGraphContext } from "../src/core/rag/graphContext.ts";
 import { buildOllamaMessages, extractOllamaText, OllamaProvider } from "../src/adapters/llm/ollamaProvider.ts";
 import { buildHubMessages, extractHubChatContent } from "../src/adapters/llm/hubChatProvider.ts";
 

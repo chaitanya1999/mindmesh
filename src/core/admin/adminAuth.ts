@@ -1,3 +1,4 @@
+// @ts-nocheck
 import crypto from "node:crypto";
 
 // Admin panel authentication. Only a scrypt hash of the password is stored (config.json `admin.passwordHash`,

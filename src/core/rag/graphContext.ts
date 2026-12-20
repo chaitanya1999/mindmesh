@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { formatScope } from "../contracts/scope.ts";
 
 // "bu:electrical,roofing;module:warranty", the record form.

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { AdminSessions, hashPassword, verifyPassword } from "../src/core/admin/adminAuth.js";
+import { AdminSessions, hashPassword, verifyPassword } from "../src/core/admin/adminAuth.ts";
 import { createApp } from "../src/apps/api/server.js";
 import { createTestServices, node, records, relation } from "./helpers/testServices.js";
 

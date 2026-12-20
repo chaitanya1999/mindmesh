@@ -1,8 +1,9 @@
-import { formatGraphContext } from "./graphContext.js";
-import { createDebugLogger } from "../logging/debugLogger.js";
-import { loadGraphSchema } from "../schema/graphSchema.js";
+// @ts-nocheck
+import { formatGraphContext } from "./graphContext.ts";
+import { createDebugLogger } from "../logging/debugLogger.ts";
+import { loadGraphSchema } from "../schema/graphSchema.ts";
 import { normalizeScopeFilter } from "../contracts/scope.ts";
-import { buildAnswerSystemPrompt } from "../prompts/promptRegistry.js";
+import { buildAnswerSystemPrompt } from "../prompts/promptRegistry.ts";
 import { generateAnswer } from "../llm/llmRequests.ts";
 
 function formatConversationHistory(messages) {

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { generateAnswer } from "../llm/llmRequests.ts";
 
 const JOB_TYPES = new Set(["scanner", "nugget"]);

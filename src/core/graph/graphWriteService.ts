@@ -1,4 +1,5 @@
-import { resolveGraphPayload } from "../ingestion/graphResolution.js";
+// @ts-nocheck
+import { resolveGraphPayload } from "../ingestion/graphResolution.ts";
 
 // The one gate for graph writes. Every change to Neo4j goes through here, followed by the matching Chroma
 // vector update, so the two stores stay in step. Callers decide *whether* something may be written

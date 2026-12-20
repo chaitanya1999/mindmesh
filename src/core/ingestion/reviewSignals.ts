@@ -1,3 +1,4 @@
+// @ts-nocheck
 const AMBIGUITY_PATTERN = /\bAMBIGUITY\s*:/i;
 const CONTRADICTION_PATTERN = /\bCONTRADICTION\s*:/i;
 

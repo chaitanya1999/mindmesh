@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Checks a normalized payload against the graph. normalizeGraphPayload() sees only the payload and the
 // schema; this step knows which nodes already exist, so it enforces the rules that need the graph:
 // - a relation never creates a node: each endpoint must have a node record in the payload or already

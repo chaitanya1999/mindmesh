@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { getConfig, describeRuntime } from "../../core/config.js";
+import { getConfig, describeRuntime } from "../../core/config.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.js";
 
 function parseLimit(argv) {

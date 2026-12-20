@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { hashPassword } from "../../src/core/admin/adminAuth.js";
+import { hashPassword } from "../../src/core/admin/adminAuth.ts";
 import { createMindMesh } from "../../src/bootstrap/createMindMesh.js";
 import { MemoryGraphStore, createMemoryVectorStore } from "./memoryStores.js";
 

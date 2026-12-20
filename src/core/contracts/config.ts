@@ -1,4 +1,4 @@
-// The shape of config.json after its placeholders are resolved (src/core/config.js). README "Configuration"
+// The shape of config.json after its placeholders are resolved (src/core/config.ts). README "Configuration"
 // describes each setting; config.example.json shows every key. Provider sections are optional: only the
 // configured provider's section is read.
 

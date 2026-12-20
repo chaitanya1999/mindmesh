@@ -1,6 +1,6 @@
 // What core expects from the model providers (src/adapters/llm, src/adapters/embedding).
 
-// The debug log a request may write to (core/logging/debugLogger.js).
+// The debug log a request may write to (core/logging/debugLogger.ts).
 export interface DebugLogger {
 	section(title: string, body: unknown): void;
 	[key: string]: unknown;

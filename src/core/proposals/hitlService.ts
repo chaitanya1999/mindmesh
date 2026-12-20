@@ -1,11 +1,12 @@
+// @ts-nocheck
 import crypto from "node:crypto";
-import { GraphWriteService } from "../graph/graphWriteService.js";
-import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "../ingestion/graphPayload.js";
+import { GraphWriteService } from "../graph/graphWriteService.ts";
+import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "../ingestion/graphPayload.ts";
 import { toSnakeCase } from "../../shared/text.ts";
-import { resolveGraphPayload } from "../ingestion/graphResolution.js";
-import { countReviewSignals, reviewReasons } from "../ingestion/reviewSignals.js";
-import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.js";
-import { buildApprovalSchema, loadGraphSchema, mergeSchemaTypes, nodeNamePrefix, withNamePrefix } from "../schema/graphSchema.js";
+import { resolveGraphPayload } from "../ingestion/graphResolution.ts";
+import { countReviewSignals, reviewReasons } from "../ingestion/reviewSignals.ts";
+import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.ts";
+import { buildApprovalSchema, loadGraphSchema, mergeSchemaTypes, nodeNamePrefix, withNamePrefix } from "../schema/graphSchema.ts";
 import { matchesScope, mergeScope, normalizeScopeFilter, parseScope, scopeDimensions, scopeEnabled, scopeProblems } from "../contracts/scope.ts";
 
 // Human-in-the-loop: decides whether a change may enter the graph, and keeps the proposals for the ones that

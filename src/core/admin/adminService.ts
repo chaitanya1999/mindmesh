@@ -1,6 +1,7 @@
-import { describeRuntime } from "../config.js";
+// @ts-nocheck
+import { describeRuntime } from "../config.ts";
 import { requireCapability, storeCapabilities } from "../capabilities.ts";
-import { normalizeEditableGraphSchema, readEditableGraphSchema, saveEditableGraphSchema } from "../schema/graphSchema.js";
+import { normalizeEditableGraphSchema, readEditableGraphSchema, saveEditableGraphSchema } from "../schema/graphSchema.ts";
 
 // Admin panel logic: overview, consistency check and repair, backup, wipes, reindex, and trial queries.
 // Access control (session; password re-entry and the confirmation word for wipes) is enforced by the routes in

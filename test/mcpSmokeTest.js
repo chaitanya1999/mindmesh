@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { getConfig } from "../src/core/config.js";
+import { getConfig } from "../src/core/config.ts";
 import { createGraphStore } from "../src/adapters/neo4j/providerFactory.ts";
 import { createVectorStore } from "../src/adapters/chroma/providerFactory.ts";
 
