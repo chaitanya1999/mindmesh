@@ -11,7 +11,7 @@ import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./hel
 const GUIDANCE = ["The project is a made-up field-service app.", "Business units are service trades."];
 const GUIDED_SCHEMA = { ...TEST_SCHEMA, projectGuidance: GUIDANCE };
 
-const services = createTestServices({ mode: "hitl" });
+const services = await createTestServices({ mode: "hitl" });
 const writeSchema = (schema) => fs.writeFileSync(services.schemaPath, `${JSON.stringify(schema, null, "\t")}\n`);
 let http;
 

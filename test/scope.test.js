@@ -26,7 +26,7 @@ const SCOPED_SCHEMA = {
 	relationshipProperties: { fields: [SCOPE_FIELD] },
 };
 
-const services = createTestServices({ mode: "auto", scope: { nodes: true, relations: true } });
+const services = await createTestServices({ mode: "auto", scope: { nodes: true, relations: true } });
 const writeScopedSchema = () => fs.writeFileSync(services.schemaPath, `${JSON.stringify(SCOPED_SCHEMA, null, "\t")}\n`);
 writeScopedSchema();
 const client = new Client({ name: "mindmesh-test", version: "0.0.0" });

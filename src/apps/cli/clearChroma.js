@@ -1,5 +1,5 @@
-import { AdminClient, ChromaClient } from "chromadb";
 import { getConfig, describeRuntime } from "../../core/config.js";
+import { createMindMesh } from "../../bootstrap/createMindMesh.js";
 
 function parseArgs(argv) {
 	return {
@@ -9,108 +9,22 @@ function parseArgs(argv) {
 	};
 }
 
-function chromaConnection(config) {
-	const url = new URL(config.vector.chroma.path);
-
-	return {
-		host: url.hostname,
-		port: Number(url.port || (url.protocol === "https:" ? 443 : 80)),
-		ssl: url.protocol === "https:",
-	};
-}
-
-async function ignoreAlreadyExists(operation) {
-	try {
-		await operation();
-	} catch (error) {
-		const message = String(error?.message ?? "").toLowerCase();
-		if (!message.includes("already") && !message.includes("exists") && !message.includes("unique")) {
-			throw error;
-		}
-	}
-}
-
-async function ensureTenantAndDatabase(adminClient, { tenant, database }) {
-	await ignoreAlreadyExists(() => adminClient.createTenant({ name: tenant }));
-	await ignoreAlreadyExists(() => adminClient.createDatabase({ name: database, tenant }));
-}
-
-async function deleteAllCollectionsInDatabase(connection, { tenant, database }) {
-	const client = new ChromaClient({
-		...connection,
-		tenant,
-		database,
-	});
-	const collections = await client.listCollections({ limit: 1000, offset: 0 });
-
-	for (const collection of collections) {
-		await client.deleteCollection({ name: collection.name });
-		console.log(`Deleted collection ${tenant}/${database}/${collection.name}`);
-	}
-
-	return collections.length;
-}
-
-function isNotFound(error) {
-	const message = String(error?.message ?? "").toLowerCase();
-	return error?.name === "ChromaNotFoundError"
-		|| message.includes("does not exist")
-		|| message.includes("not found");
-}
-
-async function deleteConfiguredCollections(client, config) {
-	const collectionNames = [
-		config.vector.chroma.nodeCollection,
-		config.vector.chroma.relationCollection,
-		config.vector.chroma.hitlCollection,
-	];
-	let deletedCount = 0;
-
-	for (const name of collectionNames) {
-		try {
-			await client.deleteCollection({ name });
-			deletedCount += 1;
-			console.log(`Deleted collection ${name}`);
-		} catch (error) {
-			if (!isNotFound(error)) {
-				throw error;
-			}
-
-			console.log(`Collection ${name} did not exist; skipped.`);
-		}
-	}
-
-	return deletedCount;
-}
-
-async function deleteDatabasesForTenant(adminClient, connection, tenant, keepDatabase) {
-	const databases = await adminClient.listDatabases({ tenant, limit: 1000, offset: 0 });
-
-	for (const database of databases) {
-		const databaseName = database.name;
-
-		if (databaseName === keepDatabase) {
-			await deleteAllCollectionsInDatabase(connection, { tenant, database: databaseName });
-			continue;
-		}
-
-		await adminClient.deleteDatabase({ name: databaseName, tenant });
-		console.log(`Deleted database ${tenant}/${databaseName}`);
-	}
-}
-
 async function main() {
 	const options = parseArgs(process.argv.slice(2));
 	const config = getConfig();
-	const connection = chromaConnection(config);
-	const tenant = config.vector.chroma.tenant;
-	const database = config.vector.chroma.database;
 
 	console.log("MindMesh Chroma clear");
 	console.log(JSON.stringify({
 		...describeRuntime(config),
 		mode: options.deleteDatabases ? "delete-databases" : options.reset ? "reset" : "collections",
 	}, null, 2));
+
+	if (config.vector.provider !== "chroma") {
+		console.log("");
+		console.log(`This command clears Chroma; the configured vector provider is "${config.vector.provider}".`);
+		process.exitCode = 1;
+		return;
+	}
 
 	if (!options.yes) {
 		console.log("");
@@ -123,31 +37,34 @@ async function main() {
 		return;
 	}
 
-	if (options.deleteDatabases) {
-		const adminClient = new AdminClient(connection);
-		await deleteDatabasesForTenant(adminClient, connection, tenant, database);
-		await ensureTenantAndDatabase(adminClient, { tenant, database });
-		console.log(`Chroma databases cleared for tenant ${tenant}. Kept/recreated ${database}.`);
-		return;
+	const services = await createMindMesh(config, { withLlm: false });
+	const { tenant, database } = config.vector.chroma;
+
+	try {
+		if (options.deleteDatabases) {
+			const { deletedDatabases, emptiedCollections } = await services.vectorStore.deleteOtherDatabases();
+			deletedDatabases.forEach((name) => console.log(`Deleted database ${tenant}/${name}`));
+			emptiedCollections.forEach((name) => console.log(`Deleted collection ${tenant}/${database}/${name}`));
+			console.log(`Chroma databases cleared for tenant ${tenant}. Kept/recreated ${database}.`);
+			return;
+		}
+
+		if (options.reset) {
+			await services.vectorStore.resetServer();
+			console.log("Chroma reset complete.");
+			console.log(`Ensured ${tenant}/${database} exists for the application.`);
+			return;
+		}
+
+		// The configured collections: node and relation vectors (rebuildable) and the HITL proposals (not rebuildable).
+		const { clearedCollections: vectorCollections } = await services.graphWriteService.clearGraphVectors();
+		const { clearedCollections: proposalCollections } = await services.hitlService.clearAllProposals();
+		const deleted = [...vectorCollections, ...proposalCollections];
+		deleted.forEach((name) => console.log(`Deleted collection ${name}`));
+		console.log(`Chroma configured collections clear complete. Deleted ${deleted.length} collection(s).`);
+	} finally {
+		await services.close();
 	}
-
-	const client = new ChromaClient({
-		...connection,
-		tenant,
-		database,
-	});
-
-	if (options.reset) {
-		const adminClient = new AdminClient(connection);
-		await client.reset();
-		await ensureTenantAndDatabase(adminClient, { tenant, database });
-		console.log("Chroma reset complete.");
-		console.log(`Ensured ${tenant}/${database} exists for the application.`);
-		return;
-	}
-
-	const deletedCount = await deleteConfiguredCollections(client, config);
-	console.log(`Chroma configured collections clear complete. Deleted ${deletedCount} collection(s).`);
 }
 
 main().catch((error) => {

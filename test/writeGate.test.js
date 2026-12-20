@@ -18,7 +18,6 @@ const ALLOWED = new Map([
 	["src/core/graph/graphWriteService.js", "the gate itself"],
 	["src/adapters/neo4j/neo4jGraphStore.js", "the Neo4j store implementation"],
 	["src/adapters/chroma/chromaVectorStore.js", "the Chroma store implementation"],
-	["src/apps/cli/clearChroma.js", "maintenance command that wipes Chroma collections"],
 ]);
 
 function sourceFiles(directory) {

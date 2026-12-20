@@ -1,9 +1,11 @@
-import { Neo4jGraphStore } from "./neo4jGraphStore.js";
+import { importOptional } from "../../shared/modules.js";
 
-export function createGraphStore(config) {
-  if (config.graph.provider === "neo4j") {
-    return new Neo4jGraphStore(config.graph.neo4j);
-  }
+// Loads the Neo4j store (and with it neo4j-driver) only when Neo4j is the configured graph provider.
+export async function createGraphStore(config) {
+	if (config.graph.provider === "neo4j") {
+		const { Neo4jGraphStore } = await importOptional(() => import("./neo4jGraphStore.js"), { packageName: "neo4j-driver", usedFor: "The Neo4j graph store" });
+		return new Neo4jGraphStore(config.graph.neo4j);
+	}
 
-  throw new Error(`Unsupported graph provider: ${config.graph.provider}`);
+	throw new Error(`Unsupported graph provider: ${config.graph.provider}`);
 }

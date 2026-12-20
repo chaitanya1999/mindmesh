@@ -24,7 +24,7 @@ async function main() {
 	const args = parseArgs(process.argv.slice(2));
 	const config = getConfig();
 	const providerName = args.provider || config.llm.provider;
-	const llmProvider = createLlmProvider(config, providerName);
+	const llmProvider = await createLlmProvider(config, providerName);
 	const prompts = loadPrompts(config);
 
 	console.log("MindMesh LLM provider test");

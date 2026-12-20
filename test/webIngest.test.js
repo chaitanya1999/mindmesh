@@ -4,7 +4,7 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { createApp } from "../src/apps/api/server.js";
 import { createTestServices, node, records, startHttp } from "./helpers/testServices.js";
 
-const services = createTestServices({ mode: "auto" });
+const services = await createTestServices({ mode: "auto" });
 let http;
 
 before(async () => {

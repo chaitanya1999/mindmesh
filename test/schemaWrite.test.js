@@ -77,8 +77,8 @@ describe("writeFileAtomic", () => {
 	});
 });
 
-describe("Schema editor save against a changed file", () => {
-	const services = createTestServices({ mode: "hitl" });
+describe("Schema editor save against a changed file", async () => {
+	const services = await createTestServices({ mode: "hitl" });
 	let http;
 	before(async () => {
 		http = await startHttp(createApp(services));

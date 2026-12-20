@@ -129,6 +129,8 @@ Install dependencies from the repo root:
 npm install
 ```
 
+The database drivers and provider SDKs (`neo4j-driver`, `chromadb`, `@chroma-core/default-embed`, `@google/genai`) are optional dependencies. `npm install` installs them, but continues if one of them cannot be installed, and MindMesh loads a driver only when its provider is configured (`src/adapters/*/providerFactory.js`). A configured provider whose package is missing stops startup with a message that names the package and the `npm install` command. `npm install --omit=optional` leaves all of them out, but it also leaves out the native canvas package that `pdf-parse` needs, so PDF uploads then fail (the server still starts, because the document readers load on the first upload).
+
 Run Neo4j and ChromaDB locally. Defaults are:
 
 ```text
@@ -553,9 +555,9 @@ Clear Chroma data:
 npm run kg:clear-chroma -- --yes
 ```
 
-By default this deletes the three configured app collections, `kg_nodes`, `kg_relationships` and `fleeting_notes_hitl` (pending HITL proposals are lost), and does not require Chroma reset/admin permissions. To rebuild only the graph vectors, use `npm run kg:reindex-vectors` instead.
+By default this deletes the three configured app collections, `kg_nodes`, `kg_relationships` and `fleeting_notes_hitl` (pending HITL proposals are lost), through the same service methods as the admin panel, and does not require Chroma reset/admin permissions. To rebuild only the graph vectors, use `npm run kg:reindex-vectors` instead. The command refuses to run when the configured vector provider is not Chroma.
 
-If your Chroma server allows reset, you can reset the whole server:
+If your Chroma server allows reset (`allow_reset: true` in the Chroma server config), you can reset the whole server; Chroma can take a few minutes for this:
 
 ```powershell
 npm run kg:clear-chroma -- --yes --reset
@@ -1112,7 +1114,7 @@ Neo4j declares `cypher` and `paths`; Chroma declares `relationSearch` and `vecto
 
 The Neo4j store also enforces id uniqueness itself (`ensureConstraints()`, called before writes); another graph store must guarantee unique node and relation ids in its own way.
 
-To add a provider, create the adapter and update the relevant `providerFactory.js`.
+To add a provider, create the adapter and update the relevant `providerFactory.js`. The factories are async and `import()` a provider's module only when it is configured; a provider that needs an npm package loads through `importOptional()` (`src/shared/modules.js`), which turns a missing package into an install hint. `createMindMesh()` is therefore async.
 
 ## Agent Notes
 

@@ -11,7 +11,7 @@ async function main() {
 		prompt: "Text to ingest: ",
 	});
 	const config = getConfig();
-	const services = createMindMesh(config, { llmProviderName: input.options.provider });
+	const services = await createMindMesh(config, { llmProviderName: input.options.provider });
 
 	try {
 		const graph = await services.hitlService.ingestText({

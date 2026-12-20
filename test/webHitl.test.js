@@ -5,7 +5,7 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { createApp } from "../src/apps/api/server.js";
 import { createTestServices, node, records, relation, relationId, startHttp } from "./helpers/testServices.js";
 
-const services = createTestServices({ mode: "hitl" });
+const services = await createTestServices({ mode: "hitl" });
 let http;
 
 before(async () => {

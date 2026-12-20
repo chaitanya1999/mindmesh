@@ -48,7 +48,7 @@ export function createScriptedLlm() {
 /**
  * @param {{ mode?: string, adminPassword?: string, scope?: { nodes?: boolean, relations?: boolean }, graphCapabilities?: Record<string, boolean> | null, vectorCapabilities?: Record<string, boolean> | null }} [options]
  */
-export function createTestServices({ mode = "auto", adminPassword = "", scope = undefined, graphCapabilities = null, vectorCapabilities = null } = {}) {
+export async function createTestServices({ mode = "auto", adminPassword = "", scope = undefined, graphCapabilities = null, vectorCapabilities = null } = {}) {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), "mindmesh-test-"));
 	const schemaPath = path.join(directory, "graphSchema.json");
 	const prompt = (name) => path.join(ROOT, "prompts", name);
@@ -79,7 +79,7 @@ export function createTestServices({ mode = "auto", adminPassword = "", scope = 
 		vectorStore.capabilities = vectorCapabilities;
 	}
 	const llmProvider = createScriptedLlm();
-	const services = createMindMesh(config, { graphStore, vectorStore, llmProvider });
+	const services = await createMindMesh(config, { graphStore, vectorStore, llmProvider });
 
 	return {
 		...services,

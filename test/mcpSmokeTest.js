@@ -167,8 +167,8 @@ async function main() {
 
 async function cleanUp() {
 	const config = getConfig();
-	const graphStore = createGraphStore(config);
-	const vectorStore = createVectorStore(config);
+	const graphStore = await createGraphStore(config);
+	const vectorStore = await createVectorStore(config);
 
 	try {
 		if (createdHitlNoteId) {

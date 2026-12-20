@@ -1,10 +1,7 @@
 import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import mammoth from "mammoth";
 import multer from "multer";
-import { PDFParse } from "pdf-parse";
-import WordExtractor from "word-extractor";
 import { getConfig, describeRuntime } from "../../core/config.js";
 import { buildTriplets } from "../../core/proposals/hitlService.js";
 import { createMindMesh } from "../../bootstrap/createMindMesh.js";
@@ -28,7 +25,6 @@ const MAX_INGEST_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 const SUPPORTED_INGEST_FILE_EXTENSIONS = new Set(["pdf", "docx", "doc"]);
 const port = Number(process.env.KG_WEB_PORT || process.env.PORT || 3000);
 
-const wordExtractor = new WordExtractor();
 
 const upload = multer({
 	storage: multer.memoryStorage(),
@@ -103,7 +99,10 @@ function uploadedFiles(req) {
 	return [];
 }
 
+// The document readers load on the first upload of their kind, so the server starts even when one of them
+// cannot load (pdf-parse needs a native canvas build, an optional npm package).
 async function extractPdfText(file) {
+	const { PDFParse } = await import("pdf-parse");
 	const parser = new PDFParse({ data: file.buffer });
 	try {
 		const result = await parser.getText();
@@ -117,11 +116,13 @@ async function extractWordText(file) {
 	const extension = fileExtension(file);
 
 	if (extension === "docx") {
+		const { default: mammoth } = await import("mammoth");
 		const result = await mammoth.extractRawText({ buffer: file.buffer });
 		return result.value;
 	}
 
-	const document = await wordExtractor.extract(file.buffer);
+	const { default: WordExtractor } = await import("word-extractor");
+	const document = await new WordExtractor().extract(file.buffer);
 	return document.getBody();
 }
 
@@ -575,7 +576,7 @@ export function createApp(services) {
 }
 
 async function main() {
-	const services = createMindMesh(getConfig());
+	const services = await createMindMesh(getConfig());
 	const app = createApp(services);
 	const server = app.listen(port, () => {
 		console.log("MindMesh web server started.");

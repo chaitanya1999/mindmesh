@@ -4,17 +4,17 @@ Where things live in the code. One entry per recurring pathway: entry points, ca
 
 ## Composition Root and Tests
 
-- `src/bootstrap/createMindMesh.js` (composition root): `createMindMesh(config, overrides)` creates the configured adapters (`src/adapters/*/providerFactory.js`), builds `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once and passes the stores into them. Core never imports adapters (`test/layers.test.js`; diagram in `docs/architecture.md`). Used by `src/apps/api/server.js` (`createApp(services)`), `src/apps/mcp/server.js` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask/reindex CLIs. `isMainModule()` (`src/shared/process.js`) starts a module only when run directly.
+- `src/bootstrap/createMindMesh.js` (composition root): `createMindMesh(config, overrides)` (async) creates the configured adapters (`src/adapters/*/providerFactory.js`), builds `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once and passes the stores into them. Core never imports adapters (`test/layers.test.js`; diagram in `docs/architecture.md`). Used by `src/apps/api/server.js` (`createApp(services)`), `src/apps/mcp/server.js` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask/reindex CLIs. `isMainModule()` (`src/shared/process.js`) starts a module only when run directly.
 - Contracts: `src/core/contracts/` (`stores.ts` `GraphStore` / `SearchStore` / `ProposalStore`, `providers.ts` `LlmProvider` / `EmbeddingProvider`, `records.ts` node, relation, payload and proposal types, `scope.ts` scope rules). `test/contracts.typecheck.ts` (compile time only) checks that every adapter and the in-memory graph store have every contract method.
 - Capabilities: stores declare optional features in `capabilities` (`GraphStoreCapabilities`, `SearchStoreCapabilities` in `stores.ts`); `src/core/capabilities.ts` `storeCapabilities()` (declared and methods present) and `requireCapability()` (501). Used by `createMindMesh()` (`services.capabilities`), `GraphReadService` (`searchRelations`, `findPaths`, `queryCypher`), `AdminService` (`overview`, `vectorMatch`), `createMcpServer()` (registers `search_relations`, `find_paths`, `query_cypher` and builds the instructions' tool list), and the admin UI (`AdminQueryConsole`, `AdminOverview` read `overview.capabilities`). Tests: `test/capabilities.test.ts`.
-- Generic helpers: `src/shared/` (`text.js` `toSnakeCase()`, also used by the browser bundle; `files.js` `writeFileAtomic()`; `process.js` `isMainModule()`). No imports from the project.
+- Generic helpers: `src/shared/` (`text.js` `toSnakeCase()`, also used by the browser bundle; `files.js` `writeFileAtomic()`; `process.js` `isMainModule()`; `modules.js` `importOptional()`). No imports from the project.
 - Tests: `test/*.test.js` (`npm test`). `test/helpers/testServices.js` builds services over `test/helpers/memoryStores.js` (in-memory graph store; real `ChromaVectorStore` on a fake Chroma client with `failNext()`), a scripted LLM, and a temp schema. `test/writeGate.test.js` enforces the write gate.
 
 ## Ingestion
 
 README: Graph Extraction Contract, Ingestion Context Flow.
 
-Entry points: `src/apps/cli/ingest.js`, `POST /api/ingest` in `src/apps/api/server.js` (text and PDF/DOCX/DOC uploads), MCP `get_ingest_prompt` + `submit_ingest` in `src/apps/mcp/server.js`.
+Entry points: `src/apps/cli/ingest.js`, `POST /api/ingest` in `src/apps/api/server.js` (text and PDF/DOCX/DOC uploads; `extractUploadedText()` loads `pdf-parse` / `mammoth` / `word-extractor` on first use; test `test/webUpload.test.js`), MCP `get_ingest_prompt` + `submit_ingest` in `src/apps/mcp/server.js`.
 
 ```text
 HitlService.ingestText()                           src/core/proposals/hitlService.js
@@ -127,13 +127,13 @@ README: Neo4j Schema (Identity and uniqueness, Write behavior), Commands (reinde
 - Rename guard: `normalizeManualNode()` (HitlService) and `isNameLocked` in `components/entity/NodeForm.js`.
 - Relation re-id on edit: `HitlService.editRelation()` -> `GraphWriteService.writeRelation(relation, { replaceId })` -> `Neo4jGraphStore.upsertRelation()` (one transaction).
 - Vector documents: `nodeDocument()` / `relationDocument()` / `upsertGraphIndex()` in `src/adapters/chroma/chromaVectorStore.js`.
-- Reindex: `src/apps/cli/reindexVectors.js` and the admin panel -> `GraphWriteService.reindexVectors()` (`fresh` -> `ChromaVectorStore.clearGraphIndex()`); repair of missing/orphan vectors: `GraphWriteService.repairVectorIndex()`; graph wipe: `GraphWriteService.wipeGraph()` (`Neo4jGraphStore.deleteAllKnowledge()` + `clearGraphIndex()`); full Chroma wipe: `src/apps/cli/clearChroma.js`.
+- Reindex: `src/apps/cli/reindexVectors.js` and the admin panel -> `GraphWriteService.reindexVectors()` (`fresh` -> `ChromaVectorStore.clearGraphIndex()`); repair of missing/orphan vectors: `GraphWriteService.repairVectorIndex()`; graph wipe: `GraphWriteService.wipeGraph()` (`Neo4jGraphStore.deleteAllKnowledge()` + `clearGraphIndex()`); full Chroma wipe: `src/apps/cli/clearChroma.js` (default: `GraphWriteService.clearGraphVectors()` + `HitlService.clearAllProposals()`; `--reset` / `--delete-databases`: the Chroma-only `ChromaVectorStore.resetServer()` / `deleteOtherDatabases()`, outside the contracts).
 
 ## Providers
 
 README: Provider Interfaces, Commands (provider configs).
 
-- Factories: `src/adapters/llm/providerFactory.js`, `src/adapters/embedding/providerFactory.js`, `src/adapters/neo4j/providerFactory.js`, `src/adapters/chroma/providerFactory.js`.
+- Factories (async; each `import()`s only the configured provider): `src/adapters/llm/providerFactory.js`, `src/adapters/embedding/providerFactory.js`, `src/adapters/neo4j/providerFactory.js`, `src/adapters/chroma/providerFactory.js`. Providers that need an optional npm package (`neo4j-driver`, `chromadb`, `@google/genai`) load through `importOptional()` in `src/shared/modules.js` (missing package -> install hint). Test: `test/lazyDrivers.test.js` (child process with those packages blocked).
 - LLM: `src/adapters/llm/geminiProvider.js`, `ollamaProvider.js`, `customHttpProvider.js` (relay bridge), `hubChatProvider.js`.
 - Embedding: `src/adapters/embedding/geminiEmbeddingProvider.js`, `hubEmbeddingProvider.js`; `chroma` uses Chroma's default embedder.
 - Stores: `src/adapters/neo4j/neo4jGraphStore.js`, `src/adapters/chroma/chromaVectorStore.js`.

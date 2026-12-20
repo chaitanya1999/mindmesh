@@ -12,7 +12,7 @@ import { createTestServices, startHttp } from "./helpers/testServices.js";
 
 const OPTIONAL_TOOLS = ["search_relations", "find_paths", "query_cypher"];
 
-async function mcpClient(services: ReturnType<typeof createTestServices>) {
+async function mcpClient(services: Awaited<ReturnType<typeof createTestServices>>) {
 	const client = new Client({ name: "mindmesh-test", version: "0.0.0" });
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 	await createMcpServer({ ...services, llmProvider: null }).connect(serverTransport);
@@ -37,8 +37,8 @@ describe("storeCapabilities", () => {
 	});
 });
 
-describe("stores with every optional feature (Neo4j + Chroma)", () => {
-	const services = createTestServices();
+describe("stores with every optional feature (Neo4j + Chroma)", async () => {
+	const services = await createTestServices();
 	after(() => services.cleanUp());
 
 	it("report every feature", async () => {
@@ -57,9 +57,9 @@ describe("stores with every optional feature (Neo4j + Chroma)", () => {
 	});
 });
 
-describe("stores without the optional features", () => {
+describe("stores without the optional features", async () => {
 	const PASSWORD = "correct horse battery";
-	const services = createTestServices({ graphCapabilities: {}, vectorCapabilities: {}, adminPassword: PASSWORD });
+	const services = await createTestServices({ graphCapabilities: {}, vectorCapabilities: {}, adminPassword: PASSWORD });
 	after(() => services.cleanUp());
 
 	it("report none", async () => {

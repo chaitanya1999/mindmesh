@@ -15,7 +15,7 @@ const PREFIX_SCHEMA = {
 	],
 };
 
-const services = createTestServices({ mode: "auto" });
+const services = await createTestServices({ mode: "auto" });
 const writePrefixSchema = () => fs.writeFileSync(services.schemaPath, `${JSON.stringify(PREFIX_SCHEMA, null, "\t")}\n`);
 let http;
 

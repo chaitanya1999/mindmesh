@@ -788,7 +788,7 @@ async function main() {
 	console.log = (...args) => console.error(...args);
 	console.info = (...args) => console.error(...args);
 
-	const services = createMindMesh(getConfig(), { withLlm: false });
+	const services = await createMindMesh(getConfig(), { withLlm: false });
 	const server = createMcpServer(services);
 
 	async function shutdown() {

@@ -11,7 +11,7 @@ async function main() {
 		prompt: "Question: ",
 	});
 	const config = getConfig();
-	const services = createMindMesh(config, { llmProviderName: input.options.provider });
+	const services = await createMindMesh(config, { llmProviderName: input.options.provider });
 
 	try {
 		const result = await services.ragService.answer({ query: input.text, source: input.source, scope: input.options.scope || "" });

@@ -40,7 +40,7 @@ How the code under `src/` is layered and which files import which. For what each
 │  sqlite/      (planned)           ──►  SQLite: proposals, then the lite store              │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 
-src/shared  "small generic tools": toSnakeCase(), writeFileAtomic(), isMainModule().
+src/shared  "small generic tools": toSnakeCase(), writeFileAtomic(), isMainModule(), importOptional().
             Every layer, including the browser bundle, may import it; it imports nothing from the project.
 ```
 
@@ -58,9 +58,9 @@ Allowed imports (`test/layers.test.js`):
 Notes:
 
 - **Web UI and web backend are separate apps.** `src/apps/web` is the browser code (Preact, bundled into `app.bundle.js`); it talks to the backend only through `fetch` in `web/lib/api.js`. `src/apps/api/server.js` is the Express server: it serves the `web/` folder as static files and the `/api/*` routes.
-- **Composition root.** `src/bootstrap/createMindMesh.js` is the one file that knows both core and the adapters. It calls each adapter's `providerFactory.js`, passes the resulting stores and providers into the service constructors, and returns the services. Tests pass in-memory stores through `overrides`, so the same services run without Neo4j or Chroma.
+- **Composition root.** `src/bootstrap/createMindMesh.js` is the one file that knows both core and the adapters. It calls each adapter's `providerFactory.js` (async: a factory `import()`s only the configured provider, so the npm packages of other providers are never loaded), passes the resulting stores and providers into the service constructors, and returns the services. Tests pass in-memory stores through `overrides`, so the same services run without Neo4j or Chroma.
 - **Adapters depending on core is the intended direction**: they implement what core defines. They import `core/contracts/` (the store and provider interfaces, the record types, and the scope rules in `scope.ts` that Neo4j and Chroma build their filters from), and nothing else from core (`test/layers.test.js`). The LLM providers only return text; core reads the extraction records out of it (`core/llm/llmRequests.ts`). `test/contracts.typecheck.ts` checks at compile time that every adapter has every contract method.
-- **Three CLI commands skip the services**: `testConnections.js` and `testLlm.js` call the adapter factories as connection checks, and `clearChroma.js` uses the `chromadb` client directly (planned: through the vector store).
+- **Two CLI commands skip the services**: `testConnections.js` and `testLlm.js` call the adapter factories as connection checks. `clearChroma.js` goes through `createMindMesh()`; its `--reset` and `--delete-databases` modes call Chroma-only methods of the Chroma store, outside the contracts.
 
 ## File dependencies
 
@@ -174,6 +174,7 @@ flowchart TB
     sharedText["text.js"]
     sharedFiles["files.js"]
     sharedProc["process.js"]
+    sharedMods["modules.js"]
   end
 
   %% ---------- external systems ----------
@@ -235,8 +236,8 @@ flowchart TB
   cliTestLlm --> prompts
   cliTestLlm --> payload
   cliTestLlm --> llmReq
+  cliClear --> mindmesh
   cliClear --> config
-  cliClear ==> chromaDb
   cliAdminPw --> adminAuth
 
   %% composition root
@@ -301,21 +302,25 @@ flowchart TB
   schema -.-> scope
 
   %% adapters
-  neoFactory --> neoStore
+  neoFactory -->|"import()"| neoStore
+  neoFactory --> sharedMods
   neoStore -.->|domain helper| scope
   neoStore ==> neo4jDb
-  chrFactory --> chrStore
+  chrFactory -->|"import()"| chrStore
+  chrFactory --> sharedMods
   chrFactory --> embFactory
   chrStore -.->|domain helper| scope
   chrStore ==> chromaDb
-  embFactory --> embGemini
-  embFactory --> embHub
+  embFactory -->|"import()"| embGemini
+  embFactory -->|"import()"| embHub
+  embFactory --> sharedMods
   embGemini ==> geminiApi
   embHub ==> httpApi
-  llmFactory --> llmGemini
-  llmFactory --> llmOllama
-  llmFactory --> llmCustom
-  llmFactory --> llmHub
+  llmFactory -->|"import()"| llmGemini
+  llmFactory -->|"import()"| llmOllama
+  llmFactory -->|"import()"| llmCustom
+  llmFactory -->|"import()"| llmHub
+  llmFactory --> sharedMods
   llmGemini ==> geminiApi
   llmOllama ==> ollamaApi
   llmCustom ==> httpApi
@@ -324,6 +329,7 @@ flowchart TB
 
 Notes on the graph:
 
+- Edges labelled `import()` load on demand: a factory loads only the configured provider's module (and with it the provider's npm package).
 - `apiServer --> hitl` is a single helper import (`buildTriplets`); the API uses the HITL service itself through the services from `createMindMesh()`.
 - `graphReadService.js` and `graphSchema.js` imported `graphPayload.js` only for `toSnakeCase()`; since it moved to `shared/text.js`, the record parser is used only by ingestion, proposals and the LLM adapters.
 - `ingestion/reviewSignals.js` imports nothing from the project; `jobs/kgJobsService.js` only `llm/llmRequests.ts`.

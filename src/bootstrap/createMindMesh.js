@@ -17,16 +17,17 @@ import { createVectorStore } from "../adapters/chroma/providerFactory.js";
 // itself never imports an adapter. The web server, the MCP server and the CLIs call it once at startup.
 // `overrides` replaces individual parts (tests pass in-memory stores and a fake LLM).
 // `withLlm: false` creates no LLM provider; the MCP server uses it, because the calling agent does the reasoning.
-export function createMindMesh(config, overrides = {}) {
+// Async because the factories load only the configured adapters (and their npm packages) on demand.
+export async function createMindMesh(config, overrides = {}) {
 	const { withLlm = true, llmProviderName } = overrides;
 	// Process-wide: which kinds of scope are in use (config scope.nodes / scope.relations).
 	setScopeSettings(config.scope);
 	const prompts = overrides.prompts ?? loadPrompts(config);
 	const llmProvider = overrides.llmProvider !== undefined
 		? overrides.llmProvider
-		: (withLlm ? createLlmProvider(config, llmProviderName) : null);
-	const graphStore = overrides.graphStore ?? createGraphStore(config);
-	const vectorStore = overrides.vectorStore ?? createVectorStore(config);
+		: (withLlm ? await createLlmProvider(config, llmProviderName) : null);
+	const graphStore = overrides.graphStore ?? await createGraphStore(config);
+	const vectorStore = overrides.vectorStore ?? await createVectorStore(config);
 	const graphWriteService = new GraphWriteService({ graphStore, vectorStore });
 	const graphReadService = new GraphReadService({ graphStore, vectorStore, schemaConfig: config });
 

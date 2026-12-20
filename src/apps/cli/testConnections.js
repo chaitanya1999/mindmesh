@@ -16,8 +16,8 @@ async function runCheck(name, check) {
 
 async function main() {
 	const config = getConfig();
-	const graphStore = createGraphStore(config);
-	const vectorStore = createVectorStore(config);
+	const graphStore = await createGraphStore(config);
+	const vectorStore = await createVectorStore(config);
 
 	console.log("MindMesh database connection test");
 	console.log(JSON.stringify(describeRuntime(config), null, 2));

@@ -1,10 +1,12 @@
-import { ChromaVectorStore } from "./chromaVectorStore.js";
+import { importOptional } from "../../shared/modules.js";
 import { createEmbeddingProvider } from "../embedding/providerFactory.js";
 
-export function createVectorStore(config) {
+// Loads the Chroma store (and with it chromadb) only when Chroma is the configured vector provider.
+export async function createVectorStore(config) {
 	if (config.vector.provider === "chroma") {
+		const { ChromaVectorStore } = await importOptional(() => import("./chromaVectorStore.js"), { packageName: "chromadb", usedFor: "The Chroma vector store" });
 		return new ChromaVectorStore(config.vector.chroma, {
-			embeddingProvider: createEmbeddingProvider(config),
+			embeddingProvider: await createEmbeddingProvider(config),
 		});
 	}
 

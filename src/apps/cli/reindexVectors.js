@@ -14,7 +14,7 @@ function parseLimit(argv) {
 
 async function main() {
 	const config = getConfig();
-	const services = createMindMesh(config, { withLlm: false });
+	const services = await createMindMesh(config, { withLlm: false });
 	const argv = process.argv.slice(2);
 	// --fresh empties the node and relation collections first, so vectors of items deleted in Neo4j disappear too.
 	const fresh = argv.includes("--fresh");

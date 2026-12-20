@@ -1,4 +1,4 @@
-import { ChromaClient } from "chromadb";
+import { AdminClient, ChromaClient } from "chromadb";
 import { formatScope, knownScopeDimensions, matchesScope, parseScope, scopeByDimension, scopeFilterEntries } from "../../core/contracts/scope.ts";
 
 function nodeDocument(node) {
@@ -171,13 +171,55 @@ export class ChromaVectorStore {
 		this.config = config;
 		this.embeddingProvider = embeddingProvider;
 		const url = new URL(config.path);
-		this.client = new ChromaClient({
+		this.connection = {
 			host: url.hostname,
 			port: Number(url.port || (url.protocol === "https:" ? 443 : 80)),
 			ssl: url.protocol === "https:",
-			tenant: config.tenant,
-			database: config.database,
-		});
+		};
+		this.client = new ChromaClient({ ...this.connection, tenant: config.tenant, database: config.database });
+	}
+
+	// Chroma server maintenance for `npm run kg:clear-chroma` only; not part of the store contracts.
+
+	// Resets the whole Chroma server (every tenant and database), then recreates the configured tenant and database.
+	async resetServer() {
+		await this.client.reset();
+		await this.ensureTenantAndDatabase();
+	}
+
+	// Deletes every other database of the configured tenant and empties the configured one. Returns what it deleted.
+	async deleteOtherDatabases() {
+		const { tenant, database } = this.config;
+		const adminClient = new AdminClient(this.connection);
+		const deletedDatabases = [];
+		let emptiedCollections = [];
+		for (const { name } of await adminClient.listDatabases({ tenant, limit: 1000, offset: 0 })) {
+			if (name === database) {
+				emptiedCollections = await this.deleteCollections((await this.client.listCollections({ limit: 1000, offset: 0 })).map((collection) => collection.name));
+			} else {
+				await adminClient.deleteDatabase({ name, tenant });
+				deletedDatabases.push(name);
+			}
+		}
+		await this.ensureTenantAndDatabase();
+		return { deletedDatabases, emptiedCollections };
+	}
+
+	async ensureTenantAndDatabase() {
+		const { tenant, database } = this.config;
+		const adminClient = new AdminClient(this.connection);
+		const ignoreExisting = async (operation) => {
+			try {
+				await operation();
+			} catch (error) {
+				const message = String(error?.message ?? "").toLowerCase();
+				if (!message.includes("already") && !message.includes("exists") && !message.includes("unique")) {
+					throw error;
+				}
+			}
+		};
+		await ignoreExisting(() => adminClient.createTenant({ name: tenant }));
+		await ignoreExisting(() => adminClient.createDatabase({ name: database, tenant }));
 	}
 
 	async getNodeCollection() {

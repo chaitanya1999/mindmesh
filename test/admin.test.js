@@ -12,7 +12,7 @@ import { createTestServices, node, records, relation } from "./helpers/testServi
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PASSWORD = "correct horse battery";
-const services = createTestServices({ mode: "hitl", adminPassword: PASSWORD });
+const services = await createTestServices({ mode: "hitl", adminPassword: PASSWORD });
 const auditFile = path.join(services.directory, "admin-audit.log");
 
 // An HTTP client that keeps the admin session cookie, like a browser.
@@ -164,7 +164,7 @@ describe("admin access", () => {
 	});
 
 	it("is disabled until a password is set", async () => {
-		const unconfigured = createTestServices({ mode: "hitl" });
+		const unconfigured = await createTestServices({ mode: "hitl" });
 		const plain = await startAdminHttp(createApp(unconfigured));
 		try {
 			assert.deepEqual((await plain.get("/api/admin/status")).body, { configured: false, authenticated: false });

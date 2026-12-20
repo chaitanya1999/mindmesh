@@ -13,7 +13,7 @@ const SCOPE_FIELD = { name: "scope", description: "Node business units.", guidan
 const SCOPED_SCHEMA = { ...TEST_SCHEMA, nodeProperties: { fields: [SCOPE_FIELD] } };
 
 // No `scope` option: the defaults apply.
-const services = createTestServices({ mode: "auto" });
+const services = await createTestServices({ mode: "auto" });
 const writeScopedSchema = () => fs.writeFileSync(services.schemaPath, `${JSON.stringify(SCOPED_SCHEMA, null, "\t")}\n`);
 writeScopedSchema();
 const client = new Client({ name: "mindmesh-test", version: "0.0.0" });
