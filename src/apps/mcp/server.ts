@@ -1,12 +1,19 @@
-// @ts-nocheck
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { ShapeOutput, ZodRawShapeCompat } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod/v4";
 
 import { getConfig } from "../../core/config.ts";
 import { createDebugLogger } from "../../core/logging/debugLogger.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
+import type { MindMesh } from "../../bootstrap/createMindMesh.ts";
+import type { ExistingContext } from "../../core/ingestion/ingestionService.ts";
+import type { ProposalListItem } from "../../core/proposals/hitlService.ts";
+import type { Proposal } from "../../core/contracts/records.ts";
+import type { ScopeDimension, ScopeInput } from "../../core/contracts/scope.ts";
 import { isMainModule } from "../../shared/process.ts";
 import { buildExtractionPrompt } from "../../core/prompts/promptRegistry.ts";
 import { readEditableGraphSchema } from "../../core/schema/graphSchema.ts";
@@ -22,10 +29,14 @@ const DEFAULT_HITL_LIMIT = 100;
 const RECORD_BLOCK = "the complete pipe-delimited record block, including the <start#$#$> and </end#$#$> markers";
 
 // Tool annotations (hints for the client). Read tools only look; nothing outside MindMesh is reached.
-const READ_ONLY_TOOL = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-const DECISION_TOOL = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
+const READ_ONLY_TOOL: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const DECISION_TOOL: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 
-function textContent(value) {
+// Tool arguments as the handlers read them. A scope argument exists only when scopes are switched on.
+type ToolArgs<Shape extends ZodRawShapeCompat> = ShapeOutput<Shape> & { scope?: ScopeInput };
+type ToolHandler<Shape extends ZodRawShapeCompat> = (args: ToolArgs<Shape>) => Promise<unknown>;
+
+function textContent(value: unknown): CallToolResult {
 	return {
 		content: [
 			{
@@ -37,18 +48,18 @@ function textContent(value) {
 }
 
 // Short reference shown on HITL cards, e.g. "hitl:muzxnk3c:d964dbbae577" -> "#d964db".
-function hitlShortRef(id) {
-	return id ? `#${String(id).split(":").pop().slice(0, 6)}` : null;
+function hitlShortRef(id: string | null | undefined): string | null {
+	return id ? `#${(String(id).split(":").pop() ?? "").slice(0, 6)}` : null;
 }
 
-function toolError(toolName, error) {
-	const message = `${toolName} failed: ${error?.message ?? String(error)}`;
-	const status = Number(error?.status);
+function toolError(toolName: string, error: unknown): McpError {
+	const message = `${toolName} failed: ${error instanceof Error ? error.message : String(error)}`;
+	const status = Number((error as { status?: unknown } | null)?.status);
 	return new McpError(status === 400 || status === 404 ? ErrorCode.InvalidParams : ErrorCode.InternalError, message);
 }
 
 // Short list form of a pending proposal, shared by search_proposals and list_proposals.
-function proposalSummary(item) {
+function proposalSummary(item: ProposalListItem & { distance?: number | null }) {
 	return {
 		ref: hitlShortRef(item.id),
 		id: item.id,
@@ -71,11 +82,17 @@ function proposalSummary(item) {
 	};
 }
 
-function compactNode(node) {
+function compactNode(node: { id: string; label: string; type: string; scope?: string[] }) {
 	return { id: node.id, label: node.label, type: node.type, scope: node.scope ?? [] };
 }
 
-function payloadCounts(graphPayload) {
+function payloadCounts(graphPayload: {
+	nodes?: unknown[];
+	relations?: unknown[];
+	nodeDeletes?: unknown[];
+	relationDeletes?: unknown[];
+	schemaSuggestions?: { nodeTypes?: unknown[]; relationshipTypes?: unknown[] };
+}) {
 	return {
 		nodes: graphPayload.nodes?.length ?? 0,
 		relations: graphPayload.relations?.length ?? 0,
@@ -86,9 +103,9 @@ function payloadCounts(graphPayload) {
 }
 
 // How well MindMesh's own retrieval covered the text, so the agent knows when to look entities up itself.
-function retrievalQuality(existingContext) {
+function retrievalQuality(existingContext: ExistingContext) {
 	const entryNodes = existingContext.entryNodes ?? [];
-	const distances = entryNodes.map((entry) => entry.distance).filter(Number.isFinite);
+	const distances = entryNodes.map((entry) => entry.distance).filter((distance): distance is number => Number.isFinite(distance));
 	const closestDistance = distances.length > 0 ? Math.min(...distances) : null;
 	return {
 		entryNodeCount: entryNodes.length,
@@ -97,12 +114,12 @@ function retrievalQuality(existingContext) {
 		closestDistance,
 		note: entryNodes.length === 0
 			? "MindMesh retrieved no existing nodes for this text. Every entity is either new or named differently in the graph: look each one up with search_nodes before creating it."
-			: `MindMesh retrieved ${existingContext.graph.nodes.length} node(s) with one search over the whole text (closest distance ${closestDistance?.toFixed?.(3) ?? "n/a"}; lower is closer). Entities named differently in the graph can be missing: look up every entity in the text that is not in retrievedNodes or pendingNodes.`,
+			: `MindMesh retrieved ${existingContext.graph.nodes.length} node(s) with one search over the whole text (closest distance ${closestDistance?.toFixed(3) ?? "n/a"}; lower is closer). Entities named differently in the graph can be missing: look up every entity in the text that is not in retrievedNodes or pendingNodes.`,
 	};
 }
 
 // Notes passed in chat win over notes saved in the UI; one of them is required.
-function resolveReviewerNotes(notes, note) {
+function resolveReviewerNotes(notes: string | undefined, note: Proposal): { reviewerNotes: string; notesSource: "chat" | "saved" } {
 	const chatNotes = String(notes ?? "").trim();
 	if (chatNotes) {
 		return { reviewerNotes: chatNotes, notesSource: "chat" };
@@ -113,9 +130,7 @@ function resolveReviewerNotes(notes, note) {
 		return { reviewerNotes: savedNotes, notesSource: "saved" };
 	}
 
-	const error = new Error(`Proposal ${hitlShortRef(note.id)} has no saved reviewer notes. Pass \`notes\` with the user's instructions.`);
-	error.status = 400;
-	throw error;
+	throw Object.assign(new Error(`Proposal ${hitlShortRef(note.id)} has no saved reviewer notes. Pass \`notes\` with the user's instructions.`), { status: 400 });
 }
 
 const INGEST_INSTRUCTIONS = [
@@ -149,7 +164,7 @@ const QUERY_CYPHER_DESCRIPTION = [
 // Builds the MCP server with its tools and resources, without connecting a transport, so tests can use
 // an in-memory transport. Review decisions (approve / reject) are registered only when
 // config.mcp.allowReviewDecisions is true.
-export function createMcpServer(services) {
+export function createMcpServer(services: MindMesh): McpServer {
 	// There is no LLM provider: the calling agent performs all reasoning, and these services are used only
 	// for retrieval, normalization, and persistence.
 	const { config, prompts, graphStore, vectorStore, graphReadService, hitlService, ingestionService, ragService } = services;
@@ -163,9 +178,9 @@ export function createMcpServer(services) {
 		"explore_graph",
 		capabilities.paths && "find_paths",
 		capabilities.cypher && "query_cypher",
-	].filter(Boolean).map((name) => `\`${name}\``);
+	].filter((name): name is string => Boolean(name)).map((name) => `\`${name}\``);
 	// In auto mode submit_ingest can apply updates directly, which overwrite stored values.
-	const submitIngestAnnotations = {
+	const submitIngestAnnotations: ToolAnnotations = {
 		readOnlyHint: false,
 		destructiveHint: ingestionService.ingestion.mode !== "hitl",
 		idempotentHint: false,
@@ -177,8 +192,8 @@ export function createMcpServer(services) {
 	// switched on in config (scope.nodes, scope.relations).
 	const nodeScopes = scopeEnabled("node");
 	const dimensions = scopeDimensions(hitlService.currentSchema(), "node");
-	const dimensionText = (dimension) => `${dimension.name}${dimension.allowedValues ? ` (${dimension.allowedValues.join(", ")})` : ""}`;
-	const scopeArgument = (required) => {
+	const dimensionText = (dimension: ScopeDimension): string => `${dimension.name}${dimension.allowedValues ? ` (${dimension.allowedValues.join(", ")})` : ""}`;
+	const scopeArgument = (required: boolean) => {
 		if (!dimensions) {
 			const text = z.string().describe("Scope as \"dimension:value;dimension:value\", one value per dimension.");
 			return required ? text : text.optional();
@@ -189,9 +204,10 @@ export function createMcpServer(services) {
 		})));
 	};
 	const filterArgument = scopeArgument(false).optional().describe("Scope filter, one value per dimension: keeps items that state that value, or no value, in each given dimension. Omit for no filter.");
-	const scopeFilter = nodeScopes ? { scope: filterArgument } : {};
-	const relationScopeFilter = scopeEnabled("relation") ? { scope: filterArgument } : {};
-	const ingestScope = nodeScopes
+	// Typed as raw shapes so the tools that spread them stay valid input schemas when scopes are off.
+	const scopeFilter: ZodRawShapeCompat = nodeScopes ? { scope: filterArgument } : {};
+	const relationScopeFilter: ZodRawShapeCompat = scopeEnabled("relation") ? { scope: filterArgument } : {};
+	const ingestScope: ZodRawShapeCompat = nodeScopes
 		? { scope: scopeArgument(true).describe("The scope the text belongs to, one value per dimension; it frames the extraction, it does not filter the context. Required: for each dimension the user has not given, ask them before calling; pass \"\" only when they say it does not apply.") }
 		: {};
 	const scopeSummary = dimensions ? ` (${dimensions.map(dimensionText).join("; ")})` : "";
@@ -224,21 +240,19 @@ export function createMcpServer(services) {
 		},
 	);
 
-	function registerTool(name, annotations, title, description, inputSchema, handler) {
-		server.registerTool(
-			name,
-			{ title, description, inputSchema, annotations },
-			async (args) => {
-				try {
-					return textContent(await handler(args));
-				} catch (error) {
-					throw toolError(name, error);
-				}
-			},
-		);
+	function registerTool<Shape extends ZodRawShapeCompat>(name: string, annotations: ToolAnnotations, title: string, description: string, inputSchema: Shape, handler: ToolHandler<Shape>): void {
+		const callback = async (args: ToolArgs<Shape>): Promise<CallToolResult> => {
+			try {
+				return textContent(await handler(args));
+			} catch (error) {
+				throw toolError(name, error);
+			}
+		};
+		server.registerTool(name, { title, description, inputSchema, annotations }, callback as unknown as ToolCallback<Shape>);
 	}
 
-	const readTool = (name, ...rest) => registerTool(name, READ_ONLY_TOOL, ...rest);
+	const readTool = <Shape extends ZodRawShapeCompat>(name: string, title: string, description: string, inputSchema: Shape, handler: ToolHandler<Shape>): void =>
+		registerTool(name, READ_ONLY_TOOL, title, description, inputSchema, handler);
 
 	// ---------------------------------------------------------------------------
 	// Read tools: the approved graph
@@ -500,18 +514,20 @@ export function createMcpServer(services) {
 				source: String(source || "mcp").trim() || "mcp",
 				debugLogger: createDebugLogger({ ...config.logging, name: "ingest" }),
 			});
-			const status = result.status ?? "applied";
+			// A proposal stored for review, or null when the records were applied.
+			const pending = "hitlNote" in result ? result : null;
+			const status = pending?.status ?? "applied";
 			return {
 				status,
 				applied: status === "applied",
-				ref: hitlShortRef(result.hitlNote?.id),
-				id: result.hitlNote?.id ?? null,
-				reviewReasons: result.reviewReasons ?? [],
+				ref: hitlShortRef(pending?.hitlNote.id),
+				id: pending?.hitlNote.id ?? null,
+				reviewReasons: pending?.reviewReasons ?? [],
 				counts: payloadCounts(result),
 				nodeIds: (result.nodes ?? []).map((node) => node.id),
 				relationIds: (result.relations ?? []).map((relation) => relation.id),
-				schemaViolations: result.schemaViolations ?? [],
-				schemaWarnings: result.schemaWarnings ?? [],
+				schemaViolations: pending?.schemaViolations ?? [],
+				schemaWarnings: pending?.schemaWarnings ?? [],
 			};
 		},
 	);
@@ -658,11 +674,11 @@ export function createMcpServer(services) {
 	// Resources
 	// ---------------------------------------------------------------------------
 
-	async function handleResourceError(error) {
+	function handleResourceError(error: unknown): never {
 		if (error instanceof McpError) {
 			throw error;
 		}
-		throw new McpError(ErrorCode.InternalError, error?.message ?? String(error));
+		throw new McpError(ErrorCode.InternalError, error instanceof Error ? error.message : String(error));
 	}
 
 	server.registerResource(

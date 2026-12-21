@@ -831,7 +831,8 @@ export class HitlService {
 		text: string;
 		userName?: string;
 		source?: string;
-		scope?: string;
+		// A scope value as an agent sends it (one value per dimension); normalized here.
+		scope?: ScopeInput;
 		debugLogger?: DebugLogger | null;
 	}) {
 		const graphSchema = this.currentSchema();
