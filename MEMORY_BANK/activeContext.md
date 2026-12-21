@@ -15,6 +15,10 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
+None. Next on the roadmap: Modularize the backend.
+
+## Last Completed (2026-12-21, branch `refactor/typescript`, merged into `master`)
+
 Approved by the owner 2026-12-20 (order as planned, strict, folder `src/core/contracts/`). Roadmap item: Backend TypeScript and store contracts.
 
 - Goal: the whole backend (server, services, stores, MCP server, CLIs, tests) in TypeScript, run by Node's type stripping (no build step, no generated JS), checked by `tsc --noEmit`. Store contracts with declared capabilities, so a store without a feature hides it from MCP, API and UI. The frontend stays JavaScript (separate decision with the UI framework).
@@ -39,6 +43,7 @@ Approved by the owner 2026-12-20 (order as planned, strict, folder `src/core/con
 - Progress: step 7 (docs) done: renamed paths in README, codeMap, `docs/architecture.md`, CLAUDE.md, core.md and roadmap (historical mentions of removed files kept as they were).
 - Checks at the end: typecheck, `npm test` 183 pass, `kg:test-parser`, bundle, frontend lint 0 messages; live `kg:test-db`, `kg:test-llm`, MCP smoke test passed with the graph and proposal counts unchanged (0 / 0 / 0). Branch `refactor/typescript`, 29 commits, not pushed; merge after owner review.
 - Code review of the branch (2026-12-21) found two regressions, both fixed with checks: a 501 without `expose` showed "check the terminal" while 501s are not logged (now every 501 shows its message; test in `test/noLlm.test.ts`, which fails without the fix); `kg:clear-chroma` had started to build the whole setup through `createMindMesh()`, so a broken schema, Neo4j or embedding setting stopped the recovery command (now `createChromaMaintenanceStore()` reads only `vector.chroma`; `test/writeGate.test.ts` lists the CLI as an exception and core.md names it). Live checks: a throwaway end-to-end run over the real stdio MCP server, an in-process MCP server with review decisions, and the web API on port 3100 (66 checks: every MCP tool, resources, scope filters, violations, regeneration, approve/reject over MCP and web, update and vector reindex, direct edit, real-LLM web ingest and Ask, deletes through review; counts unchanged at 0); the maintenance store deleted throwaway collections with the schema, Neo4j and embedding settings broken.
+- Merge prep (2026-12-21): `.gitignore` rule `chroma/` anchored to `/chroma/`, since it also matched `src/adapters/chroma/` and would have left new files there out of commits. Owner decision: `test/namePrefix.test.ts` keeps its `apex_class` / `aura_component` node types.
 - Decided (owner, 2026-12-20): Node runs the `.ts` files (type stripping) and `tsc --noEmit` only checks; `erasableSyntaxOnly` makes `tsc` reject the few constructs Node cannot strip (enums -> `as const` objects plus union types). Strict from the start. Steps 2-5 before the bulk conversion in step 6. Open: `"engines": { "node": ">=22.18" }` (needs the client VM's Node version; an older Node runs the esbuild single-file bundle).
 
 ## Last Completed (2026-12-19, branch `refactor/folder-restructure`, merged into `master`)
@@ -171,7 +176,6 @@ Earlier (2026-10-11, pushed): review bugs 1, 2, 5, 6, the Neo4j 5.23+ cleanup, t
 - After pulling on the other machine, restart the MCP server in the agent's IDE so the agent sees the new tools; agent setups or saved prompts naming the old tools need the new names.
 - The client-side parser `lib/hitlProposal.js` can now be replaced by the server's `records` (review finding F; roadmap: Split `App()`).
 - After the TypeScript merge: restart the web server and the MCP server (they run `.ts` files now); MCP clients start it with `npm run --silent --prefix <repo> kg:mcp`.
-- `test/namePrefix.test.ts` uses the node types `apex_class` and `aura_component`, which name a real platform's artifacts; the hard rule asks for the made-up field-service project (owner decision whether to rename).
 - `test/testParser.ts` still holds many assertions in one script; split it into `test/*.test.ts` (roadmap Modularize the backend).
 - If a relation references a node that exists only in another pending proposal, with no node record in its own payload, approval fails until that other proposal is approved (no ordering across proposals).
 - The HITL preview does not show `relationEndpoint` violations; they appear as the `AMBIGUITY:` signal on the card and as the approve error.

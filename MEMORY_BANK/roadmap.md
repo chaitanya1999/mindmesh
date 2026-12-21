@@ -19,13 +19,13 @@ Status legend: **In progress** (started; see `activeContext.md`), **Next** (resu
 
 ## Order (agreed 2026-12-12)
 
-**Done so far** (details in `activeContext.md` and git history): identifying details removed and project guidance from the schema (`2cc5919`, 2026-12-12); Phase 0 cleanup, the Sigma renderer removed and safe schema file writes (`9198fc6`, 2026-12-19); Phase 1 step 1, the folder restructure into `src/core`, `src/adapters`, `src/apps` (branch `refactor/folder-restructure`, 2026-12-19, merged into `master`; layout in README Important Files and codeMap). The two script-style checks moved to `test/` as they are (`test/testParser.ts`, `test/mcpSmokeTest.ts`); splitting them is part of Modularize the backend. On the same branch: the composition root moved to `src/bootstrap/createMindMesh.ts` and generic helpers to `src/shared/`, with `test/layers.test.ts` enforcing the layer rules (2026-12-19).
+**Done so far** (details in `activeContext.md` and git history): identifying details removed and project guidance from the schema (`2cc5919`, 2026-12-12); Phase 0 cleanup, the Sigma renderer removed and safe schema file writes (`9198fc6`, 2026-12-19); Phase 1 step 1, the folder restructure into `src/core`, `src/adapters`, `src/apps` (branch `refactor/folder-restructure`, 2026-12-19, merged into `master`; layout in README Important Files and codeMap). The two script-style checks moved to `test/` as they are (`test/testParser.ts`, `test/mcpSmokeTest.ts`); splitting them is part of Modularize the backend. On the same branch: the composition root moved to `src/bootstrap/createMindMesh.ts` and generic helpers to `src/shared/`, with `test/layers.test.ts` enforcing the layer rules (2026-12-19). Phase 1 step 2, the backend and tests in TypeScript with store contracts, capabilities and lazy drivers (branch `refactor/typescript`, merged into `master` 2026-12-21).
 
 **Phase 1: restructure and TypeScript** (no new features; tests green after every step)
 
 1. ~~Folder restructure (moves only)~~: done.
-2. Backend TypeScript and store contracts: **Next**.
-3. Modularize the backend.
+2. ~~Backend TypeScript and store contracts~~: done.
+3. Modularize the backend: **Next**.
 4. Split `App()` into hooks and pages (only if Preact stays; see UI revamp).
 
 Why this order (owner, 2026-12-12): the moves come first because they are mechanical and git keeps each file's history through a pure move. TypeScript comes before the deeper refactor, so the compiler catches broken call sites while services are split; refactoring first and converting afterwards would touch every file twice, the risky time without the safety net.
@@ -42,7 +42,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 ---
 
-## Backend TypeScript and store contracts: **Done on branch `refactor/typescript` (2026-12-21), awaiting review and merge**
+## Backend TypeScript and store contracts: **Done** (branch `refactor/typescript`, merged into `master` 2026-12-21)
 
 **Goal.** The whole backend in TypeScript: server, services, stores, MCP server, CLIs and tests. The frontend is a separate decision tied to the UI framework (see Frontend TypeScript). Store contracts come first, and stores declare what they can do, so new stores (SQLite, JSON) can be written safely and the MCP server, API and UI offer only what the configured stores support.
 
@@ -64,7 +64,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 ---
 
-## Modularize the backend: **Planned**
+## Modularize the backend: **Next**
 
 **Goal.** Split the large backend files into smaller modules with one job each, with the compiler's help. `MODULARIZE EVERYTHING` in `TODO.md`.
 
