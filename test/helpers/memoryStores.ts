@@ -1,71 +1,79 @@
-// @ts-nocheck
 // In-memory stand-ins for Neo4j and the Chroma client, so tests run without databases.
 // MemoryGraphStore follows Neo4jGraphStore's rules; FakeChromaClient sits under the real ChromaVectorStore,
 // so its document format, HITL listing and metadata deletes are tested as they are.
+import type { ChromaClient } from "chromadb";
+import type { ChromaConfig } from "../../src/core/contracts/config.ts";
+import type { GraphNode, GraphPayload, GraphRelation, GraphSlice, StoredGraph } from "../../src/core/contracts/records.ts";
 import { matchesScope, mergeScope, parseScope } from "../../src/core/contracts/scope.ts";
+import type { ScopeInput, ScopeKind } from "../../src/core/contracts/scope.ts";
+import type { DatabaseInfo, ExpandOptions, ExpandedGraph, GraphStore, GraphStoreCapabilities, PathOptions, QueryRows, ReadOnlyQueryOptions, TypeCount } from "../../src/core/contracts/stores.ts";
 import { ChromaVectorStore } from "../../src/adapters/chroma/chromaVectorStore.ts";
 
-function httpError(message, status) {
-	const error = new Error(message);
-	error.status = status;
-	return error;
+function httpError(message: string, status: number): Error & { status: number } {
+	return Object.assign(new Error(message), { status });
 }
 
-function clone(value) {
+function clone<Value>(value: Value): Value {
 	return structuredClone(value);
 }
 
 // Same rule as Neo4jGraphStore's scope condition.
-function inScope(item, scope, kind = "node") {
+function inScope(item: { scope?: ScopeInput } | undefined, scope: ScopeInput, kind: ScopeKind = "node"): boolean {
 	return matchesScope(item?.scope ?? [], scope, kind);
 }
 
-export class MemoryGraphStore {
+// Test seeds may leave out the fields with defaults.
+type SeedNode = Partial<GraphNode> & { id: string };
+type SeedRelation = Partial<GraphRelation> & { id: string; sourceId: string; targetId: string };
+type ReadQueryHandler = (cypher: string, params: Record<string, unknown>, options: ReadOnlyQueryOptions) => Promise<QueryRows>;
+
+export class MemoryGraphStore implements GraphStore {
 	// Like Neo4j by default; a test can switch features off (src/core/contracts/stores.ts).
-	capabilities = { cypher: true, paths: true };
+	capabilities: GraphStoreCapabilities = { cypher: true, paths: true };
+	nodes = new Map<string, GraphNode>();
+	relations = new Map<string, GraphRelation>();
+	clock = 0;
+	// Cypher cannot run in memory; tests set it to stand in for Neo4j.
+	readQueryHandler: ReadQueryHandler | null = null;
 
-	constructor() {
-		this.reset();
-	}
-
-	reset() {
+	reset(): void {
 		this.nodes = new Map();
 		this.relations = new Map();
 		this.clock = 0;
 		this.readQueryHandler = null;
 	}
 
-	now() {
+	now(): string {
 		this.clock += 1;
 		return new Date(Date.UTC(2026, 0, 1, 0, 0, this.clock)).toISOString();
 	}
 
 	// Test setup helper: write nodes and relations directly, bypassing every check.
-	seed({ nodes = [], relations = [] } = {}) {
+	seed({ nodes = [], relations = [] }: { nodes?: SeedNode[]; relations?: SeedRelation[] } = {}): void {
 		for (const node of nodes) {
 			const now = this.now();
-			this.nodes.set(node.id, { description: "", scope: [], createdAt: now, updatedAt: now, ...node });
+			this.nodes.set(node.id, { name: "", label: "", type: "", description: "", scope: [], createdAt: now, updatedAt: now, ...node });
 		}
 		for (const relation of relations) {
 			const now = this.now();
-			this.relations.set(relation.id, { information: "", description: "", scope: [], createdAt: now, updatedAt: now, ...relation });
+			this.relations.set(relation.id, { relation: "", information: "", description: "", scope: [], createdAt: now, updatedAt: now, ...relation });
 		}
 	}
 
-	async verifyConnectivity() {}
+	async verifyConnectivity(): Promise<void> {}
 
-	async getExistingNodeIds(nodeIds) {
+	async getExistingNodeIds(nodeIds: string[]): Promise<string[]> {
 		return [...new Set(nodeIds)].filter((id) => this.nodes.has(id));
 	}
 
 	// One "transaction": work on copies and swap them in only if everything succeeds.
-	async applyGraph(payload) {
+	async applyGraph(payload: GraphPayload): Promise<StoredGraph> {
 		const nodes = new Map(this.nodes);
 		const relations = new Map(this.relations);
-		const storedNodes = [];
-		const storedRelations = [];
-		const deletedNodeIds = new Set();
-		const deletedRelationIds = new Set();
+		const storedNodes: GraphNode[] = [];
+		const storedRelations: GraphRelation[] = [];
+		const deletedNodeIds = new Set<string>();
+		const deletedRelationIds = new Set<string>();
 		const now = this.now();
 
 		for (const relationDelete of payload.relationDeletes ?? []) {
@@ -131,18 +139,18 @@ export class MemoryGraphStore {
 	}
 
 	// Same rules as Neo4jGraphStore.expandFromNodes(): breadth-first, hop distances, filters, node limit.
-	async expandFromNodes(nodeIds, depth, { direction = "both", relationTypes = [], nodeTypes = [], limit = 2000, scope = "" } = {}) {
-		const distances = new Map(nodeIds.filter((id) => this.nodes.has(id)).map((id) => [id, 0]));
+	async expandFromNodes(nodeIds: string[], depth: number, { direction = "both", relationTypes = [], nodeTypes = [], limit = 2000, scope = "" }: ExpandOptions = {}): Promise<ExpandedGraph> {
+		const distances = new Map(nodeIds.filter((id) => this.nodes.has(id)).map((id): [string, number] => [id, 0]));
 		let frontier = [...distances.keys()];
-		const relationIds = new Set();
+		const relationIds = new Set<string>();
 		let truncated = false;
 		for (let hop = 1; hop <= depth && frontier.length > 0; hop += 1) {
-			const next = [];
+			const next: string[] = [];
 			for (const relation of this.relations.values()) {
 				if ((relationTypes.length > 0 && !relationTypes.includes(relation.relation)) || !inScope(relation, scope, "relation")) {
 					continue;
 				}
-				const steps = [];
+				const steps: [string, string][] = [];
 				if (direction !== "in") {
 					steps.push([relation.sourceId, relation.targetId]);
 				}
@@ -150,7 +158,7 @@ export class MemoryGraphStore {
 					steps.push([relation.targetId, relation.sourceId]);
 				}
 				for (const [from, to] of steps) {
-					if (!frontier.includes(from) || (nodeTypes.length > 0 && !nodeTypes.includes(this.nodes.get(to)?.type)) || !inScope(this.nodes.get(to), scope)) {
+					if (!frontier.includes(from) || (nodeTypes.length > 0 && !nodeTypes.includes(this.nodes.get(to)?.type ?? "")) || !inScope(this.nodes.get(to), scope)) {
 						continue;
 					}
 					if (!distances.has(to)) {
@@ -168,21 +176,22 @@ export class MemoryGraphStore {
 		}
 
 		return {
-			nodes: [...distances].map(([id, distance]) => ({ ...clone(this.nodes.get(id)), distance })),
-			relations: [...relationIds].map((id) => clone(this.relations.get(id))),
+			nodes: [...distances].map(([id, distance]) => ({ ...clone(this.nodes.get(id)!), distance })),
+			relations: [...relationIds].map((id) => clone(this.relations.get(id)!)),
 			truncated,
 		};
 	}
 
 	// Shortest paths (in either direction) between two nodes, breadth-first.
-	async findPaths(fromId, toId, { maxDepth = 4, relationTypes = [], limit = 5 } = {}) {
+	async findPaths(fromId: string, toId: string, { maxDepth = 4, relationTypes = [], limit = 5 }: PathOptions = {}): Promise<GraphSlice[]> {
 		if (!this.nodes.has(fromId) || !this.nodes.has(toId)) {
 			return [];
 		}
 		const usable = [...this.relations.values()].filter((relation) => relationTypes.length === 0 || relationTypes.includes(relation.relation));
-		let paths = [{ nodeIds: [fromId], relationIds: [] }];
+		type Path = { nodeIds: string[]; relationIds: string[] };
+		let paths: Path[] = [{ nodeIds: [fromId], relationIds: [] }];
 		for (let length = 1; length <= maxDepth; length += 1) {
-			const extended = [];
+			const extended: Path[] = [];
 			for (const path of paths) {
 				const last = path.nodeIds.at(-1);
 				for (const relation of usable) {
@@ -195,8 +204,8 @@ export class MemoryGraphStore {
 			const arrived = extended.filter((path) => path.nodeIds.at(-1) === toId);
 			if (arrived.length > 0) {
 				return arrived.slice(0, limit).map((path) => ({
-					nodes: path.nodeIds.map((id) => clone(this.nodes.get(id))),
-					relations: path.relationIds.map((id) => clone(this.relations.get(id))),
+					nodes: path.nodeIds.map((id) => clone(this.nodes.get(id)!)),
+					relations: path.relationIds.map((id) => clone(this.relations.get(id)!)),
 				}));
 			}
 			paths = extended;
@@ -204,15 +213,14 @@ export class MemoryGraphStore {
 		return [];
 	}
 
-	// Cypher cannot run in memory; tests set `readQueryHandler` to stand in for Neo4j.
-	async runReadOnlyQuery(cypher, params = {}, options = {}) {
+	async runReadOnlyQuery(cypher: string, params: Record<string, unknown> = {}, options: ReadOnlyQueryOptions = {}): Promise<QueryRows> {
 		if (!this.readQueryHandler) {
 			throw httpError("Cypher queries need Neo4j; the in-memory store cannot run them.", 501);
 		}
 		return this.readQueryHandler(cypher, params, options);
 	}
 
-	async getGraphPreview(limit = 150) {
+	async getGraphPreview(limit = 150): Promise<GraphSlice> {
 		const nodes = [...this.nodes.values()].slice(0, limit);
 		const ids = new Set(nodes.map((node) => node.id));
 		return {
@@ -221,15 +229,15 @@ export class MemoryGraphStore {
 		};
 	}
 
-	async getGraphSnapshot(limit = 5000) {
+	async getGraphSnapshot(limit = 5000): Promise<GraphSlice> {
 		return this.getGraphPreview(limit);
 	}
 
-	async getRandomNode() {
+	async getRandomNode(): Promise<GraphNode | null> {
 		return clone([...this.nodes.values()][0] ?? null);
 	}
 
-	async searchNodes(query, limit = 20, { type = "", scope = "" } = {}) {
+	async searchNodes(query: string, limit = 20, { type = "", scope = "" }: { type?: string; scope?: ScopeInput } = {}): Promise<GraphNode[]> {
 		const text = String(query ?? "").toLowerCase();
 		return clone([...this.nodes.values()]
 			.filter((node) => (!type || node.type === type) && inScope(node, scope))
@@ -237,7 +245,7 @@ export class MemoryGraphStore {
 			.slice(0, limit));
 	}
 
-	async deleteAllKnowledge() {
+	async deleteAllKnowledge(): Promise<{ deletedNodes: number; deletedRelations: number }> {
 		const counts = { deletedNodes: this.nodes.size, deletedRelations: this.relations.size };
 		this.nodes.clear();
 		this.relations.clear();
@@ -245,7 +253,7 @@ export class MemoryGraphStore {
 	}
 
 	// Same contract as Neo4jGraphStore.restoreGraph(): exact fields and timestamps, all or nothing.
-	async restoreGraph({ nodes = [], relations = [] }) {
+	async restoreGraph({ nodes = [], relations = [] }: { nodes?: GraphNode[]; relations?: GraphRelation[] }): Promise<GraphSlice> {
 		const now = this.now();
 		const storedNodes = nodes.map((node) => ({
 			id: node.id,
@@ -278,54 +286,54 @@ export class MemoryGraphStore {
 		return { nodes: clone(storedNodes), relations: clone(storedRelations) };
 	}
 
-	async listIds() {
+	async listIds(): Promise<{ nodeIds: string[]; relationIds: string[] }> {
 		return { nodeIds: [...this.nodes.keys()], relationIds: [...this.relations.keys()] };
 	}
 
-	async getDatabaseInfo() {
+	async getDatabaseInfo(): Promise<DatabaseInfo> {
 		return { name: "Memory", version: "test", edition: "memory", database: "(memory)", nodesOutsideMindMesh: 0, constraints: [], indexes: [] };
 	}
 
-	async getNodesByIds(nodeIds) {
-		return clone([...new Set(nodeIds)].map((id) => this.nodes.get(id)).filter(Boolean));
+	async getNodesByIds(nodeIds: string[]): Promise<GraphNode[]> {
+		return clone([...new Set(nodeIds)].map((id) => this.nodes.get(id)).filter((node): node is GraphNode => Boolean(node)));
 	}
 
-	async getRelationsByIds(relationIds) {
-		return clone([...new Set(relationIds)].map((id) => this.relations.get(id)).filter(Boolean));
+	async getRelationsByIds(relationIds: string[]): Promise<GraphRelation[]> {
+		return clone([...new Set(relationIds)].map((id) => this.relations.get(id)).filter((relation): relation is GraphRelation => Boolean(relation)));
 	}
 
-	async countByType() {
-		const count = (items, key) => {
-			const counts = new Map();
-			for (const item of items) {
-				counts.set(item[key] ?? "", (counts.get(item[key] ?? "") ?? 0) + 1);
+	async countByType(): Promise<{ nodeTypes: TypeCount[]; relationTypes: TypeCount[] }> {
+		const count = (values: string[]): TypeCount[] => {
+			const counts = new Map<string, number>();
+			for (const value of values) {
+				counts.set(value ?? "", (counts.get(value ?? "") ?? 0) + 1);
 			}
 			return [...counts].map(([type, value]) => ({ type, count: value }))
 				.sort((left, right) => right.count - left.count || left.type.localeCompare(right.type));
 		};
 		return {
-			nodeTypes: count(this.nodes.values(), "type"),
-			relationTypes: count(this.relations.values(), "relation"),
+			nodeTypes: count([...this.nodes.values()].map((node) => node.type)),
+			relationTypes: count([...this.relations.values()].map((relation) => relation.relation)),
 		};
 	}
 
-	async getNode(nodeId) {
+	async getNode(nodeId: string): Promise<GraphNode | null> {
 		return clone(this.nodes.get(nodeId) ?? null);
 	}
 
-	async getNodeNeighborhood(nodeId, depth = 1) {
+	async getNodeNeighborhood(nodeId: string, depth = 1): Promise<ExpandedGraph> {
 		return this.expandFromNodes([nodeId], depth);
 	}
 
-	async getRelationsForNode(nodeId) {
+	async getRelationsForNode(nodeId: string): Promise<GraphRelation[]> {
 		return clone([...this.relations.values()].filter((relation) => relation.sourceId === nodeId || relation.targetId === nodeId));
 	}
 
-	async getRelation(relationId) {
+	async getRelation(relationId: string): Promise<GraphRelation | null> {
 		return clone(this.relations.get(relationId) ?? null);
 	}
 
-	async upsertNode(node) {
+	async upsertNode(node: GraphNode): Promise<GraphNode> {
 		const existing = this.nodes.get(node.id);
 		const now = this.now();
 		const stored = {
@@ -342,8 +350,8 @@ export class MemoryGraphStore {
 		return clone(stored);
 	}
 
-	async deleteNode(nodeId) {
-		const relationIds = [];
+	async deleteNode(nodeId: string): Promise<{ nodeId: string; relationIds: string[] }> {
+		const relationIds: string[] = [];
 		for (const [id, relation] of this.relations) {
 			if (relation.sourceId === nodeId || relation.targetId === nodeId) {
 				this.relations.delete(id);
@@ -354,11 +362,11 @@ export class MemoryGraphStore {
 		return { nodeId, relationIds };
 	}
 
-	async upsertRelation(relation, { replaceId = "" } = {}) {
+	async upsertRelation(relation: GraphRelation, { replaceId = "" }: { replaceId?: string } = {}): Promise<GraphRelation> {
 		if (!this.nodes.has(relation.sourceId) || !this.nodes.has(relation.targetId)) {
 			throw httpError("Source or target node was not found.", 404);
 		}
-		const replaced = [relation.id, replaceId].filter(Boolean).map((id) => this.relations.get(id)).filter(Boolean);
+		const replaced = [relation.id, replaceId].filter(Boolean).map((id) => this.relations.get(id)).filter((item): item is GraphRelation => Boolean(item));
 		const createdAt = replaced.map((item) => item.createdAt).sort()[0] ?? this.now();
 		for (const item of replaced) {
 			this.relations.delete(item.id);
@@ -378,7 +386,7 @@ export class MemoryGraphStore {
 		return clone(stored);
 	}
 
-	async deleteRelation(relationId) {
+	async deleteRelation(relationId: string): Promise<{ relationId: string }> {
 		if (!this.relations.has(relationId)) {
 			throw httpError("Relation was not found.", 404);
 		}
@@ -386,42 +394,54 @@ export class MemoryGraphStore {
 		return { relationId };
 	}
 
-	async close() {}
+	async close(): Promise<void> {}
 }
 
-function matchesWhere(metadata, where) {
+// The fake Chroma client: just enough of the chromadb API for ChromaVectorStore.
+type FakeMetadata = Record<string, unknown>;
+type FakeWhere = Record<string, unknown>;
+interface FakeRecord {
+	id: string;
+	document: string;
+	metadata: FakeMetadata;
+}
+
+function matchesWhere(metadata: FakeMetadata | undefined, where: FakeWhere | undefined): boolean {
 	if (!where) {
 		return true;
 	}
 	return Object.entries(where).every(([key, condition]) => {
 		if (key === "$or") {
-			return condition.some((part) => matchesWhere(metadata, part));
+			return (condition as FakeWhere[]).some((part) => matchesWhere(metadata, part));
 		}
 		if (key === "$and") {
-			return condition.every((part) => matchesWhere(metadata, part));
+			return (condition as FakeWhere[]).every((part) => matchesWhere(metadata, part));
 		}
 		if (condition && typeof condition === "object" && "$in" in condition) {
-			return condition.$in.includes(metadata?.[key]);
+			return (condition as { $in: unknown[] }).$in.includes(metadata?.[key]);
 		}
 		return metadata?.[key] === condition;
 	});
 }
 
 class FakeChromaCollection {
-	constructor(name, client) {
+	name: string;
+	client: FakeChromaClient;
+	records = new Map<string, FakeRecord>();
+
+	constructor(name: string, client: FakeChromaClient) {
 		this.name = name;
 		this.client = client;
-		this.records = new Map();
 	}
 
-	failIfAsked(operation) {
+	failIfAsked(operation: string): void {
 		const failure = this.client.failures[`${this.name}:${operation}`];
 		if (failure) {
 			throw new Error(failure);
 		}
 	}
 
-	async upsert({ ids, documents = [], metadatas = [] }) {
+	async upsert({ ids, documents = [], metadatas = [] }: { ids: string[]; documents?: string[]; metadatas?: FakeMetadata[] }): Promise<void> {
 		this.failIfAsked("upsert");
 		// Like Chroma, an upsert of an existing record merges its metadata keys instead of replacing them.
 		ids.forEach((id, index) => {
@@ -430,17 +450,17 @@ class FakeChromaCollection {
 		});
 	}
 
-	async add(args) {
+	async add(args: { ids: string[]; documents?: string[]; metadatas?: FakeMetadata[] }): Promise<void> {
 		await this.upsert(args);
 	}
 
-	async get({ ids, where, limit, offset = 0, include } = {}) {
+	async get({ ids, where, limit, offset = 0, include }: { ids?: string[]; where?: FakeWhere; limit?: number; offset?: number; include?: string[] } = {}) {
 		let records = [...this.records.values()];
 		if (ids) {
-			records = ids.map((id) => this.records.get(id)).filter(Boolean);
+			records = ids.map((id) => this.records.get(id)).filter((record): record is FakeRecord => Boolean(record));
 		}
 		records = records.filter((record) => matchesWhere(record.metadata, where)).slice(offset, limit ? offset + limit : undefined);
-		const wants = (field) => !include || include.includes(field);
+		const wants = (field: string): boolean => !include || include.includes(field);
 		return {
 			ids: records.map((record) => record.id),
 			documents: wants("documents") ? records.map((record) => record.document) : undefined,
@@ -448,7 +468,7 @@ class FakeChromaCollection {
 		};
 	}
 
-	async delete({ ids, where } = {}) {
+	async delete({ ids, where }: { ids?: string[]; where?: FakeWhere } = {}): Promise<void> {
 		this.failIfAsked("delete");
 		for (const record of [...this.records.values()]) {
 			if ((ids && ids.includes(record.id)) || (!ids && matchesWhere(record.metadata, where))) {
@@ -458,7 +478,7 @@ class FakeChromaCollection {
 	}
 
 	// Similarity is not modelled: matching records come back in insertion order.
-	async query({ nResults = 10, where } = {}) {
+	async query({ nResults = 10, where }: { nResults?: number; where?: FakeWhere } = {}) {
 		const records = [...this.records.values()].filter((record) => matchesWhere(record.metadata, where)).slice(0, nResults);
 		return {
 			ids: [records.map((record) => record.id)],
@@ -474,19 +494,21 @@ class FakeChromaCollection {
 }
 
 class FakeChromaClient {
-	constructor() {
-		this.collections = new Map();
-		this.failures = {};
-	}
+	collections = new Map<string, FakeChromaCollection>();
+	// "<collection>:<operation>" -> the error message that operation throws
+	failures: Record<string, string> = {};
 
-	async getOrCreateCollection({ name }) {
-		if (!this.collections.has(name)) {
-			this.collections.set(name, new FakeChromaCollection(name, this));
+	async getOrCreateCollection({ name }: { name: string }): Promise<FakeChromaCollection> {
+		const existing = this.collections.get(name);
+		if (existing) {
+			return existing;
 		}
-		return this.collections.get(name);
+		const collection = new FakeChromaCollection(name, this);
+		this.collections.set(name, collection);
+		return collection;
 	}
 
-	async deleteCollection({ name }) {
+	async deleteCollection({ name }: { name: string }): Promise<void> {
 		if (!this.collections.has(name)) {
 			const error = new Error(`Collection ${name} does not exist.`);
 			error.name = "ChromaNotFoundError";
@@ -495,23 +517,24 @@ class FakeChromaClient {
 		this.collections.delete(name);
 	}
 
-	async heartbeat() {}
+	async heartbeat(): Promise<void> {}
 
-	async listCollections() {
+	async listCollections(): Promise<FakeChromaCollection[]> {
 		return [...this.collections.values()];
 	}
 
-	async getCollection({ name }) {
-		if (!this.collections.has(name)) {
+	async getCollection({ name }: { name: string }): Promise<FakeChromaCollection> {
+		const collection = this.collections.get(name);
+		if (!collection) {
 			const error = new Error(`Collection ${name} does not exist.`);
 			error.name = "ChromaNotFoundError";
 			throw error;
 		}
-		return this.collections.get(name);
+		return collection;
 	}
 }
 
-export const TEST_CHROMA_CONFIG = {
+export const TEST_CHROMA_CONFIG: ChromaConfig = {
 	path: "http://localhost:1",
 	nodeCollection: "test_nodes",
 	relationCollection: "test_relations",
@@ -520,20 +543,31 @@ export const TEST_CHROMA_CONFIG = {
 
 // The real ChromaVectorStore over the fake client. `failNext(collection, operation, message)` makes that
 // operation throw until `clearFailures()`; `ids(collection)` lists stored record ids.
-export function createMemoryVectorStore() {
-	const store = new ChromaVectorStore(TEST_CHROMA_CONFIG);
+export type MemoryVectorStore = ChromaVectorStore & {
+	reset(): void;
+	failNext(collection: string, operation: string, message: string): void;
+	clearFailures(): void;
+	ids(collection: string): string[];
+};
+
+export function createMemoryVectorStore(): MemoryVectorStore {
 	const client = new FakeChromaClient();
-	store.client = client;
-	store.reset = () => {
-		client.collections.clear();
-		client.failures = {};
-	};
-	store.failNext = (collection, operation, message) => {
-		client.failures[`${collection}:${operation}`] = message;
-	};
-	store.clearFailures = () => {
-		client.failures = {};
-	};
-	store.ids = (collection) => [...(client.collections.get(collection)?.records.keys() ?? [])];
+	const store = Object.assign(new ChromaVectorStore(TEST_CHROMA_CONFIG), {
+		reset(): void {
+			client.collections.clear();
+			client.failures = {};
+		},
+		failNext(collection: string, operation: string, message: string): void {
+			client.failures[`${collection}:${operation}`] = message;
+		},
+		clearFailures(): void {
+			client.failures = {};
+		},
+		ids(collection: string): string[] {
+			return [...(client.collections.get(collection)?.records.keys() ?? [])];
+		},
+	});
+	// Enough of the chromadb client for ChromaVectorStore, not its whole type.
+	store.client = client as unknown as ChromaClient;
 	return store;
 }

@@ -1,11 +1,15 @@
-// @ts-nocheck
 // Builds MindMesh with in-memory stores, a scripted LLM, and a temp schema file, and starts the web app on a
 // random port. One set of services per test file; call reset() in beforeEach.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
+import type { Express } from "express";
+import type { MindMeshConfig } from "../../src/core/contracts/config.ts";
+import type { TextRequest } from "../../src/core/contracts/providers.ts";
 import { hashPassword } from "../../src/core/admin/adminAuth.ts";
 import { createMindMesh } from "../../src/bootstrap/createMindMesh.ts";
 import { MemoryGraphStore, createMemoryVectorStore } from "./memoryStores.ts";
@@ -26,17 +30,23 @@ export const TEST_SCHEMA = {
 };
 
 // Wraps records in the extraction block markers.
-export function records(...lines) {
+export function records(...lines: string[]): string {
 	return ["<start#$#$>", ...lines, "</end#$#$>"].join("\n");
 }
 
 // An LLM provider whose next answer is set by the test. Every request is recorded in order (extractions and
 // Ask answers alike); every request gets `nextResponse`.
-export function createScriptedLlm() {
+export interface ScriptedLlm {
+	nextResponse: string;
+	requests: TextRequest[];
+	generateText(request: TextRequest): Promise<string>;
+}
+
+export function createScriptedLlm(): ScriptedLlm {
 	return {
 		nextResponse: records(),
 		requests: [],
-		async generateText(request) {
+		async generateText(request: TextRequest) {
 			this.requests.push(request);
 			return this.nextResponse;
 		},
@@ -55,7 +65,8 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 } = {}) {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), "mindmesh-test-"));
 	const schemaPath = path.join(directory, "graphSchema.json");
-	const prompt = (name) => path.join(ROOT, "prompts", name);
+	const prompt = (name: string): string => path.join(ROOT, "prompts", name);
+	// Only what the services read: the stores and the LLM are passed in.
 	const config = {
 		schema: { path: schemaPath },
 		prompts: {
@@ -70,8 +81,8 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 		logging: { enabled: false, directory },
 		admin: { passwordHash: adminPassword ? hashPassword(adminPassword) : "" },
 		scope,
-	};
-	const writeSchema = (schema = TEST_SCHEMA) => fs.writeFileSync(schemaPath, `${JSON.stringify(schema, null, "\t")}\n`);
+	} as MindMeshConfig;
+	const writeSchema = (schema: object = TEST_SCHEMA): void => fs.writeFileSync(schemaPath, `${JSON.stringify(schema, null, "\t")}\n`);
 	writeSchema();
 
 	const graphStore = new MemoryGraphStore();
@@ -80,17 +91,21 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 		graphStore.capabilities = graphCapabilities;
 	}
 	if (vectorCapabilities) {
-		vectorStore.capabilities = vectorCapabilities;
+		Object.assign(vectorStore, { capabilities: vectorCapabilities });
 	}
 	const llmProvider = createScriptedLlm();
 	const services = await createMindMesh(config, { graphStore, vectorStore, llmProvider });
 
 	return {
 		...services,
+		// The concrete test doubles, with their test helpers (seed, failNext, requests, ...).
+		graphStore,
+		vectorStore,
+		llmProvider,
 		schemaPath,
 		directory,
 		readSchema: () => JSON.parse(fs.readFileSync(schemaPath, "utf8")),
-		reset() {
+		reset(): void {
 			graphStore.reset();
 			vectorStore.reset();
 			llmProvider.nextResponse = records();
@@ -98,19 +113,28 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 			services.ingestionService.ingestion.mode = mode;
 			writeSchema();
 		},
-		cleanUp() {
+		cleanUp(): void {
 			fs.rmSync(directory, { recursive: true, force: true });
 		},
 	};
 }
 
+export type TestServices = Awaited<ReturnType<typeof createTestServices>>;
+
+// A JSON response; the tests' assertions check the body's shape, so it is left untyped.
+export interface JsonResponse {
+	status: number;
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	body: any;
+}
+
 // Starts an Express app on a random port and returns a small JSON client for it.
-export async function startHttp(app) {
-	const server = await new Promise((resolve) => {
+export async function startHttp(app: Express) {
+	const server = await new Promise<Server>((resolve) => {
 		const listening = app.listen(0, () => resolve(listening));
 	});
-	const baseUrl = `http://127.0.0.1:${server.address().port}`;
-	async function request(method, url, body) {
+	const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+	async function request(method: string, url: string, body?: unknown): Promise<JsonResponse> {
 		const response = await fetch(baseUrl + url, {
 			method,
 			headers: body === undefined ? {} : { "content-type": "application/json" },
@@ -121,23 +145,23 @@ export async function startHttp(app) {
 	return {
 		baseUrl,
 		request,
-		get: (url) => request("GET", url),
-		post: (url, body) => request("POST", url, body),
-		put: (url, body) => request("PUT", url, body),
-		del: (url, body) => request("DELETE", url, body),
-		close: () => new Promise((resolve) => server.close(resolve)),
+		get: (url: string) => request("GET", url),
+		post: (url: string, body?: unknown) => request("POST", url, body),
+		put: (url: string, body?: unknown) => request("PUT", url, body),
+		del: (url: string, body?: unknown) => request("DELETE", url, body),
+		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
 	};
 }
 
-export const node = (name, type, label = name, description = "") => ({ id: `node:${name}`, name, label, type, description });
+export const node = (name: string, type: string, label = name, description = "") => ({ id: `node:${name}`, name, label, type, description });
 
 // Same id scheme as normalizeGraphPayload(): rel:<12-char sha1 of sourceId:relation:targetId>.
-export function relationId(sourceName, relationType, targetName) {
+export function relationId(sourceName: string, relationType: string, targetName: string): string {
 	const hash = crypto.createHash("sha1").update(`node:${sourceName}:${relationType}:node:${targetName}`).digest("hex").slice(0, 12);
 	return `rel:${hash}`;
 }
 
-export const relation = (sourceName, relationType, targetName, information = "") => ({
+export const relation = (sourceName: string, relationType: string, targetName: string, information = "") => ({
 	id: relationId(sourceName, relationType, targetName),
 	sourceId: `node:${sourceName}`,
 	targetId: `node:${targetName}`,

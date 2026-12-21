@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createMindMesh } from "../src/bootstrap/createMindMesh.ts";
 import type { MindMeshConfig } from "../src/core/contracts/config.ts";
-import type { GraphStore, VectorStore } from "../src/core/contracts/stores.ts";
 import { describeRuntime } from "../src/core/config.ts";
 import type { Prompts } from "../src/core/prompts/promptRegistry.ts";
 import { MemoryGraphStore, createMemoryVectorStore } from "./helpers/memoryStores.ts";
@@ -14,9 +13,8 @@ async function contextSettings(settings: Pick<MindMeshConfig, "rag" | "ingestion
 	const services = await createMindMesh(config, {
 		llmProvider: null,
 		prompts: {} as Prompts,
-		// The in-memory stores are untyped JavaScript for now.
-		graphStore: new MemoryGraphStore() as unknown as GraphStore,
-		vectorStore: createMemoryVectorStore() as unknown as VectorStore,
+		graphStore: new MemoryGraphStore(),
+		vectorStore: createMemoryVectorStore(),
 	});
 	const { contextTopK, contextDepth } = services.ingestionService.ingestion;
 	const runtime = describeRuntime(config);
