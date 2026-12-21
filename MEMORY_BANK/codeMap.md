@@ -4,7 +4,7 @@ Where things live in the code. One entry per recurring pathway: entry points, ca
 
 ## Composition Root and Tests
 
-- `src/bootstrap/createMindMesh.ts` (composition root): `createMindMesh(config, overrides)` (async) creates the configured adapters (`src/adapters/*/providerFactory.js`), builds `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once and passes the stores into them. Core never imports adapters (`test/layers.test.ts`; diagram in `docs/architecture.md`). Used by `src/apps/api/server.ts` (`createApp(services)`), `src/apps/mcp/server.ts` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask/reindex CLIs. `isMainModule()` (`src/shared/process.ts`) starts a module only when run directly.
+- `src/bootstrap/createMindMesh.ts` (composition root): `createMindMesh(config, overrides)` (async) creates the configured adapters (`src/adapters/*/providerFactory.ts`), builds `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once and passes the stores into them. Core never imports adapters (`test/layers.test.ts`; diagram in `docs/architecture.md`). Used by `src/apps/api/server.ts` (`createApp(services)`), `src/apps/mcp/server.ts` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask/reindex CLIs. `isMainModule()` (`src/shared/process.ts`) starts a module only when run directly.
 - Contracts: `src/core/contracts/` (`stores.ts` `GraphStore` / `SearchStore` / `ProposalStore`, `providers.ts` `LlmProvider` / `EmbeddingProvider`, `records.ts` node, relation, payload and proposal types, `scope.ts` scope rules). Every adapter class and the in-memory graph store declare `implements`; `test/contracts.typecheck.ts` (compile time only) also checks that each fits its contract, signatures included.
 - Capabilities: stores declare optional features in `capabilities` (`GraphStoreCapabilities`, `SearchStoreCapabilities` in `stores.ts`); `src/core/capabilities.ts` `storeCapabilities()` (declared and methods present) and `requireCapability()` (501). Used by `createMindMesh()` (`services.capabilities`), `GraphReadService` (`searchRelations`, `findPaths`, `queryCypher`), `AdminService` (`overview`, `vectorMatch`), `createMcpServer()` (registers `search_relations`, `find_paths`, `query_cypher` and builds the instructions' tool list), and the admin UI (`AdminQueryConsole`, `AdminOverview` read `overview.capabilities`). Tests: `test/capabilities.test.ts`.
 - Generic helpers: `src/shared/` (`text.ts` `toSnakeCase()`, also used by the browser bundle; `files.ts` `writeFileAtomic()`; `process.ts` `isMainModule()`; `modules.ts` `importOptional()`). No imports from the project.
@@ -14,7 +14,7 @@ Where things live in the code. One entry per recurring pathway: entry points, ca
 
 README: Graph Extraction Contract, Ingestion Context Flow.
 
-Entry points: `src/apps/cli/ingest.ts`, `POST /api/ingest` in `src/apps/api/server.ts` (text and PDF/DOCX/DOC uploads; `extractUploadedText()` loads `pdf-parse` / `mammoth` / `word-extractor` on first use; test `test/webUpload.test.ts`), MCP `get_ingest_prompt` + `submit_ingest` in `src/apps/mcp/server.ts`.
+Entry points: `src/apps/cli/ingest.ts`, `POST /api/ingest` in `src/apps/api/server.ts` (text and PDF/DOCX/DOC uploads; `extractUploadedText()` loads `pdf-parse` / `mammoth` / `word-extractor` on first use; test `test/webUpload.test.ts`), MCP `get_ingest_prompt` + `submit_ingest` in `src/apps/mcp/server.ts`. CLI input for ingest and ask (`--file`, text arguments, `--interactive`, `--scope`, `--provider`): `src/apps/cli/readInput.ts`. `word-extractor` has no published types; `src/apps/api/word-extractor.d.ts` declares the one call. Tests: `test/webIngest.test.ts`, `test/contextFallback.test.ts` (`ingestion.contextTopK` / `contextDepth` fall back to `rag.topK` / `rag.depth`), `test/noLlm.test.ts` (extraction, Ask and jobs answer 501 without an LLM provider).
 
 ```text
 HitlService.ingestText()                           src/core/proposals/hitlService.ts
@@ -100,7 +100,7 @@ README: Graph Schema.
 - Load and format: `src/core/schema/graphSchema.ts` (`loadGraphSchema`, `formatSchemaCatalog` -> `{{GRAPH_SCHEMA}}`, `formatFieldGuidance` -> `{{FIELD_GUIDANCE}}`, `formatProjectGuidance` -> `{{PROJECT_GUIDANCE}}` (extraction and answer prompts), `mergeSchemaTypes`, `saveEditableGraphSchema`). Writes: `writeFileAtomic()` (temp file + rename, retried on Windows lock errors) for all three writers; stale-save check `schemaContentHash()` in `readEditableGraphSchema` / `saveEditableGraphSchema({ expectedHash })`, sent by `SchemaPanel` through `PUT /api/schema` (required there: 428 without it, 409 when stale; `SchemaPanel` disables Save when the load had no hash).
 - Validation: `normalizeGraphPayload()` and optional `validatePropertyConstraints()` in `src/core/ingestion/graphPayload.ts`.
 - Name prefixes (`nodeTypes[].namePrefix`): kept and validated by `normalizeEntry()` / `normalizeTypeEntries()`, rendered by `formatTypeList()`, helpers `nodeNamePrefix()` / `withNamePrefix()` (all `graphSchema.ts`); marked by `normalizeGraphPayload()` (`missingNamePrefix`, from `buildSchemaRules().namePrefixes`), enforced for new nodes by `resolveGraphPayload()` (`graphResolution.ts`); derived names in `normalizeManualNode()` (`hitlService.ts`) and `NodeForm.js` (`nodeTypePrefixes` prop from `app.js`); editor column in `components/schema/SchemaEntryList.js` (`showNamePrefix`). Tests: `test/namePrefix.test.ts`.
-- Editor: `GET`/`PUT /api/schema`, `components/schema/`.
+- Editor: `GET`/`PUT /api/schema`, `components/schema/`. Tests: `test/schemaWrite.test.ts` (atomic writes, stale-save 409), `test/projectGuidance.test.ts`.
 - File: `schema/graphSchema.json` (gitignored; template `schema/graphSchema.example.json`).
 
 ## Scope
@@ -137,6 +137,8 @@ README: Provider Interfaces, Commands (provider configs).
 - LLM: `src/adapters/llm/geminiProvider.ts`, `ollamaProvider.ts`, `customHttpProvider.ts` (relay bridge), `hubChatProvider.ts`.
 - Embedding: `src/adapters/embedding/geminiEmbeddingProvider.ts`, `hubEmbeddingProvider.ts`; `chroma` uses Chroma's default embedder.
 - Stores: `src/adapters/neo4j/neo4jGraphStore.ts`, `src/adapters/chroma/chromaVectorStore.ts`.
+- Requests and parsing for every LLM provider: `src/core/llm/llmRequests.ts` (`extractGraph()`, `generateAnswer()`); test `test/llmRequests.test.ts`.
+- Connection checks: `src/apps/cli/testConnections.ts` (`npm run kg:test-db`), `src/apps/cli/testLlm.ts` (`npm run kg:test-llm`); both call the provider factories directly.
 
 ## Config and Logging
 
@@ -193,6 +195,7 @@ README: Admin Panel.
 
 ```powershell
 npm test                 # no external services: web API + MCP over in-memory stores (test/)
+npm run typecheck        # no external services: tsc, strict, writes nothing
 npm run kg:test-parser   # no external services
 npm run kg:test-db       # Neo4j + Chroma
 npm run kg:test-llm      # configured LLM

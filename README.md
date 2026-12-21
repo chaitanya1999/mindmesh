@@ -90,8 +90,13 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/apps/cli/testConnections.ts`: Neo4j and Chroma connectivity plus write/query smoke tests.
 - `src/apps/cli/testLlm.ts`: provider reachability and graph extraction smoke test.
 - `test/testParser.ts`: local custom extraction and graph normalization smoke test.
-- `test/`: `npm test` suite (`node:test`): the web API and MCP tools over in-memory stores (`test/helpers/`), plus a check that only `GraphWriteService` calls store write methods.
+- `test/`: `npm test` suite (`node:test`): the web API and MCP tools over in-memory stores (`test/helpers/`), plus checks that only `GraphWriteService` calls store write methods (`writeGate.test.ts`) and that no file imports a layer it must not (`layers.test.ts`). `contracts.typecheck.ts` is checked by `npm run typecheck` only: every adapter fits its contract.
 - `src/bootstrap/createMindMesh.ts`: composition root. `createMindMesh(config, overrides)` builds the stores and services once for the web server, the MCP server, and the CLIs (tests pass in-memory stores and a scripted LLM as overrides).
+- `src/core/contracts/`: what the adapters implement. Store and provider interfaces with their optional capabilities (`stores.ts`, `providers.ts`), the record types (`records.ts`), and the scope rules every store follows (`scope.ts`).
+- `src/core/capabilities.ts`: which optional store features are present; MCP, the API and the admin panel offer only those (a missing one answers 501).
+- `src/core/llm/llmRequests.ts`: builds the extraction and answer requests and parses the model's records; the LLM providers only send and return text.
+- `src/shared/`: generic helpers that import nothing from the project (snake case, atomic file writes, optional package imports, the run-directly check).
+- `tsconfig.json`: type checking only (`npm run typecheck`, strict); Node runs the `.ts` files directly.
 - `src/core/proposals/hitlService.ts`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
 - `src/core/graph/graphWriteService.ts`: the one gate for graph writes. Graph check, one Neo4j transaction, Chroma vector sync, and the `VECTOR_SYNC_FAILED` error.
 - `src/core/ingestion/ingestionService.ts`: retrieval-augmented extraction: graph and pending-proposal context, the extraction prompt, the LLM call, and `prepareExtraction()` (reconcile, normalize, graph check).
@@ -113,7 +118,7 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/core/prompts/promptRegistry.ts`: loads prompt files and renders the extraction prompt placeholders, including the HITL reviewer revision section.
 - `src/core/rag/graphContext.ts`: formats graph context for Ask (`formatGraphContext`) and for extraction (`formatExtractionGraphContext`).
 - `src/core/logging/debugLogger.ts`: opt-in, scope-filtered debug log files.
-- `src/adapters/{llm,embedding,neo4j,chroma}/providerFactory.js`: pick the configured provider implementation.
+- `src/adapters/{llm,embedding,neo4j,chroma}/providerFactory.ts`: pick the configured provider implementation and load only its npm package.
 - `src/apps/cli/reindexVectors.ts`: rebuilds Chroma node/relation vectors from Neo4j; `src/apps/cli/clearChroma.ts`: deletes Chroma collections.
 - `src/core/admin/`: admin panel logic. `adminService.ts` (overview, consistency, backup, wipe, reindex, query console), `adminAuth.ts` (password hashing, sessions, lockout), `auditLog.ts`. Routes are in `src/apps/api/adminRoutes.ts`; `src/apps/cli/adminPassword.ts` sets the password.
 - `prompts/`: extraction, answer, context-format, and job prompt templates.
