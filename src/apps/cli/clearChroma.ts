@@ -1,11 +1,5 @@
 import { getConfig, describeRuntime } from "../../core/config.ts";
-import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
-
-// The Chroma store's own maintenance methods (outside the store contracts; this CLI runs only with Chroma).
-interface ChromaMaintenance {
-	deleteOtherDatabases(): Promise<{ deletedDatabases: string[]; emptiedCollections: string[] }>;
-	resetServer(): Promise<unknown>;
-}
+import { createChromaMaintenanceStore } from "../../bootstrap/createMindMesh.ts";
 
 function parseArgs(argv: string[]): { yes: boolean; reset: boolean; deleteDatabases: boolean } {
 	return {
@@ -43,35 +37,32 @@ async function main() {
 		return;
 	}
 
-	const services = await createMindMesh(config, { withLlm: false });
-	const { tenant, database } = config.vector.chroma ?? {};
-	const chroma = services.vectorStore as typeof services.vectorStore & ChromaMaintenance;
+	// Only the Chroma settings are read, so this recovery command works when other settings are broken.
+	const store = await createChromaMaintenanceStore(config);
+	const { tenant, database, nodeCollection, relationCollection, hitlCollection = "fleeting_notes_hitl" } = store.config;
 
-	try {
-		if (options.deleteDatabases) {
-			const { deletedDatabases, emptiedCollections } = await chroma.deleteOtherDatabases();
-			deletedDatabases.forEach((name) => console.log(`Deleted database ${tenant}/${name}`));
-			emptiedCollections.forEach((name) => console.log(`Deleted collection ${tenant}/${database}/${name}`));
-			console.log(`Chroma databases cleared for tenant ${tenant}. Kept/recreated ${database}.`);
-			return;
-		}
-
-		if (options.reset) {
-			await chroma.resetServer();
-			console.log("Chroma reset complete.");
-			console.log(`Ensured ${tenant}/${database} exists for the application.`);
-			return;
-		}
-
-		// The configured collections: node and relation vectors (rebuildable) and the HITL proposals (not rebuildable).
-		const { clearedCollections: vectorCollections } = await services.graphWriteService.clearGraphVectors();
-		const { clearedCollections: proposalCollections } = await services.hitlService.clearAllProposals();
-		const deleted = [...vectorCollections, ...proposalCollections];
-		deleted.forEach((name) => console.log(`Deleted collection ${name}`));
-		console.log(`Chroma configured collections clear complete. Deleted ${deleted.length} collection(s).`);
-	} finally {
-		await services.close();
+	if (options.deleteDatabases) {
+		const { deletedDatabases, emptiedCollections } = await store.deleteOtherDatabases();
+		deletedDatabases.forEach((name) => console.log(`Deleted database ${tenant}/${name}`));
+		emptiedCollections.forEach((name) => console.log(`Deleted collection ${tenant}/${database}/${name}`));
+		console.log(`Chroma databases cleared for tenant ${tenant}. Kept/recreated ${database}.`);
+		return;
 	}
+
+	if (options.reset) {
+		await store.resetServer();
+		console.log("Chroma reset complete.");
+		console.log(`Ensured ${tenant}/${database} exists for the application.`);
+		return;
+	}
+
+	// The configured collections: node and relation vectors (rebuildable) and the HITL proposals (not rebuildable).
+	const names = [nodeCollection, relationCollection, hitlCollection];
+	const deleted = await store.deleteCollections(names);
+	for (const name of names) {
+		console.log(deleted.includes(name) ? `Deleted collection ${name}` : `Collection ${name} did not exist; skipped.`);
+	}
+	console.log(`Chroma configured collections clear complete. Deleted ${deleted.length} collection(s).`);
 }
 
 main().catch((error: unknown) => {

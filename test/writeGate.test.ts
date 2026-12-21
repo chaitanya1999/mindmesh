@@ -18,6 +18,7 @@ const ALLOWED = new Map([
 	["src/core/graph/graphWriteService.ts", "the gate itself"],
 	["src/adapters/neo4j/neo4jGraphStore.ts", "the Neo4j store implementation"],
 	["src/adapters/chroma/chromaVectorStore.ts", "the Chroma store implementation"],
+	["src/apps/cli/clearChroma.ts", "Chroma recovery CLI: drops the configured collections through the Chroma store alone, so it works when the other settings are broken"],
 ]);
 
 function sourceFiles(directory: string): string[] {

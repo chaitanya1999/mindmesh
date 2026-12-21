@@ -111,3 +111,6 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 
 // What createMindMesh() returns: the config, the stores and the services.
 export type MindMesh = Awaited<ReturnType<typeof createMindMesh>>;
+
+// Chroma server maintenance (`npm run kg:clear-chroma`) builds only the Chroma store, not the whole setup.
+export { createChromaMaintenanceStore } from "../adapters/chroma/providerFactory.ts";

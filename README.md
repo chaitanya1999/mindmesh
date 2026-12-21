@@ -555,7 +555,7 @@ Clear Chroma data:
 npm run kg:clear-chroma -- --yes
 ```
 
-By default this deletes the three configured app collections, `kg_nodes`, `kg_relationships` and `fleeting_notes_hitl` (pending HITL proposals are lost), through the same service methods as the admin panel, and does not require Chroma reset/admin permissions. To rebuild only the graph vectors, use `npm run kg:reindex-vectors` instead. The command refuses to run when the configured vector provider is not Chroma.
+By default this deletes the three configured app collections, `kg_nodes`, `kg_relationships` and `fleeting_notes_hitl` (pending HITL proposals are lost) and does not require Chroma reset/admin permissions. It reads only the `vector.chroma` settings, so it still works when the schema, Neo4j or embedding settings are broken. To rebuild only the graph vectors, use `npm run kg:reindex-vectors` instead. The command refuses to run when the configured vector provider is not Chroma.
 
 If your Chroma server allows reset (`allow_reset: true` in the Chroma server config), you can reset the whole server; Chroma can take a few minutes for this:
 
