@@ -1,13 +1,17 @@
-// @ts-nocheck
 import express from "express";
+import type { NextFunction, Request, Response } from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import multer from "multer";
 import { getConfig, describeRuntime } from "../../core/config.ts";
 import { buildTriplets } from "../../core/proposals/hitlService.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
+import type { MindMesh } from "../../bootstrap/createMindMesh.ts";
+import type { AdminSessions } from "../../core/admin/adminAuth.ts";
+import type { AdminAuditLog } from "../../core/admin/auditLog.ts";
 import { isMainModule } from "../../shared/process.ts";
 import { registerAdminRoutes } from "./adminRoutes.ts";
+import type { AsyncRoute } from "./adminRoutes.ts";
 import { readEditableGraphSchema, saveEditableGraphSchema } from "../../core/schema/graphSchema.ts";
 import { getScopeSettings } from "../../core/contracts/scope.ts";
 
@@ -26,6 +30,17 @@ const MAX_INGEST_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 const SUPPORTED_INGEST_FILE_EXTENSIONS = new Set(["pdf", "docx", "doc"]);
 const port = Number(process.env.KG_WEB_PORT || process.env.PORT || 3000);
 
+type UploadedFile = Express.Multer.File;
+// Errors may carry an HTTP status and `expose` (show the message even for a 5xx).
+type HttpError = Error & { status?: number; expose?: boolean };
+
+function httpError(message: string, status: number): HttpError {
+	return Object.assign(new Error(message), { status });
+}
+
+// What createApp() needs: the MindMesh services, plus admin route options in tests (sessions, audit log).
+export type AppServices = MindMesh & { adminRouteOptions?: { sessions?: AdminSessions; auditLog?: AdminAuditLog } };
+
 
 const upload = multer({
 	storage: multer.memoryStorage(),
@@ -39,56 +54,55 @@ const upload = multer({
 			return;
 		}
 
-		const error = new Error("Only PDF, DOCX, or DOC files can be uploaded.");
-		error.status = 400;
-		callback(error);
+		callback(httpError("Only PDF, DOCX, or DOC files can be uploaded.", 400));
 	},
 });
 
-function parseLimit(value) {
+function parseLimit(value: unknown): number {
 	return Math.max(1, Math.min(Number(value) || DEFAULT_GRAPH_LIMIT, 500));
 }
 
-function parseSearchLimit(value) {
+function parseSearchLimit(value: unknown): number {
 	return Math.max(1, Math.min(Number(value) || DEFAULT_SEARCH_LIMIT, 100));
 }
 
-function parseDepth(value) {
+function parseDepth(value: unknown): number {
 	return Math.max(0, Math.min(Number(value) || DEFAULT_NEIGHBORHOOD_DEPTH, 4));
 }
 
-function parseJobDepth(value) {
+function parseJobDepth(value: unknown): number {
 	return Math.max(0, Math.min(Number(value) || DEFAULT_JOB_DEPTH, 4));
 }
 
-function requireText(body) {
+// Request bodies are parsed JSON or form fields.
+type Body = Record<string, unknown> | undefined;
+
+function requireText(body: Body): string {
 	const text = String(body?.text ?? "").trim();
 	if (!text) {
-		const error = new Error("Text is required.");
-		error.status = 400;
-		throw error;
+		throw httpError("Text is required.", 400);
 	}
 
 	return text;
 }
 
-function optionalSessionId(body) {
+function optionalSessionId(body: Body): string | undefined {
 	const text = String(body?.sessionId ?? "").trim();
 	return text || undefined;
 }
 
-function optionalMemoryMessages(body) {
+function optionalMemoryMessages(body: Body): unknown[] {
 	return Array.isArray(body?.memoryMessages) ? body.memoryMessages : [];
 }
 
-function fileExtension(file) {
+function fileExtension(file: UploadedFile): string {
 	return String(file?.originalname ?? "")
 		.split(".")
 		.pop()
 		?.toLowerCase() ?? "";
 }
 
-function uploadedFiles(req) {
+function uploadedFiles(req: Request): UploadedFile[] {
 	if (Array.isArray(req.files)) {
 		return req.files;
 	}
@@ -102,7 +116,7 @@ function uploadedFiles(req) {
 
 // The document readers load on the first upload of their kind, so the server starts even when one of them
 // cannot load (pdf-parse needs a native canvas build, an optional npm package).
-async function extractPdfText(file) {
+async function extractPdfText(file: UploadedFile): Promise<string> {
 	const { PDFParse } = await import("pdf-parse");
 	const parser = new PDFParse({ data: file.buffer });
 	try {
@@ -113,7 +127,7 @@ async function extractPdfText(file) {
 	}
 }
 
-async function extractWordText(file) {
+async function extractWordText(file: UploadedFile): Promise<string> {
 	const extension = fileExtension(file);
 
 	if (extension === "docx") {
@@ -127,7 +141,7 @@ async function extractWordText(file) {
 	return document.getBody();
 }
 
-async function extractUploadedText(file) {
+async function extractUploadedText(file: UploadedFile): Promise<string> {
 	const extension = fileExtension(file);
 
 	if (extension === "pdf") {
@@ -138,12 +152,10 @@ async function extractUploadedText(file) {
 		return extractWordText(file);
 	}
 
-	const error = new Error("Only PDF, DOCX, or DOC files can be uploaded.");
-	error.status = 400;
-	throw error;
+	throw httpError("Only PDF, DOCX, or DOC files can be uploaded.", 400);
 }
 
-async function buildIngestText(req) {
+async function buildIngestText(req: Request): Promise<string> {
 	const text = String(req.body?.text ?? "").trim();
 	const files = uploadedFiles(req);
 
@@ -159,31 +171,27 @@ async function buildIngestText(req) {
 		.join("\n\n");
 
 	if (!combinedText) {
-		const error = new Error("Uploaded files did not contain readable text.");
-		error.status = 400;
-		throw error;
+		throw httpError("Uploaded files did not contain readable text.", 400);
 	}
 
 	return combinedText;
 }
 
-function requireIngestUserName(req) {
+function requireIngestUserName(req: Request): string {
 	const userName = String(req.body?.userName ?? "").trim();
 	if (!userName) {
-		const error = new Error("User name is required for ingestion.");
-		error.status = 400;
-		throw error;
+		throw httpError("User name is required for ingestion.", 400);
 	}
 
 	return userName;
 }
 
 // HitlService validates the reviewer name; responses echo it trimmed.
-function reviewerName(body) {
+function reviewerName(body: Body): string {
 	return String(body?.reviewedBy ?? "").trim();
 }
 
-function asyncRoute(handler) {
+const asyncRoute: AsyncRoute = (handler) => {
 	return async (req, res, next) => {
 		try {
 			await handler(req, res);
@@ -191,15 +199,15 @@ function asyncRoute(handler) {
 			next(error);
 		}
 	};
-}
+};
 
 // Builds the Express app without listening, so tests can start it with in-memory stores.
-export function createApp(services) {
+export function createApp(services: AppServices): express.Express {
 	const { config, graphStore, hitlService, ragService, jobsService, adminService } = services;
 	const app = express();
 
 	// The UI reads type lists and scope values from `schema`, and which scope fields to show from `scopeSettings`.
-	function withGraphSchema(graph) {
+	function withGraphSchema<Graph extends object>(graph: Graph) {
 		return {
 			...graph,
 			schema: hitlService.currentSchema(),
@@ -208,7 +216,7 @@ export function createApp(services) {
 	}
 
 	// A proposal response also carries the refreshed approved graph for the UI.
-	async function withApprovedGraph(proposal) {
+	async function withApprovedGraph<Proposal extends object>(proposal: Proposal) {
 		return {
 			...proposal,
 			graph: withGraphSchema(await graphStore.getGraphPreview(DEFAULT_GRAPH_LIMIT)),
@@ -242,13 +250,13 @@ export function createApp(services) {
 
 	app.get("/api/nodes/:id/neighborhood", asyncRoute(async (req, res) => {
 		const depth = parseDepth(req.query.depth);
-		const graph = await graphStore.getNodeNeighborhood(req.params.id, depth);
+		const graph = await graphStore.getNodeNeighborhood(String(req.params.id), depth);
 
 		res.json({ ...withGraphSchema(graph), depth });
 	}));
 
 	app.get("/api/nodes/:id/relations", asyncRoute(async (req, res) => {
-		const relations = await graphStore.getRelationsForNode(req.params.id);
+		const relations = await graphStore.getRelationsForNode(String(req.params.id));
 
 		res.json({ relations });
 	}));
@@ -261,12 +269,12 @@ export function createApp(services) {
 	}));
 
 	app.put("/api/nodes/:id", asyncRoute(async (req, res) => {
-		const proposal = await hitlService.proposeNode({ body: req.body, nodeId: req.params.id, userName: req.body?.userName });
+		const proposal = await hitlService.proposeNode({ body: req.body, nodeId: String(req.params.id), userName: req.body?.userName });
 		res.status(202).json(await withApprovedGraph(proposal));
 	}));
 
 	app.delete("/api/nodes/:id", asyncRoute(async (req, res) => {
-		const proposal = await hitlService.proposeNodeDelete({ nodeId: req.params.id, userName: req.body?.userName });
+		const proposal = await hitlService.proposeNodeDelete({ nodeId: String(req.params.id), userName: req.body?.userName });
 		res.status(202).json(await withApprovedGraph(proposal));
 	}));
 
@@ -276,12 +284,12 @@ export function createApp(services) {
 	}));
 
 	app.put("/api/relations/:id", asyncRoute(async (req, res) => {
-		const proposal = await hitlService.proposeRelation({ body: req.body, relationId: req.params.id, userName: req.body?.userName });
+		const proposal = await hitlService.proposeRelation({ body: req.body, relationId: String(req.params.id), userName: req.body?.userName });
 		res.status(202).json(await withApprovedGraph(proposal));
 	}));
 
 	app.delete("/api/relations/:id", asyncRoute(async (req, res) => {
-		const proposal = await hitlService.proposeRelationDelete({ relationId: req.params.id, userName: req.body?.userName });
+		const proposal = await hitlService.proposeRelationDelete({ relationId: String(req.params.id), userName: req.body?.userName });
 		res.status(202).json(await withApprovedGraph(proposal));
 	}));
 
@@ -334,9 +342,7 @@ export function createApp(services) {
 	// never skip the stale check. Admin restore writes through saveEditableGraphSchema() directly and overwrites.
 	app.put("/api/schema", asyncRoute(async (req, res) => {
 		if (!req.body?.expectedHash) {
-			const error = new Error("Saving the schema needs the version it was loaded from (expectedHash). Reload the page; if this repeats, restart the server so the editor and the server match.");
-			error.status = 428;
-			throw error;
+			throw httpError("Saving the schema needs the version it was loaded from (expectedHash). Reload the page; if this repeats, restart the server so the editor and the server match.", 428);
 		}
 		try {
 			const result = saveEditableGraphSchema(config, {
@@ -351,8 +357,9 @@ export function createApp(services) {
 			});
 		} catch (error) {
 			// 409 when the file changed since the editor loaded it; anything else is a bad schema.
-			error.status = error.status ?? 400;
-			throw error;
+			const failure = (error instanceof Error ? error : new Error(String(error))) as HttpError;
+			failure.status = failure.status ?? 400;
+			throw failure;
 		}
 	}));
 
@@ -366,13 +373,13 @@ export function createApp(services) {
 	}));
 
 	app.get("/api/hitl/notes/:id", asyncRoute(async (req, res) => {
-		const note = await hitlService.getProposal(req.params.id);
+		const note = await hitlService.getProposal(String(req.params.id));
 
 		res.json({ note: hitlService.noteDetail(note) });
 	}));
 
 	app.put("/api/hitl/notes/:id/reviewer-notes", asyncRoute(async (req, res) => {
-		const note = await hitlService.saveReviewerNotes({ noteId: req.params.id, reviewerNotes: req.body?.reviewerNotes });
+		const note = await hitlService.saveReviewerNotes({ noteId: String(req.params.id), reviewerNotes: req.body?.reviewerNotes });
 
 		res.json({ note: hitlService.noteDetail(note) });
 	}));
@@ -380,7 +387,7 @@ export function createApp(services) {
 	// Overwrites the proposal with a fresh extraction guided by the reviewer notes; the note is untouched if it fails.
 	app.post("/api/hitl/notes/:id/regenerate", asyncRoute(async (req, res) => {
 		const result = await hitlService.regenerate({
-			noteId: req.params.id,
+			noteId: String(req.params.id),
 			reviewerNotes: req.body?.reviewerNotes,
 			previousProposal: req.body?.llmResponse,
 			regeneratedBy: req.body?.reviewedBy,
@@ -391,12 +398,12 @@ export function createApp(services) {
 
 	// HITL previews carry the scope switches too: on /hitl they are the only graph responses the UI loads.
 	app.get("/api/hitl/notes/:id/graph", asyncRoute(async (req, res) => {
-		res.json(withGraphSchema(await hitlService.previewProposal({ noteId: req.params.id, depth: parseDepth(req.query.depth ?? 2) })));
+		res.json(withGraphSchema(await hitlService.previewProposal({ noteId: String(req.params.id), depth: parseDepth(req.query.depth ?? 2) })));
 	}));
 
 	app.post("/api/hitl/notes/:id/graph", asyncRoute(async (req, res) => {
 		res.json(withGraphSchema(await hitlService.previewProposal({
-			noteId: req.params.id,
+			noteId: String(req.params.id),
 			depth: parseDepth(req.body?.depth ?? 2),
 			llmResponse: req.body?.llmResponse,
 		})));
@@ -408,7 +415,7 @@ export function createApp(services) {
 
 	app.post("/api/hitl/notes/:id/approve", asyncRoute(async (req, res) => {
 		const { storedGraph, graphPayload } = await hitlService.approve({
-			noteId: req.params.id,
+			noteId: String(req.params.id),
 			reviewedBy: req.body?.reviewedBy,
 			llmResponse: req.body?.llmResponse ?? req.body?.editedResponse,
 		});
@@ -432,7 +439,7 @@ export function createApp(services) {
 	}));
 
 	app.delete("/api/hitl/notes/:id", asyncRoute(async (req, res) => {
-		const note = await hitlService.reject({ noteId: req.params.id });
+		const note = await hitlService.reject({ noteId: String(req.params.id) });
 
 		res.json({
 			status: "rejected",
@@ -443,7 +450,7 @@ export function createApp(services) {
 
 	// Direct reviewer edits: applied at once when schema-valid, otherwise stored as a proposal (202).
 
-	async function sendReviewerEdit(req, res, result, field) {
+	async function sendReviewerEdit(req: Request, res: Response, result: { pending?: object } & Record<string, unknown>, field: "node" | "relation"): Promise<void> {
 		if (result.pending) {
 			res.status(202).json(await withApprovedGraph(result.pending));
 			return;
@@ -464,12 +471,12 @@ export function createApp(services) {
 	}));
 
 	app.put("/api/hitl/nodes/:id", asyncRoute(async (req, res) => {
-		const result = await hitlService.editNode({ body: req.body, nodeId: req.params.id, reviewedBy: req.body?.reviewedBy });
+		const result = await hitlService.editNode({ body: req.body, nodeId: String(req.params.id), reviewedBy: req.body?.reviewedBy });
 		await sendReviewerEdit(req, res, result, "node");
 	}));
 
 	app.delete("/api/hitl/nodes/:id", asyncRoute(async (req, res) => {
-		const result = await hitlService.deleteNode({ nodeId: req.params.id, reviewedBy: req.body?.reviewedBy });
+		const result = await hitlService.deleteNode({ nodeId: String(req.params.id), reviewedBy: req.body?.reviewedBy });
 
 		res.json({
 			status: "applied",
@@ -487,12 +494,12 @@ export function createApp(services) {
 	}));
 
 	app.put("/api/hitl/relations/:id", asyncRoute(async (req, res) => {
-		const result = await hitlService.editRelation({ body: req.body, relationId: req.params.id, reviewedBy: req.body?.reviewedBy });
+		const result = await hitlService.editRelation({ body: req.body, relationId: String(req.params.id), reviewedBy: req.body?.reviewedBy });
 		await sendReviewerEdit(req, res, result, "relation");
 	}));
 
 	app.delete("/api/hitl/relations/:id", asyncRoute(async (req, res) => {
-		const result = await hitlService.deleteRelation({ relationId: req.params.id, reviewedBy: req.body?.reviewedBy });
+		const result = await hitlService.deleteRelation({ relationId: String(req.params.id), reviewedBy: req.body?.reviewedBy });
 
 		res.json({
 			status: "applied",
@@ -514,12 +521,14 @@ export function createApp(services) {
 			userName: requireIngestUserName(req),
 			scope: req.body?.scope ?? "",
 		});
+		// A proposal stored for review, or null when the records were applied.
+		const pending = "hitlNote" in storedGraph ? storedGraph : null;
 		const graph = await graphStore.getGraphPreview(DEFAULT_GRAPH_LIMIT);
 
 		res.json({
-			status: storedGraph.status || "applied",
-			applied: storedGraph.applied ?? true,
-			hitlNote: storedGraph.hitlNote,
+			status: pending?.status ?? "applied",
+			applied: !pending,
+			hitlNote: pending?.hitlNote,
 			nodes: storedGraph.nodes,
 			relations: storedGraph.relations,
 			nodeDeletes: storedGraph.nodeDeletes,
@@ -527,10 +536,10 @@ export function createApp(services) {
 			deletedNodeIds: storedGraph.deletedNodeIds,
 			deletedRelationIds: storedGraph.deletedRelationIds,
 			triplets: buildTriplets(storedGraph),
-			schemaSuggestions: storedGraph.schemaSuggestions,
-			schemaViolations: storedGraph.schemaViolations ?? [],
-			schemaWarnings: storedGraph.schemaWarnings,
-			reviewReasons: storedGraph.reviewReasons ?? [],
+			schemaSuggestions: pending?.schemaSuggestions,
+			schemaViolations: pending?.schemaViolations ?? [],
+			schemaWarnings: pending?.schemaWarnings,
+			reviewReasons: pending?.reviewReasons ?? [],
 			graph: withGraphSchema(graph),
 		});
 	}));
@@ -555,11 +564,11 @@ export function createApp(services) {
 		res.sendFile(path.join(publicDir, "index.html"));
 	});
 
-	app.use((req, res) => {
+	app.use((_req: Request, res: Response) => {
 		res.status(404).json({ error: "Not found." });
 	});
 
-	app.use((error, req, res, _next) => {
+	app.use((error: HttpError, _req: Request, res: Response, _next: NextFunction) => {
 		const status = Number(error.status) || (error.name === "MulterError" ? 400 : 500);
 		// 5xx details stay in the terminal unless the error is marked `expose` (for example a vector sync
 		// failure, where the user must know the graph was saved).
@@ -588,7 +597,7 @@ async function main() {
 		}, null, 2));
 	});
 
-	async function shutdown(signal) {
+	async function shutdown(signal: string): Promise<void> {
 		console.log(`\nReceived ${signal}. Closing MindMesh web server.`);
 		server.close(async () => {
 			try {

@@ -1,8 +1,13 @@
-// @ts-nocheck
 import path from "node:path";
+import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import { AdminSessions, verifyPassword } from "../../core/admin/adminAuth.ts";
 import { AdminAuditLog } from "../../core/admin/auditLog.ts";
 import { CONFIRM_WORD } from "../../core/admin/adminService.ts";
+import type { AdminService } from "../../core/admin/adminService.ts";
+import type { MindMeshConfig } from "../../core/contracts/config.ts";
+
+// Wraps an async route so a rejected promise reaches the error handler (server.ts).
+export type AsyncRoute = (handler: (req: Request, res: Response) => Promise<unknown>) => RequestHandler;
 
 // /api/admin/*: the admin panel's API. Every route except status and login needs an admin session (cookie);
 // wipes and restores also need the password again and a typed confirmation word. Every action that changes data is written
@@ -10,13 +15,11 @@ import { CONFIRM_WORD } from "../../core/admin/adminService.ts";
 
 const COOKIE_NAME = "mm_admin";
 
-function httpError(message, status) {
-	const error = new Error(message);
-	error.status = status;
-	return error;
+function httpError(message: string, status: number): Error & { status: number } {
+	return Object.assign(new Error(message), { status });
 }
 
-function readCookie(req, name) {
+function readCookie(req: Request, name: string): string {
 	for (const part of String(req.headers.cookie ?? "").split(";")) {
 		const [key, ...rest] = part.trim().split("=");
 		if (key === name) {
@@ -26,16 +29,22 @@ function readCookie(req, name) {
 	return "";
 }
 
-function clientAddress(req) {
+function clientAddress(req: Request): string {
 	return req.ip || req.socket?.remoteAddress || "unknown";
 }
 
-export function registerAdminRoutes(app, { config, adminService, asyncRoute, sessions = null, auditLog = null }) {
+export function registerAdminRoutes(app: Express, { config, adminService, asyncRoute, sessions = null, auditLog = null }: {
+	config: MindMeshConfig;
+	adminService: AdminService;
+	asyncRoute: AsyncRoute;
+	sessions?: AdminSessions | null;
+	auditLog?: AdminAuditLog | null;
+}): void {
 	const passwordHash = config.admin?.passwordHash || "";
 	const adminSessions = sessions ?? new AdminSessions({ sessionMinutes: Number(config.admin?.sessionMinutes) || 30 });
 	const audit = auditLog ?? new AdminAuditLog(path.resolve(config.logging?.directory || "logs", "admin-audit.log"));
 
-	function requireConfigured() {
+	function requireConfigured(): void {
 		if (!passwordHash) {
 			// expose: the server's error handler would otherwise replace this 5xx message with a generic one.
 			throw Object.assign(httpError("The admin panel is not set up. Run `npm run kg:admin:password` and restart the server.", 503), { expose: true });
@@ -43,13 +52,13 @@ export function registerAdminRoutes(app, { config, adminService, asyncRoute, ses
 	}
 
 	// A wrong password counts towards the lockout, whether it is a login or a re-entry.
-	function checkPassword(req, password) {
+	function checkPassword(req: Request, password: unknown): void {
 		const key = clientAddress(req);
 		const lockedMs = adminSessions.lockedFor(key);
 		if (lockedMs > 0) {
 			throw httpError(`Too many wrong passwords. Try again in ${Math.ceil(lockedMs / 60000)} minute(s).`, 429);
 		}
-		if (!verifyPassword(password, passwordHash)) {
+		if (!verifyPassword(String(password ?? ""), passwordHash)) {
 			adminSessions.recordFailure(key);
 			audit.write({ action: "password_rejected", ip: key, path: req.path });
 			throw httpError("Wrong admin password.", 401);
@@ -57,7 +66,7 @@ export function registerAdminRoutes(app, { config, adminService, asyncRoute, ses
 		adminSessions.clearFailures(key);
 	}
 
-	function requireSession(req, _res, next) {
+	function requireSession(req: Request, _res: Response, next: NextFunction): void {
 		try {
 			requireConfigured();
 			if (!adminSessions.isValid(readCookie(req, COOKIE_NAME))) {
@@ -70,7 +79,7 @@ export function registerAdminRoutes(app, { config, adminService, asyncRoute, ses
 	}
 
 	// Wipes: valid session (middleware) + password again + the exact confirmation word.
-	function requireConfirmation(req) {
+	function requireConfirmation(req: Request): void {
 		checkPassword(req, req.body?.password);
 		if (String(req.body?.confirm ?? "") !== CONFIRM_WORD) {
 			throw httpError(`Type ${CONFIRM_WORD} to confirm.`, 400);
@@ -78,13 +87,13 @@ export function registerAdminRoutes(app, { config, adminService, asyncRoute, ses
 	}
 
 	// Runs an action and records it in the audit log, with its outcome.
-	async function audited(req, action, details, run) {
+	async function audited<Result>(req: Request, action: string, details: Record<string, unknown>, run: () => Promise<Result>): Promise<Result> {
 		try {
 			const result = await run();
 			audit.write({ action, ip: clientAddress(req), ok: true, details, result: summarizeResult(result) });
 			return result;
 		} catch (error) {
-			audit.write({ action, ip: clientAddress(req), ok: false, details, error: error.message });
+			audit.write({ action, ip: clientAddress(req), ok: false, details, error: error instanceof Error ? error.message : String(error) });
 			throw error;
 		}
 	}
@@ -165,12 +174,13 @@ export function registerAdminRoutes(app, { config, adminService, asyncRoute, ses
 }
 
 // Keeps audit entries short: counts and names, not whole result payloads.
-function summarizeResult(result) {
+function summarizeResult(result: unknown): unknown {
 	if (!result || typeof result !== "object") {
 		return result;
 	}
-	if (result.format === "mindmesh-backup") {
-		return { nodes: result.graph.nodes.length, relations: result.graph.relations.length, proposals: result.proposals.length };
+	const backup = result as { format?: unknown; graph?: { nodes: unknown[]; relations: unknown[] }; proposals?: unknown[] };
+	if (backup.format === "mindmesh-backup" && backup.graph && backup.proposals) {
+		return { nodes: backup.graph.nodes.length, relations: backup.graph.relations.length, proposals: backup.proposals.length };
 	}
 	return result;
 }
