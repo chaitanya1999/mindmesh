@@ -1,0 +1,27 @@
+{
+	// Type checking only: Node runs the .ts files itself (type stripping), so tsc writes nothing.
+	// The browser code (src/apps/web) stays JavaScript and is bundled by esbuild.
+	"compilerOptions": {
+		"noEmit": true,
+		"target": "es2023",
+		"lib": ["es2023"],
+		"module": "nodenext",
+		"moduleResolution": "nodenext",
+		"types": ["node"],
+
+		// Only TypeScript that Node can strip: no enums, namespaces or constructor parameter properties.
+		"erasableSyntaxOnly": true,
+		// Type-only imports must say `import type`, so stripping them leaves no dangling import.
+		"verbatimModuleSyntax": true,
+		// Imports name the real file (./scope.ts), as Node requires.
+		"allowImportingTsExtensions": true,
+
+		"strict": true,
+		"noImplicitOverride": true,
+		"noFallthroughCasesInSwitch": true,
+
+		"skipLibCheck": true
+	},
+	"include": ["src/**/*", "test/**/*"],
+	"exclude": ["src/apps/web/**", "node_modules"]
+}

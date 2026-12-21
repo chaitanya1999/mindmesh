@@ -55,13 +55,13 @@
 	"embedding": {
 		"provider": "gemini",
 		"gemini": {
-			"apiKey": "reuse-gemini-api-key-or-leave-empty-to-use-llm-key",
+			"apiKey": "paste-your-api-key-here",
 			"model": "gemini-embedding-001",
 			"outputDimensionality": 768
 		},
 		"hub": {
-			"baseUrl": "leave-empty-to-use-llm-hub-base-url",
-			"apiKey": "leave-empty-to-use-llm-hub-api-key",
+			"baseUrl": "https://your-hub-proxy.example.com",
+			"apiKey": "",
 			"model": "embeddings",
 			"encodingFormat": "float",
 			"dimensions": 512,

@@ -18,14 +18,14 @@ Not implemented (do not assume they exist): scheduled/CRON jobs, knowledge synth
 - MCP: the agent does the reasoning; MindMesh returns context and prompts and stores the results through the same proposal/apply path.
 - Web UI: Express APIs + Preact frontend on `/`, `/hitl`, `/schema`, `/jobs`, `/admin`.
 
-Stack: Node.js ES modules, Express, Preact (NeoVis graph renderer), Neo4j 5.23+ (tested on Community 5.26 and Enterprise 2026.04), ChromaDB, pluggable LLM and embedding providers, MCP over stdio.
+Stack: Node.js ES modules in TypeScript (run by type stripping, checked by `tsc`; the Preact frontend stays JavaScript), Express, Preact (NeoVis graph renderer), Neo4j 5.23+ (tested on Community 5.26 and Enterprise 2026.04), ChromaDB, pluggable LLM and embedding providers, MCP over stdio.
 
 ## Hard Rules
 
-- Every graph write goes through HITL approval, a direct reviewer edit, or `auto` mode. No silent mutations. The only exception is maintenance (wipe, reindex, vector repair), and only from the password-protected admin panel (audit log; wipes also need password re-entry and a confirmation word) or the CLIs; it still goes through `GraphWriteService` / `HitlService`.
+- Every graph write goes through HITL approval, a direct reviewer edit, or `auto` mode. No silent mutations. The only exception is maintenance (wipe, reindex, vector repair), and only from the password-protected admin panel (audit log; wipes also need password re-entry and a confirmation word) or the CLIs; it still goes through `GraphWriteService` / `HitlService`, except `kg:clear-chroma`, which drops Chroma collections through the Chroma store alone so it works when other settings are broken.
 - `auto` mode applies only clean creates and updates. Schema violations, `AMBIGUITY:` / `CONTRADICTION:` signals, and any delete force a HITL proposal; web ingest and MCP share one rule (`reviewReasons()`).
 - Neo4j is the source of truth. Chroma node/relation vectors are derived and rebuildable (`npm run kg:reindex-vectors`); HITL proposals live only in Chroma and are not rebuildable.
-- Keep graph writes and vector indexing in sync; index what Neo4j stored, not what was sent. All graph writes go through `GraphWriteService`; nothing else calls store write methods (`test/writeGate.test.js` enforces it).
+- Keep graph writes and vector indexing in sync; index what Neo4j stored, not what was sent. All graph writes go through `GraphWriteService`; nothing else calls store write methods (`test/writeGate.test.ts` enforces it).
 - Ids are canonical and shared by Neo4j and Chroma: `node:<name>`, `rel:<hash of source:relation:target>`, unique in Neo4j. Never rename an existing node's `name`; recompute a relation's id when its type or endpoints change. A node type's `namePrefix` is enforced only for new nodes, so existing names stay valid.
 - Record `metadata` holds HITL review signals (`AMBIGUITY:` / `CONTRADICTION:`) and exists only in proposals. Never persist it to the graph.
 - Relations never create or rewrite nodes. Every endpoint must exist in the graph or have a node record in the same payload; an existing endpoint is only referenced. There are no fallback types: a blank type is a schema violation.
@@ -45,7 +45,7 @@ Stack: Node.js ES modules, Express, Preact (NeoVis graph renderer), Neo4j 5.23+ 
 
 ## Working Conventions
 
-- Prefer existing service boundaries over new abstractions; for small tasks, change only the relevant pathway. Layers: `src/apps` are the interfaces, `src/bootstrap` wires adapters into the services, `src/core` is the engine (never imports adapters, apps or bootstrap), `src/adapters` talk to outside systems, `src/shared` holds generic helpers that import nothing from the project (`test/layers.test.js` enforces it); `apps/api/server.js` / `apps/mcp/server.js` are transport only; `HitlService` decides whether something may be written; `GraphWriteService` decides how; `IngestionService` extracts. Services are built once in `createMindMesh()` (`src/bootstrap`) and receive their stores and LLM as constructor arguments.
+- Prefer existing service boundaries over new abstractions; for small tasks, change only the relevant pathway. Layers: `src/apps` are the interfaces, `src/bootstrap` wires adapters into the services, `src/core` is the engine (never imports adapters, apps or bootstrap), `src/adapters` talk to outside systems, `src/shared` holds generic helpers that import nothing from the project (`test/layers.test.ts` enforces it); `apps/api/server.ts` / `apps/mcp/server.ts` are transport only; `HitlService` decides whether something may be written; `GraphWriteService` decides how; `IngestionService` extracts. Services are built once in `createMindMesh()` (`src/bootstrap`) and receive their stores and LLM as constructor arguments.
 - Behavior changes come with a test in `test/` (`npm test`, no services needed).
 - Frontend: keep the existing Preact UI; one component per file under `src/apps/web/components`; `app.bundle.js` is a gitignored build output (`npm run kg:web` builds it).
 - Keep docs single-sourced: behavior -> `README.md`, code locations -> `codeMap.md`, rules -> this file, current task -> `activeContext.md`, planned work -> `roadmap.md`.

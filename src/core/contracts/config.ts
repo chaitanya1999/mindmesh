@@ -1,0 +1,127 @@
+// The shape of config.json after its placeholders are resolved (src/core/config.ts). README "Configuration"
+// describes each setting; config.example.json shows every key. Provider sections are optional: only the
+// configured provider's section is read.
+
+import type { ScopeSettings } from "./scope.ts";
+
+export interface GeminiLlmConfig {
+	apiKey?: string;
+	model?: string;
+}
+
+export interface OllamaConfig {
+	baseUrl?: string;
+	model?: string;
+	think?: boolean | string | null;
+	temperature?: number | string | null;
+}
+
+// A relay ("bridge") that forwards the request to the real endpoint; one entry per sub-provider.
+export interface CustomSubProviderConfig {
+	endpoint?: string;
+	bridgedEndpoint?: string;
+	apiKey?: string;
+	model?: string;
+}
+
+export interface CustomLlmConfig {
+	subProvider: string;
+	[subProvider: string]: CustomSubProviderConfig | string | undefined;
+}
+
+export interface HubLlmConfig {
+	baseUrl?: string;
+	apiKey?: string;
+	model?: string;
+	temperature?: number | string | null;
+}
+
+export interface LlmConfig {
+	provider: string;
+	gemini?: GeminiLlmConfig;
+	ollama?: OllamaConfig;
+	custom?: CustomLlmConfig;
+	hub?: HubLlmConfig;
+}
+
+export interface Neo4jConfig {
+	instance?: string;
+	uri: string;
+	database?: string;
+	username: string;
+	password: string;
+}
+
+export interface ChromaConfig {
+	path: string;
+	tenant?: string;
+	database?: string;
+	nodeCollection: string;
+	relationCollection: string;
+	hitlCollection?: string;
+}
+
+export interface GeminiEmbeddingConfig {
+	apiKey?: string;
+	model?: string;
+	outputDimensionality?: number | string;
+}
+
+export interface HubEmbeddingConfig {
+	baseUrl?: string;
+	apiKey?: string;
+	model?: string;
+	encodingFormat?: string;
+	dimensions?: number | string;
+	batchSize?: number | string;
+}
+
+export interface EmbeddingConfig {
+	provider: string;
+	gemini?: GeminiEmbeddingConfig;
+	hub?: HubEmbeddingConfig;
+	chroma?: Record<string, never>;
+}
+
+export interface RagConfig {
+	topK?: number;
+	depth?: number;
+	memory?: { enabled?: boolean; maxMessages?: number; maxMessageChars?: number };
+}
+
+export interface IngestionConfig {
+	mode?: "auto" | "hitl" | string;
+	hitlDefaultUserName?: string;
+	contextEnabled?: boolean;
+	contextTopK?: number;
+	contextDepth?: number;
+}
+
+export interface LoggingConfig {
+	enabled?: boolean;
+	directory?: string;
+	scopes?: string[];
+}
+
+export interface PromptsConfig {
+	extractionCustomSystemPath?: string;
+	answerSystemPath?: string;
+	contextFormatPath?: string;
+	jobScannerSystemPath?: string;
+	jobNuggetSystemPath?: string;
+}
+
+export interface MindMeshConfig {
+	llm: LlmConfig;
+	graph: { provider: string; neo4j?: Neo4jConfig };
+	vector: { provider: string; chroma?: ChromaConfig };
+	embedding: EmbeddingConfig;
+	rag?: RagConfig;
+	ingestion?: IngestionConfig;
+	schema?: { path?: string };
+	scope?: Partial<ScopeSettings>;
+	logging?: LoggingConfig;
+	prompts?: PromptsConfig;
+	mcp?: { allowReviewDecisions?: boolean };
+	admin?: { passwordHash?: string; sessionMinutes?: number };
+}

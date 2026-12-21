@@ -19,13 +19,13 @@ Status legend: **In progress** (started; see `activeContext.md`), **Next** (resu
 
 ## Order (agreed 2026-12-12)
 
-**Done so far** (details in `activeContext.md` and git history): identifying details removed and project guidance from the schema (`2cc5919`, 2026-12-12); Phase 0 cleanup, the Sigma renderer removed and safe schema file writes (`9198fc6`, 2026-12-19); Phase 1 step 1, the folder restructure into `src/core`, `src/adapters`, `src/apps` (branch `refactor/folder-restructure`, 2026-12-19, merged into `master`; layout in README Important Files and codeMap). The two script-style checks moved to `test/` as they are (`test/testParser.js`, `test/mcpSmokeTest.js`); splitting them is part of Modularize the backend. On the same branch: the composition root moved to `src/bootstrap/createMindMesh.js` and generic helpers to `src/shared/`, with `test/layers.test.js` enforcing the layer rules (2026-12-19).
+**Done so far** (details in `activeContext.md` and git history): identifying details removed and project guidance from the schema (`2cc5919`, 2026-12-12); Phase 0 cleanup, the Sigma renderer removed and safe schema file writes (`9198fc6`, 2026-12-19); Phase 1 step 1, the folder restructure into `src/core`, `src/adapters`, `src/apps` (branch `refactor/folder-restructure`, 2026-12-19, merged into `master`; layout in README Important Files and codeMap). The two script-style checks moved to `test/` as they are (`test/testParser.ts`, `test/mcpSmokeTest.ts`); splitting them is part of Modularize the backend. On the same branch: the composition root moved to `src/bootstrap/createMindMesh.ts` and generic helpers to `src/shared/`, with `test/layers.test.ts` enforcing the layer rules (2026-12-19). Phase 1 step 2, the backend and tests in TypeScript with store contracts, capabilities and lazy drivers (branch `refactor/typescript`, merged into `master` 2026-12-21).
 
 **Phase 1: restructure and TypeScript** (no new features; tests green after every step)
 
 1. ~~Folder restructure (moves only)~~: done.
-2. Backend TypeScript and store contracts: **Next**.
-3. Modularize the backend.
+2. ~~Backend TypeScript and store contracts~~: done.
+3. Modularize the backend: **Next**.
 4. Split `App()` into hooks and pages (only if Preact stays; see UI revamp).
 
 Why this order (owner, 2026-12-12): the moves come first because they are mechanical and git keeps each file's history through a pure move. TypeScript comes before the deeper refactor, so the compiler catches broken call sites while services are split; refactoring first and converting afterwards would touch every file twice, the risky time without the safety net.
@@ -42,11 +42,11 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 ---
 
-## Backend TypeScript and store contracts: **Next**
+## Backend TypeScript and store contracts: **Done** (branch `refactor/typescript`, merged into `master` 2026-12-21)
 
 **Goal.** The whole backend in TypeScript: server, services, stores, MCP server, CLIs and tests. The frontend is a separate decision tied to the UI framework (see Frontend TypeScript). Store contracts come first, and stores declare what they can do, so new stores (SQLite, JSON) can be written safely and the MCP server, API and UI offer only what the configured stores support.
 
-**Why.** As the code grows, TypeScript is needed for maintainability (owner, 2026-12-11), and the whole backend should be TypeScript, not only the pluggable parts (owner, 2026-12-12). Today the services and MCP tools already call store methods, not Neo4j (the in-memory test store in `test/helpers/memoryStores.js` runs the whole app without Neo4j or Chroma), but the contract is only a list in the README and every method is assumed to exist.
+**Why.** As the code grows, TypeScript is needed for maintainability (owner, 2026-12-11), and the whole backend should be TypeScript, not only the pluggable parts (owner, 2026-12-12). Today the services and MCP tools already call store methods, not Neo4j (the in-memory test store in `test/helpers/memoryStores.ts` runs the whole app without Neo4j or Chroma), but the contract is only a list in the README and every method is assumed to exist.
 
 **Tooling.** Node 24 runs `.ts` files directly (type stripping, checked on v24.18.1), so the server needs no build step; `tsc --noEmit` checks types; esbuild already bundles `.ts` for a single-file build. Only erasable syntax (`erasableSyntaxOnly`: no enums, namespaces or parameter properties), `.ts` extensions in imports (`allowImportingTsExtensions`), `import type`. During the conversion, `allowJs` lets converted and unconverted files import each other. Dev dependencies: `typescript`, `@types/node`, `@types/express`. Script `npm run typecheck`.
 
@@ -57,29 +57,30 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 3. Capabilities: each store exposes `capabilities` (for example `cypher`, `semanticSearch`, `fullTextSearch`, `paths`, `relationSearch`). Core methods are required; capability methods are optional.
 4. `createMcpServer` registers only the tools whose capabilities exist (`query_cypher` needs `cypher`, `search_relations` needs `relationSearch`, ...); the HTTP API answers 501 for the rest and reports capabilities so the UI hides them (admin query console, Cypher tab); the MCP server instructions are built from the capabilities (no fixed "Neo4j + Chroma").
 5. Lazy drivers: the provider factories `import()` only the configured provider, so `neo4j-driver`, `chromadb` and the embedding SDKs are needed only when configured (move them to `optionalDependencies`). `createMindMesh()` becomes async; every entry point awaits it.
-6. Remaining layer edges (listed in `docs/architecture.md`; the composition root already moved to `src/bootstrap` and generic helpers to `src/shared`, 2026-12-19). Adapters depending on core is the intended direction (they implement what core defines), but only on the domain model: the contract types and the scope rules (`scope.js`) go to `src/core/domain/`, and adapters import nothing else from core. The LLM providers return raw text and core parses it with `parseGraphExtraction()` (parsing records is domain logic, not transport). `clearChroma.js` goes through the vector store instead of the `chromadb` client. Tighten `test/layers.test.js` to match.
+6. Remaining layer edges (listed in `docs/architecture.md`; the composition root already moved to `src/bootstrap` and generic helpers to `src/shared`, 2026-12-19). Adapters depending on core is the intended direction (they implement what core defines), but only on the domain model: the contract types and the scope rules (`scope.js`) go to `src/core/contracts/`, and adapters import nothing else from core. The LLM providers return raw text and core parses it with `parseGraphExtraction()` (parsing records is domain logic, not transport). `clearChroma.ts` goes through the vector store instead of the `chromadb` client. Tighten `test/layers.test.ts` to match.
 7. Convert the rest, one module per commit (adapters, core, apps, then tests): rename to `.ts`, add types against the contracts, fix imports. No behavior change.
 
-**Done when.** No `.js` left in the backend or tests; `npm test` and `npm run typecheck` pass; a test proves a store without `cypher` hides `query_cypher`; the MCP tool list is unchanged for Neo4j + Chroma; no adapter imports from core except `src/core/domain/`; README (Provider Interfaces, commands), codeMap and `docs/architecture.md` updated.
+**Done when.** No `.js` left in the backend or tests; `npm test` and `npm run typecheck` pass; a test proves a store without `cypher` hides `query_cypher`; the MCP tool list is unchanged for Neo4j + Chroma; no adapter imports from core except `src/core/contracts/`; README (Provider Interfaces, commands), codeMap and `docs/architecture.md` updated.
 
 ---
 
-## Modularize the backend: **Planned**
+## Modularize the backend: **Next**
 
 **Goal.** Split the large backend files into smaller modules with one job each, with the compiler's help. `MODULARIZE EVERYTHING` in `TODO.md`.
 
-**Candidates** (line counts on 2026-12-12):
+**Candidates** (line counts on 2026-12-21, after the TypeScript conversion):
 
-- `hitlService.js` (1,119): proposal listing and parsing, review decisions, regeneration, direct edits.
-- `neo4jGraphStore.js` (1,031): reads, writes, search, admin queries.
-- `apps/mcp/server.js` (792): one file per tool group (search, graph, proposals, schema), instructions built separately.
-- `graphPayload.js` (743): parsing, normalization, validation.
-- `server/server.js` (596): one route file per area (graph, ask, ingest, hitl, schema, jobs, admin).
-- `test/testParser.js` (1,057; moved as it is from `src/cli/` by the folder restructure): split its assertions into proper `test/*.test.js` files and delete it (`TESTS` in `TODO.md`). Same for `test/mcpSmokeTest.js` if a part of it fits the unit tests; the live smoke test itself stays.
+- `hitlService.ts` (1,261): proposal listing and parsing, review decisions, regeneration, direct edits.
+- `neo4jGraphStore.ts` (1,051): reads, writes, search, admin queries.
+- `apps/mcp/server.ts` (827): one file per tool group (search, graph, proposals, schema), instructions built separately.
+- `graphPayload.ts` (883): parsing, normalization, validation.
+- `chromaVectorStore.ts` (707): node and relation index, proposals, admin inspection.
+- `apps/api/server.ts` (619): one route file per area (graph, ask, ingest, hitl, schema, jobs, admin).
+- `test/testParser.ts` (1,135; moved as it is from `src/cli/` by the folder restructure): split its assertions into proper `test/*.test.ts` files and delete it (`TESTS` in `TODO.md`). Same for `test/mcpSmokeTest.ts` if a part of it fits the unit tests; the live smoke test itself stays.
 
 **Rules.** No behavior change; one split per commit; `npm test`, `npm run typecheck` and the parser checks after each. Service boundaries stay as in `core.md` (transport, `HitlService`, `GraphWriteService`, `IngestionService`). Update codeMap in the same commits.
 
-**Done when.** No backend file over about 400 lines without a reason; MCP tool list, API routes and test results unchanged; live smoke test (`node test/mcpSmokeTest.js`) passes against the real stores.
+**Done when.** No backend file over about 400 lines without a reason; MCP tool list, API routes and test results unchanged; live smoke test (`node test/mcpSmokeTest.ts`) passes against the real stores.
 
 ---
 
@@ -108,7 +109,7 @@ hooks/
   useUserName.js           workspace user name and HITL reviewer name
 lib/pipelineDraft.js       pipeline editing helpers still in app.js (updatePipelineNode, ...);
                            merge duplicates with lib/hitlProposal.js (decodePipelineField, ...); toSnakeCase
-                           already comes from src/shared/text.js
+                           already comes from src/shared/text.ts
 components/graph/GraphView.js   wraps NeoVis; replaces the four repeated NeoVisGraphPreview blocks in App
 pages/
   WorkspaceLayout.js       graph | divider | side panel shell shared by all routes

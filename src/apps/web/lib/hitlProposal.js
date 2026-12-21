@@ -1,4 +1,4 @@
-import { toSnakeCase } from "../../../shared/text.js";
+import { toSnakeCase } from "../../../shared/text.ts";
 import { parseScope } from "./scope.js";
 
 const START_MARKERS = new Set(["<start#$#$>", "start#$#$"]);

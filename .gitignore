@@ -5,7 +5,7 @@ schema/graphSchema.json
 __pycache__/
 node_modules/
 package-lock.json
-chroma/
+/chroma/
 chroma_data/
 *.log
 npm-debug.log*

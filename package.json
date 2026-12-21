@@ -4,34 +4,43 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"test": "node --test \"test/*.test.js\"",
-		"kg:ingest": "node src/apps/cli/ingest.js",
-		"kg:ask": "node src/apps/cli/ask.js",
+		"test": "node --test \"test/*.test.ts\"",
+		"typecheck": "tsc -p tsconfig.json",
+		"kg:ingest": "node src/apps/cli/ingest.ts",
+		"kg:ask": "node src/apps/cli/ask.ts",
 		"kg:web:build": "esbuild src/apps/web/app.js --bundle --format=esm --jsx=automatic --jsx-import-source=preact --loader:.js=jsx --outfile=src/apps/web/app.bundle.js",
-		"kg:web": "npm run kg:web:build && node src/apps/api/server.js",
-		"kg:test-db": "node src/apps/cli/testConnections.js",
-		"kg:test-llm": "node src/apps/cli/testLlm.js",
-		"kg:test-parser": "node test/testParser.js",
-		"kg:clear-chroma": "node src/apps/cli/clearChroma.js",
-		"kg:reindex-vectors": "node src/apps/cli/reindexVectors.js -- --fresh",
-		"kg:admin:password": "node src/apps/cli/adminPassword.js",
-		"kg:mcp": "node src/apps/mcp/server.js",
+		"kg:web": "npm run kg:web:build && node src/apps/api/server.ts",
+		"kg:test-db": "node src/apps/cli/testConnections.ts",
+		"kg:test-llm": "node src/apps/cli/testLlm.ts",
+		"kg:test-parser": "node test/testParser.ts",
+		"kg:clear-chroma": "node src/apps/cli/clearChroma.ts",
+		"kg:reindex-vectors": "node src/apps/cli/reindexVectors.ts -- --fresh",
+		"kg:admin:password": "node src/apps/cli/adminPassword.ts",
+		"kg:mcp": "node src/apps/mcp/server.ts",
 		"chroma:start": "chroma run --path ./chroma_data"
 	},
 	"dependencies": {
-		"@chroma-core/default-embed": "^0.1.9",
-		"@google/genai": "^1.50.1",
 		"@modelcontextprotocol/sdk": "^1.30.0",
 		"buffer": "^6.0.3",
-		"chromadb": "^3.0.14",
 		"esbuild": "^0.28.0",
 		"express": "^5.2.1",
 		"mammoth": "^1.12.0",
 		"multer": "^2.1.1",
-		"neo4j-driver": "^6.0.1",
 		"neovis.js": "^2.1.0",
 		"pdf-parse": "^2.4.5",
 		"preact": "^10.29.1",
 		"word-extractor": "^1.0.4"
+	},
+	"optionalDependencies": {
+		"@chroma-core/default-embed": "^0.1.9",
+		"@google/genai": "^1.50.1",
+		"chromadb": "^3.0.14",
+		"neo4j-driver": "^6.0.1"
+	},
+	"devDependencies": {
+		"@types/express": "^5.0.6",
+		"@types/multer": "^2.3.0",
+		"@types/node": "^24.19.5",
+		"typescript": "^7.1.2"
 	}
 }

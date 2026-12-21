@@ -4,7 +4,7 @@ export function truncate(value, length = 34) {
 	return text.length > length ? `${text.slice(0, length - 1)}...` : text;
 }
 
-export { toSnakeCase } from "../../../shared/text.js";
+export { toSnakeCase } from "../../../shared/text.ts";
 
 export function relationLabel(relation) {
 	return String(relation ?? "").replaceAll("_", " ");

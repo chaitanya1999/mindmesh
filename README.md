@@ -10,7 +10,7 @@ This README is written for humans and AI agents that need to understand or exten
 
 ```text
 User text
-  -> src/apps/cli/ingest.js
+  -> src/apps/cli/ingest.ts
   -> IngestionService
   -> ChromaVectorStore.queryNodes() for existing context
   -> Neo4jGraphStore.expandFromNodes() for identity/disambiguation context
@@ -22,7 +22,7 @@ User text
   -> ChromaVectorStore vector sync
 
 Question
-  -> src/apps/cli/ask.js
+  -> src/apps/cli/ask.ts
   -> HybridRagService
   -> optional browser-session memory is folded into retrieval/answer context
   -> ChromaVectorStore.queryNodes()
@@ -32,7 +32,7 @@ Question
   -> LLM provider generates final answer
 
 Web UI
-  -> src/apps/api/server.js
+  -> src/apps/api/server.ts
   -> Express JSON APIs + static files
   -> same IngestionService and HybridRagService used by the CLIs
   -> graph, schema, jobs, and HITL review workspaces
@@ -46,7 +46,7 @@ HITL review
   -> schema types merged, note deleted
 
 MCP agent (no MindMesh LLM)
-  -> src/apps/mcp/server.js (stdio)
+  -> src/apps/mcp/server.ts (stdio)
   -> read tools explore the graph and pending proposals (GraphReadService, HitlService)
   -> get_ingest_prompt / get_regenerate_prompt return context + MindMesh prompts
   -> the agent reasons, then submit_ingest / submit_regeneration go through HitlService
@@ -79,53 +79,57 @@ The code under `src/` has three layers, plus the code that wires them together a
 - `src/adapters/`: the pluggable parts that talk to outside systems: `neo4j/`, `chroma/`, `llm/`, `embedding/`.
 - `src/shared/`: generic helpers with no MindMesh knowledge (`toSnakeCase()`, `writeFileAtomic()`, `isMainModule()`); every layer and the browser bundle may import them.
 
-`test/layers.test.js` enforces which layer may import which.
+`test/layers.test.ts` enforces which layer may import which.
 
 Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer diagram and a file-level import graph.
 
-- `src/core/config.js`: central config loader. Reads repo-root `config.json`, applies optional `{{KEY}}` placeholders from `config.replacements.json` or caller-supplied replacements, and returns the parsed runtime config.
-- `src/apps/cli/readInput.js`: shared CLI argument parser for `--file`, `--interactive`, `--provider`, `--scope`, and positional text.
-- `src/apps/cli/ingest.js`: ingestion entry point with a large fallback sample graph text.
-- `src/apps/cli/ask.js`: question-answering entry point.
-- `src/apps/cli/testConnections.js`: Neo4j and Chroma connectivity plus write/query smoke tests.
-- `src/apps/cli/testLlm.js`: provider reachability and graph extraction smoke test.
-- `test/testParser.js`: local custom extraction and graph normalization smoke test.
+- `src/core/config.ts`: central config loader. Reads repo-root `config.json`, applies optional `{{KEY}}` placeholders from `config.replacements.json` or caller-supplied replacements, and returns the parsed runtime config.
+- `src/apps/cli/readInput.ts`: shared CLI argument parser for `--file`, `--interactive`, `--provider`, `--scope`, and positional text.
+- `src/apps/cli/ingest.ts`: ingestion entry point with a large fallback sample graph text.
+- `src/apps/cli/ask.ts`: question-answering entry point.
+- `src/apps/cli/testConnections.ts`: Neo4j and Chroma connectivity plus write/query smoke tests.
+- `src/apps/cli/testLlm.ts`: provider reachability and graph extraction smoke test.
+- `test/testParser.ts`: local custom extraction and graph normalization smoke test.
 - `test/`: `npm test` suite (`node:test`): the web API and MCP tools over in-memory stores (`test/helpers/`), plus a check that only `GraphWriteService` calls store write methods.
-- `src/bootstrap/createMindMesh.js`: composition root. `createMindMesh(config, overrides)` builds the stores and services once for the web server, the MCP server, and the CLIs (tests pass in-memory stores and a scripted LLM as overrides).
-- `src/core/proposals/hitlService.js`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
-- `src/core/graph/graphWriteService.js`: the one gate for graph writes. Graph check, one Neo4j transaction, Chroma vector sync, and the `VECTOR_SYNC_FAILED` error.
-- `src/core/ingestion/ingestionService.js`: retrieval-augmented extraction: graph and pending-proposal context, the extraction prompt, the LLM call, and `prepareExtraction()` (reconcile, normalize, graph check).
-- `src/core/ingestion/graphPayload.js`: parses and normalizes LLM graph output into stable node and relationship payloads.
-- `src/core/ingestion/reviewSignals.js`: detects ambiguity and contradiction review signals in proposed graph records.
+- `src/bootstrap/createMindMesh.ts`: composition root. `createMindMesh(config, overrides)` builds the stores and services once for the web server, the MCP server, and the CLIs (tests pass in-memory stores and a scripted LLM as overrides).
+- `src/core/proposals/hitlService.ts`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
+- `src/core/graph/graphWriteService.ts`: the one gate for graph writes. Graph check, one Neo4j transaction, Chroma vector sync, and the `VECTOR_SYNC_FAILED` error.
+- `src/core/ingestion/ingestionService.ts`: retrieval-augmented extraction: graph and pending-proposal context, the extraction prompt, the LLM call, and `prepareExtraction()` (reconcile, normalize, graph check).
+- `src/core/ingestion/graphPayload.ts`: parses and normalizes LLM graph output into stable node and relationship payloads.
+- `src/core/ingestion/reviewSignals.ts`: detects ambiguity and contradiction review signals in proposed graph records.
 - `schema/graphSchema.json`: schema registry for allowed node types, relationship types, required properties, and LLM-facing descriptions.
-- `src/core/schema/graphSchema.js`: loads the schema registry and formats the schema catalog injected into extraction prompts.
-- `src/adapters/neo4j/neo4jGraphStore.js`: Neo4j persistence, search, graph expansion, direct CRUD, and smoke test implementation.
-- `src/adapters/chroma/chromaVectorStore.js`: Chroma node/relation/HITL collections, vector query, and smoke test implementation.
-- `src/adapters/embedding/geminiEmbeddingProvider.js`: Gemini embedding adapter used to precompute Chroma vectors without downloading Hugging Face models.
-- `src/adapters/embedding/hubEmbeddingProvider.js`: OpenAI-compatible hub embedding adapter.
-- `src/core/rag/hybridRagService.js`: vector entry-point retrieval, Neo4j expansion, context formatting, and final answer generation.
-- `src/core/jobs/kgJobsService.js`: graph job runner for scanner and nugget prompts.
-- `src/adapters/llm/geminiProvider.js`, `src/adapters/llm/ollamaProvider.js`, `src/adapters/llm/customHttpProvider.js`, and `src/adapters/llm/hubChatProvider.js`: LLM provider adapters with the same small interface.
-- `src/apps/api/server.js`: Express web entry point (HTTP only: request parsing, uploads, response shapes) for ask, ingest, graph, schema, jobs, and HITL APIs. `createApp(services)` builds the app without listening; the file starts the server only when run directly.
+- `src/core/schema/graphSchema.ts`: loads the schema registry and formats the schema catalog injected into extraction prompts.
+- `src/adapters/neo4j/neo4jGraphStore.ts`: Neo4j persistence, search, graph expansion, direct CRUD, and smoke test implementation.
+- `src/adapters/chroma/chromaVectorStore.ts`: Chroma node/relation/HITL collections, vector query, and smoke test implementation.
+- `src/adapters/embedding/geminiEmbeddingProvider.ts`: Gemini embedding adapter used to precompute Chroma vectors without downloading Hugging Face models.
+- `src/adapters/embedding/hubEmbeddingProvider.ts`: OpenAI-compatible hub embedding adapter.
+- `src/core/rag/hybridRagService.ts`: vector entry-point retrieval, Neo4j expansion, context formatting, and final answer generation.
+- `src/core/jobs/kgJobsService.ts`: graph job runner for scanner and nugget prompts.
+- `src/adapters/llm/geminiProvider.ts`, `src/adapters/llm/ollamaProvider.ts`, `src/adapters/llm/customHttpProvider.ts`, and `src/adapters/llm/hubChatProvider.ts`: LLM provider adapters with the same small interface.
+- `src/apps/api/server.ts`: Express web entry point (HTTP only: request parsing, uploads, response shapes) for ask, ingest, graph, schema, jobs, and HITL APIs. `createApp(services)` builds the app without listening; the file starts the server only when run directly.
 - `src/apps/web`: Preact UI. `app.js` (App state/handlers and routes), `components/` (one component per file: `common`, `graph`, `chat`, `entity`, `hitl`, `schema`, `jobs`), `lib/` (shared helpers, including the client-side HITL proposal parser `lib/hitlProposal.js`), `styles.css`, and the built `app.bundle.js` (gitignored build output).
-- `src/apps/mcp/server.js`: MCP server (graph and proposal read tools, ingestion, regeneration, optional review decisions); `createMcpServer(services)` builds it without a transport, and the file connects stdio only when run directly. `test/mcpSmokeTest.js` is its smoke test.
-- `src/core/graph/graphReadService.js`: read-only graph views for agents: node and relation search, `getNode`, traversal, paths, read-only Cypher, and the schema overview.
-- `src/core/prompts/promptRegistry.js`: loads prompt files and renders the extraction prompt placeholders, including the HITL reviewer revision section.
-- `src/core/rag/graphContext.js`: formats graph context for Ask (`formatGraphContext`) and for extraction (`formatExtractionGraphContext`).
-- `src/core/logging/debugLogger.js`: opt-in, scope-filtered debug log files.
+- `src/apps/mcp/server.ts`: MCP server (graph and proposal read tools, ingestion, regeneration, optional review decisions); `createMcpServer(services)` builds it without a transport, and the file connects stdio only when run directly. `test/mcpSmokeTest.ts` is its smoke test.
+- `src/core/graph/graphReadService.ts`: read-only graph views for agents: node and relation search, `getNode`, traversal, paths, read-only Cypher, and the schema overview.
+- `src/core/prompts/promptRegistry.ts`: loads prompt files and renders the extraction prompt placeholders, including the HITL reviewer revision section.
+- `src/core/rag/graphContext.ts`: formats graph context for Ask (`formatGraphContext`) and for extraction (`formatExtractionGraphContext`).
+- `src/core/logging/debugLogger.ts`: opt-in, scope-filtered debug log files.
 - `src/adapters/{llm,embedding,neo4j,chroma}/providerFactory.js`: pick the configured provider implementation.
-- `src/apps/cli/reindexVectors.js`: rebuilds Chroma node/relation vectors from Neo4j; `src/apps/cli/clearChroma.js`: deletes Chroma collections.
-- `src/core/admin/`: admin panel logic. `adminService.js` (overview, consistency, backup, wipe, reindex, query console), `adminAuth.js` (password hashing, sessions, lockout), `auditLog.js`. Routes are in `src/apps/api/adminRoutes.js`; `src/apps/cli/adminPassword.js` sets the password.
+- `src/apps/cli/reindexVectors.ts`: rebuilds Chroma node/relation vectors from Neo4j; `src/apps/cli/clearChroma.ts`: deletes Chroma collections.
+- `src/core/admin/`: admin panel logic. `adminService.ts` (overview, consistency, backup, wipe, reindex, query console), `adminAuth.ts` (password hashing, sessions, lockout), `auditLog.ts`. Routes are in `src/apps/api/adminRoutes.ts`; `src/apps/cli/adminPassword.ts` sets the password.
 - `prompts/`: extraction, answer, context-format, and job prompt templates.
 - `MEMORY_BANK/`: compressed context for coding agents: `core.md` (purpose and hard rules), `codeMap.md` (where each pathway lives in the code), `activeContext.md` (the current task), `roadmap.md` (planned work). `CLAUDE.md` tells Claude Code how to use them. This README stays the single source for behavior.
 
 ## Setup
+
+MindMesh needs Node.js 22.18 or newer (developed on Node 24). The backend and the tests are TypeScript (strict mode); the browser code under `src/apps/web` stays JavaScript. Node runs the `.ts` files directly by stripping the types, with no build step and no generated JavaScript, and `npm run typecheck` checks the types. Only TypeScript that Node can strip is used (no enums, namespaces or constructor parameter properties; `tsconfig.json` enforces it).
 
 Install dependencies from the repo root:
 
 ```powershell
 npm install
 ```
+
+The database drivers and provider SDKs (`neo4j-driver`, `chromadb`, `@chroma-core/default-embed`, `@google/genai`) are optional dependencies. `npm install` installs them, but continues if one of them cannot be installed, and MindMesh loads a driver only when its provider is configured (`src/adapters/*/providerFactory.js`). A configured provider whose package is missing stops startup with a message that names the package and the `npm install` command. `npm install --omit=optional` leaves all of them out, but it also leaves out the native canvas package that `pdf-parse` needs, so PDF uploads then fail (the server still starts, because the document readers load on the first upload).
 
 Run Neo4j and ChromaDB locally. Defaults are:
 
@@ -225,7 +229,7 @@ Ingestion is schema-aware. The schema registry lives at `/schema/graphSchema.jso
 
 Suggested types are not stored in the schema file; they live only in HITL proposals (see below).
 
-The schema file is written by the schema editor, by approvals that merge type suggestions, and by admin restore. Every write is atomic (`writeFileAtomic()` in `src/shared/files.js`: a temp file in the same folder, flushed to disk, then renamed over the file, retried briefly while Windows holds the file), so a crash never leaves a half-written schema. The editor's save is checked against the file it loaded: `GET /api/schema` returns `contentHash`, the editor sends it back as `expectedHash`, and when the file changed in the meantime (another tab, an approval that merged a type, a hand edit) the save is refused with 409 and nothing is written; click Reset to load the current file. The hash is required: a save without `expectedHash` is refused with 428, and the editor disables Save (with a message) when the server sent no hash, so a mismatched editor and server can never skip the check. After updating MindMesh, restart the server. Approvals re-read the file right before merging, so an earlier editor save is kept. Admin restore writes the file directly and overwrites on purpose.
+The schema file is written by the schema editor, by approvals that merge type suggestions, and by admin restore. Every write is atomic (`writeFileAtomic()` in `src/shared/files.ts`: a temp file in the same folder, flushed to disk, then renamed over the file, retried briefly while Windows holds the file), so a crash never leaves a half-written schema. The editor's save is checked against the file it loaded: `GET /api/schema` returns `contentHash`, the editor sends it back as `expectedHash`, and when the file changed in the meantime (another tab, an approval that merged a type, a hand edit) the save is refused with 409 and nothing is written; click Reset to load the current file. The hash is required: a save without `expectedHash` is refused with 428, and the editor disables Save (with a message) when the server sent no hash, so a mismatched editor and server can never skip the check. After updating MindMesh, restart the server. Approvals re-read the file right before merging, so an earlier editor save is kept. Admin restore writes the file directly and overwrites on purpose.
 
 The custom extraction syntax supports schema suggestions without requiring JSON:
 
@@ -238,7 +242,7 @@ Unknown node or relationship types are preserved in the proposed payload, record
 
 The default ingestion mode in `config.example.json` is `auto`. Set `ingestion.mode` to `hitl` to store every ingestion as a pending Chroma HITL proposal instead of mutating Neo4j.
 
-In `auto` mode only clean creates and updates are applied directly. An extraction becomes a HITL proposal instead when `reviewReasons()` (`src/core/ingestion/reviewSignals.js`) finds any of:
+In `auto` mode only clean creates and updates are applied directly. An extraction becomes a HITL proposal instead when `reviewReasons()` (`src/core/ingestion/reviewSignals.ts`) finds any of:
 
 - a schema violation (including the `relationEndpoint` and `namePrefix` violations from the graph check);
 - an `AMBIGUITY:` or `CONTRADICTION:` signal in any record's `metadata`, including the `AMBIGUITY:` the graph check adds when `NODE_CREATE` targets an existing node;
@@ -261,7 +265,7 @@ A node type can declare `namePrefix` (lowercase letters and digits ending with `
 
 ### Scope (business units and modules)
 
-Nodes and relations can carry a `scope`: which parts of the organisation they belong to, in independent named **dimensions** declared by the schema. The example schema declares two: `bu` (business units `roofing`, `electrical`, `plumbing`, `appliance`, `pest`) and `module` (horizontal module teams `warranty`, `billing`, `dispatch`, `payments`). The engine knows only "named list dimensions"; the dimensions, their allowed values, and their guidance come from the `dimensions` list of the `scope` field descriptor in `nodeProperties.fields` (and `relationshipProperties.fields` for relations, which falls back to the node dimensions): `{ name, label, description, allowedValues }`. Without declared dimensions any `dimension:value` is accepted. Each kind is switched on in config with `scope.nodes` and `scope.relations`; both are off when not set (`config.example.json` turns node scopes on). The rules are in `src/core/schema/scope.js`. An existing local `schema/graphSchema.json` needs the two `scope` descriptors copied from `graphSchema.example.json`; the pickers and the validation read the dimensions from there.
+Nodes and relations can carry a `scope`: which parts of the organisation they belong to, in independent named **dimensions** declared by the schema. The example schema declares two: `bu` (business units `roofing`, `electrical`, `plumbing`, `appliance`, `pest`) and `module` (horizontal module teams `warranty`, `billing`, `dispatch`, `payments`). The engine knows only "named list dimensions"; the dimensions, their allowed values, and their guidance come from the `dimensions` list of the `scope` field descriptor in `nodeProperties.fields` (and `relationshipProperties.fields` for relations, which falls back to the node dimensions): `{ name, label, description, allowedValues }`. Without declared dimensions any `dimension:value` is accepted. Each kind is switched on in config with `scope.nodes` and `scope.relations`; both are off when not set (`config.example.json` turns node scopes on). The rules are in `src/core/contracts/scope.ts`, part of the contracts every store follows when filtering. An existing local `schema/graphSchema.json` needs the two `scope` descriptors copied from `graphSchema.example.json`; the pickers and the validation read the dimensions from there.
 
 - A scope is a list of `dimension:value` entries, stored in Neo4j as `["bu:electrical", "bu:roofing", "module:warranty"]` and written in records as `bu:electrical,roofing;module:warranty`. A dimension without entries is not stated (unknown, or not applicable). There are no rules between dimensions: a node can have a module and no business unit.
 - There is no value meaning "all units": an item shared by several units lists them, and a new unit is added to existing nodes later through review. A value without a dimension (`roofing`), an unknown dimension, or a value the dimension does not allow is a `scope` schema violation, so the record goes to review.
@@ -294,7 +298,7 @@ Example node property descriptor:
 }
 ```
 
-These descriptors are rendered by `formatFieldGuidance()` in `src/core/schema/graphSchema.js` and injected through the dedicated `{{FIELD_GUIDANCE}}` placeholder in `prompts/extraction-system-custom.md`, separate from the type catalog in `{{GRAPH_SCHEMA}}` (rendered by `formatSchemaCatalog()`).
+These descriptors are rendered by `formatFieldGuidance()` in `src/core/schema/graphSchema.ts` and injected through the dedicated `{{FIELD_GUIDANCE}}` placeholder in `prompts/extraction-system-custom.md`, separate from the type catalog in `{{GRAPH_SCHEMA}}` (rendered by `formatSchemaCatalog()`).
 
 How to add or modify property descriptors:
 
@@ -305,7 +309,7 @@ How to add or modify property descriptors:
 
 #### Constraint Validation (Optional)
 
-`validatePropertyConstraints()` in `src/core/ingestion/graphPayload.js` provides optional runtime validation of payload fields against schema-defined constraints. It supports:
+`validatePropertyConstraints()` in `src/core/ingestion/graphPayload.ts` provides optional runtime validation of payload fields against schema-defined constraints. It supports:
 
 - `pattern`: regex validation against field values
 - `maxLength`: maximum string length check
@@ -408,6 +412,7 @@ On Windows, if a client cannot start `npm`, use `npm.cmd` as the command. After 
 ### Conventions
 
 - Tool names are `verb_noun` in snake_case. Descriptions carry the workflow; the agent needs no extra setup.
+- `search_relations`, `find_paths` and `query_cypher` exist only when the configured stores support them (capabilities `relationSearch`, `paths`, `cypher`; see Provider Interfaces). With Neo4j and Chroma all three are registered.
 - `node`, `from`, and `to` accept a node id (`node:booking_screen`) or a bare name (`booking_screen`); `ref` accepts a proposal id or a short ref (`#d964db`).
 - One node shape (`id`, `name`, `label`, `type`, `description`, `scope`) and one relation shape (`id`, `relation`, `sourceId`, `targetId`, `information`, `description`, `scope`).
 - `scope` arguments are an object with one string per scope dimension declared in the schema when the server starts (a `"bu:roofing;module:warranty"` string when none are declared), and exist only for the kinds of scope switched on in config: node scopes add it to `search_context`, `search_nodes`, `explore_graph`, `list_proposals`, `get_ingest_prompt`, and `submit_ingest`; relation scopes add it to `search_relations`. On the read tools it is an optional filter (see Scope). On `get_ingest_prompt` and `submit_ingest` it is required with a value for every dimension, and the description tells the agent to ask the user for each dimension they have not given; `""` means none for that dimension. Semantic results come from Chroma, but records are always read from Neo4j; vectors whose node is gone are skipped.
@@ -464,7 +469,7 @@ The tool descriptions, the `instructions` returned by the prompt tools, and the 
 - Regeneration: `get_regenerate_prompt` → apply the notes, keeping unchanged records → `submit_regeneration` → report the `ref`.
 - Review: `list_proposals` / `search_proposals` → `get_proposal` → `save_reviewer_notes`; approval by a person in the HITL UI, or with `approve_proposal` / `reject_proposal` when enabled and the user explicitly asks.
 
-The MCP server never creates an LLM provider. `test/mcpSmokeTest.js` (requires Neo4j and ChromaDB) starts the server over stdio, calls the main tools, checks that stdout carries only protocol messages, and removes its throwaway nodes or proposal afterwards. Tests: `test/mcpServer.test.js`.
+The MCP server never creates an LLM provider. `test/mcpSmokeTest.ts` (requires Neo4j and ChromaDB) starts the server over stdio, calls the main tools, checks that stdout carries only protocol messages, and removes its throwaway nodes or proposal afterwards. Tests: `test/mcpServer.test.ts`.
 
 ## Admin Panel
 
@@ -486,7 +491,7 @@ Tabs:
 - **Maintenance**:
   - The consistency check compares Neo4j ids with the node and relation vectors and reports records without a vector and vectors without a record. **Repair** indexes the missing records and deletes the orphan vectors.
   - **Download backup** saves a JSON file (`format: "mindmesh-backup"`, `version: 2`) with the graph schema (the schema file's content: types, field guidance, scope dimensions), the graph (up to 10000 nodes; `truncated` says when there were more) and all pending proposals, the only data that cannot be rebuilt. Vectors are not included; they are rebuilt from the graph.
-- **Query console**: read-only Cypher with JSON parameters and a row limit, under the same rules as MCP `query_cypher`, with the results in a table. Vector match runs one text query against the selected Chroma collections and lists the top matches per collection; a collection that fails (for example one built with another embedding) shows its error without stopping the others.
+- **Query console** (each part shows only when the stores support it: capabilities `cypher` and `vectorInspection`, see Provider Interfaces): read-only Cypher with JSON parameters and a row limit, under the same rules as MCP `query_cypher`, with the results in a table. Vector match runs one text query against the selected Chroma collections and lists the top matches per collection; a collection that fails (for example one built with another embedding) shows its error without stopping the others.
 - **Danger zone**:
   - **Reindex** rebuilds `kg_nodes` and `kg_relationships` from Neo4j, like `npm run kg:reindex-vectors`.
   - **Delete Neo4j data** removes every `KnowledgeNode` and its relations (in batches of 1000) and clears the graph vectors to keep the stores in sync. Other node labels, constraints, and indexes are kept.
@@ -510,7 +515,7 @@ API (session required, except `status`, `login` and `logout`):
 - `POST /api/admin/restore` `{ backup, password, confirm: "DELETE" }`: replaces schema, graph, vectors and proposals with `backup` (the parsed file); returns the deleted and restored counts and `truncated`. Request bodies are limited to 25 MB.
 - `POST /api/admin/query/cypher` `{ cypher, params, limit }`, `POST /api/admin/query/vector` `{ query, collections, topK }` (`topK` 1-20, default 5).
 
-Tests: `test/admin.test.js`.
+Tests: `test/admin.test.ts`.
 
 ## Commands
 
@@ -532,6 +537,12 @@ Run the test suite without external services (`node:test`; web API and MCP tools
 npm test
 ```
 
+Check the TypeScript types (`tsc --noEmit` with `tsconfig.json`; writes nothing):
+
+```powershell
+npm run typecheck
+```
+
 Run parser and normalizer smoke tests without external services:
 
 ```powershell
@@ -544,9 +555,9 @@ Clear Chroma data:
 npm run kg:clear-chroma -- --yes
 ```
 
-By default this deletes the three configured app collections, `kg_nodes`, `kg_relationships` and `fleeting_notes_hitl` (pending HITL proposals are lost), and does not require Chroma reset/admin permissions. To rebuild only the graph vectors, use `npm run kg:reindex-vectors` instead.
+By default this deletes the three configured app collections, `kg_nodes`, `kg_relationships` and `fleeting_notes_hitl` (pending HITL proposals are lost) and does not require Chroma reset/admin permissions. It reads only the `vector.chroma` settings, so it still works when the schema, Neo4j or embedding settings are broken. To rebuild only the graph vectors, use `npm run kg:reindex-vectors` instead. The command refuses to run when the configured vector provider is not Chroma.
 
-If your Chroma server allows reset, you can reset the whole server:
+If your Chroma server allows reset (`allow_reset: true` in the Chroma server config), you can reset the whole server; Chroma can take a few minutes for this:
 
 ```powershell
 npm run kg:clear-chroma -- --yes --reset
@@ -564,12 +575,12 @@ Reindex Neo4j graph descriptions into Chroma vectors:
 npm run kg:reindex-vectors
 ```
 
-Neo4j is the source of truth; Chroma node and relation vectors are derived from it and share the same ids (`node:<name>`, `rel:<hash>`). The npm script runs `src/apps/cli/reindexVectors.js` with `--fresh`: it empties `kg_nodes` and `kg_relationships` and rebuilds them exactly from Neo4j, so vectors of items deleted or re-identified directly in Neo4j disappear too. HITL proposals in `fleeting_notes_hitl` are not touched.
+Neo4j is the source of truth; Chroma node and relation vectors are derived from it and share the same ids (`node:<name>`, `rel:<hash>`). The npm script runs `src/apps/cli/reindexVectors.ts` with `--fresh`: it empties `kg_nodes` and `kg_relationships` and rebuilds them exactly from Neo4j, so vectors of items deleted or re-identified directly in Neo4j disappear too. HITL proposals in `fleeting_notes_hitl` are not touched.
 
 `--fresh` refuses to run when the graph has at least `--limit` nodes (default 5000), since vectors beyond the limit would be dropped. To only upsert without emptying the collections first, run the script directly without the flag:
 
 ```powershell
-node src/apps/cli/reindexVectors.js
+node src/apps/cli/reindexVectors.ts
 ```
 
 Ingest with the hardcoded fallback sample:
@@ -960,7 +971,7 @@ A reviewer can regenerate a pending proposal with instructions instead of editin
 
 Behavior:
 
-1. The original user input is extracted again with the normal extraction prompt plus the `{{REVIEWER_REVISION}}` section (`formatReviewerRevision()` in `src/core/prompts/promptRegistry.js`). That section contains the reviewer notes as top-priority instructions and the previous proposal as the baseline to keep unless the notes ask for a change. The web UI sends the current draft, including unsaved manual edits, as that baseline.
+1. The original user input is extracted again with the normal extraction prompt plus the `{{REVIEWER_REVISION}}` section (`formatReviewerRevision()` in `src/core/prompts/promptRegistry.ts`). That section contains the reviewer notes as top-priority instructions and the previous proposal as the baseline to keep unless the notes ask for a change. The web UI sends the current draft, including unsaved manual edits, as that baseline.
 2. Graph context is retrieved again, with this note excluded from the pending HITL context; the prompt names the proposal's stored ingest scope. Otherwise its own previous creates would be reconciled into updates.
 3. The response must contain at least one record. The parser returns an empty graph for unparseable text, so an empty result is rejected and the proposal is left unchanged.
 4. The proposal is overwritten (no history), counts are recomputed, the notes are saved, and the regeneration fields are set. The original submitter and creation time are kept, and the proposal stays pending for approval.
@@ -1027,7 +1038,7 @@ Layout and behavior:
 - Node vector documents include label, name, type, and description (scope is vector metadata only). Relationship vector documents include relation, information, description, source ID, and target ID.
 - The chat tab supports asking, ingesting text, and ingesting uploaded PDF/DOCX/DOC files.
 - Browser chat messages are local UI state. Recent messages can be sent as request memory for follow-up resolution, but they are not persisted server-side.
-- Frontend source lives in `src/apps/web`: `app.js` holds the `App` component (state, handlers, routes) and the entry point; components are one per file under `components/` (`common`, `graph`, `chat`, `entity`, `hitl`, `schema`, `jobs`); shared helpers are in `lib/`. `npm run kg:web:build` bundles everything from `app.js` into `app.bundle.js`. The bundle is gitignored; `npm run kg:web` rebuilds it every time it starts the server, so run that (not `node src/apps/api/server.js` directly) after pulling UI changes.
+- Frontend source lives in `src/apps/web`: `app.js` holds the `App` component (state, handlers, routes) and the entry point; components are one per file under `components/` (`common`, `graph`, `chat`, `entity`, `hitl`, `schema`, `jobs`); shared helpers are in `lib/`. `npm run kg:web:build` bundles everything from `app.js` into `app.bundle.js`. The bundle is gitignored; `npm run kg:web` rebuilds it every time it starts the server, so run that (not `node src/apps/api/server.ts` directly) after pulling UI changes.
 
 API endpoints:
 
@@ -1075,59 +1086,35 @@ Ingest responses include `triplets` formatted as:
 
 ## Provider Interfaces
 
-LLM providers should implement:
+The contracts are TypeScript interfaces in `src/core/contracts/` (`stores.ts`, `providers.ts`, `records.ts`); each adapter class declares `implements`, and `test/contracts.typecheck.ts` checks at compile time that every adapter fits its contract, signatures included.
 
-- `generateText({ systemPrompt, prompt })`
-- `extractGraph({ text, systemPrompt })`
-- `generateAnswer({ systemPrompt, context, query })`
-- optionally `extractGraphWithRawResponse({ text, systemPrompt, prompt, debugLogger })`, returning `{ graph, rawResponse }`. All current providers implement it; ingestion and regeneration use it so the stored HITL proposal is the model's exact output.
+LLM providers (`LlmProvider`) only send text and return the model's text:
 
-Graph stores should implement the methods currently used by CLIs and services:
+- `generateText({ systemPrompt, prompt, debugLogger })` returning the response text (`debugLogger` is optional; a provider may log its request to it)
+- optionally `verifyConnectivity()`
 
-- `verifyConnectivity()`
-- `applyGraph(graphPayload)` (deletes and upserts in one transaction; returns stored records and deleted ids)
-- `getExistingNodeIds(nodeIds)`
-- `getNodesByIds(nodeIds)`, `getRelationsByIds(relationIds)`
-- `countByType()` (nodes per node type, relations per relation type)
-- `expandFromNodes(nodeIds, depth, { direction, relationTypes, nodeTypes, limit })`
-- `findPaths(fromId, toId, { maxDepth, relationTypes, limit })`
-- `runReadOnlyQuery(cypher, params, { limit, timeoutMs })` (enforces read-only; used by `query_cypher`)
-- `getGraphPreview(limit)`
-- `getGraphSnapshot(limit)`
-- `getRandomNode()`
-- `searchNodes(query, limit, { type })`
-- `getNode(nodeId)`
-- `getNodeNeighborhood(nodeId, depth)`
-- `getRelationsForNode(nodeId)`
-- `getRelation(relationId)`
-- `upsertNode(node)`
-- `deleteNode(nodeId)`
-- `upsertRelation(relation, { replaceId })`
-- `deleteRelation(relationId)`
-- `smokeTest()`
-- `close()`
+Core builds the extraction and answer requests, logs the raw response, and parses the extraction records (`src/core/llm/llmRequests.ts`: `extractGraph()` returns `{ graph, rawResponse }`, so the stored HITL proposal is the model's exact output; `generateAnswer()`).
 
-Vector stores should implement:
+Stores implement the interfaces in `src/core/contracts/stores.ts`, which list every method with its parameters:
 
-- `verifyConnectivity()`
-- `upsertGraphIndex(graphPayload)`
-- `upsertNode(node)`
-- `upsertRelation(relation)`
-- `deleteNodes(nodeIds)`
-- `deleteRelations(relationIds)`
-- `deleteRelationsForNodes(nodeIds)`
-- `queryNodes(query, topK, { type })`, `queryRelations(query, topK, { relation })`
-- `upsertHitlNote(note)`
-- `listHitlNotePage({ status, limit, offset, order })` returning `{ notes, total }`, and `listHitlNotes(options)` returning the notes. Notes are sorted by `createdAt` across all matching notes before the page is cut (`order`: `oldest` default, or `newest`); `limit` 0 returns all
-- `getHitlNote(id)`
-- `deleteHitlNotes(ids)`
-- `queryHitlNotes(query, topK)`
-- `clearGraphIndex()` (drops only the node and relation collections; used by `kg:reindex-vectors`)
-- `smokeTest()`
+- `GraphStore`: the graph, the source of truth (Neo4j): writes through `applyGraph()` and the single-record upserts and deletes, reads, expansion, maintenance (`deleteAllKnowledge()`, `restoreGraph()`, `listIds()`, `getDatabaseInfo()`), `close()`.
+- `SearchStore`: the node and relation search index, derived from the graph and rebuildable (Chroma): `upsertGraphIndex()`, `queryNodes()`, the deletes, `listIndexIds()` (admin consistency check), `clearGraphIndex()` (`kg:reindex-vectors`).
+- `ProposalStore`: HITL proposals, which live only here (Chroma today): `upsertHitlNote()`, `listHitlNotePage({ status, limit, offset, order })` (sorted by `createdAt` across all matching notes before the page is cut; `limit` 0 returns all), `listHitlNotes()`, `getHitlNote()`, `deleteHitlNotes()`, `queryHitlNotes()`, `clearHitlCollection()`.
+
+Optional features. A store declares the ones it supports in its `capabilities` property; a feature counts only when it is declared and its methods exist (`src/core/capabilities.ts`). The services expose the result as `capabilities`, and the admin overview (`GET /api/admin/overview`) reports it.
+
+| Capability | Store and methods | Without it |
+|---|---|---|
+| `cypher` | graph store: `runReadOnlyQuery(cypher, params, { limit, timeoutMs })`, which enforces read-only itself | no MCP `query_cypher`; the admin Cypher console is hidden and `POST /api/admin/query/cypher` answers 501 |
+| `paths` | graph store: `findPaths(fromId, toId, { maxDepth, relationTypes, limit })` | no MCP `find_paths` |
+| `relationSearch` | search store: `queryRelations(query, topK, { relation, scope })` | no MCP `search_relations` |
+| `vectorInspection` | search store: `listCollectionsWithCounts()`, `queryCollections(names, query, topK)` | the admin overview shows no collections, the admin vector match is hidden and `POST /api/admin/query/vector` answers 501 |
+
+Neo4j declares `cypher` and `paths`; Chroma declares `relationSearch` and `vectorInspection`. The MCP server instructions name only the tools that are registered. The connection checks (`kg:test-db`) also call each store's `smokeTest()`, outside the contracts.
 
 The Neo4j store also enforces id uniqueness itself (`ensureConstraints()`, called before writes); another graph store must guarantee unique node and relation ids in its own way.
 
-To add a provider, create the adapter and update the relevant `providerFactory.js`.
+To add a provider, create the adapter and update the relevant `providerFactory.ts`. The factories are async and `import()` a provider's module only when it is configured; a provider that needs an npm package loads through `importOptional()` (`src/shared/modules.ts`), which turns a missing package into an install hint. `createMindMesh()` is therefore async.
 
 ## Agent Notes
 
@@ -1136,4 +1123,4 @@ To add a provider, create the adapter and update the relevant `providerFactory.j
 - Prompt behavior is part of the application contract. Update prompt files and README together when changing extraction or answer semantics.
 - Chroma retrieval depends on its configured embedding implementation. If you switch embedding providers or dimensions, run `npm run kg:reindex-vectors` to rebuild the node and relation collections. HITL proposals are embedded too and cannot be rebuilt from Neo4j, so approve or reject pending proposals first, then recreate the HITL collection (`kg:clear-chroma` deletes it).
 - Neo4j relationship type is always `RELATES_TO`; the semantic relation is stored in the `relation` property.
-- The fallback ingestion text in `src/apps/cli/ingest.js` is intentionally large and domain-specific. It is sample data, not a schema definition.
+- The fallback ingestion text in `src/apps/cli/ingest.ts` is intentionally large and domain-specific. It is sample data, not a schema definition.
