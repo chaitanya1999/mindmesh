@@ -1,6 +1,6 @@
 # MindMesh Architecture
 
-How the code under `src/` is layered and which files import which. For what each part does, see the README; for where to change a pathway, see `MEMORY_BANK/codeMap.md`. Update this file when a file is added or moved, or when an import crosses a layer. `test/layers.test.js` enforces the layer rules below.
+How the code under `src/` is layered and which files import which. For what each part does, see the README; for where to change a pathway, see `MEMORY_BANK/codeMap.md`. Update this file when a file is added or moved, or when an import crosses a layer. `test/layers.test.ts` enforces the layer rules below.
 
 ## Layers
 
@@ -16,7 +16,7 @@ How the code under `src/` is layered and which files import which. For what each
                 │ once, at startup: createMindMesh(config)    │ every request: call a service
                 ▼                                             │ (hitlService.ingestText(), …)
 ┌──── src/bootstrap  "what it's built from" ─────┐            │
-│  createMindMesh.js  composition root:          │            │
+│  createMindMesh.ts  composition root:          │            │
 │  reads config, creates the adapters, passes    │            │
 │  them into the core services, returns them     │            │
 └───────┬───────────────────────────┬────────────┘            │
@@ -26,7 +26,7 @@ How the code under `src/` is layered and which files import which. For what each
         │      ┌──────────────────── src/core  "what it does" ─────────────────────────────────┐
         │      │  proposals/ HitlService     ingestion/ IngestionService   rag/ HybridRagService │
         │      │  graph/ GraphReadService, GraphWriteService (the only path for writes)         │
-        │      │  schema/  prompts/  admin/  jobs/  logging/  config.js                         │
+        │      │  schema/  prompts/  admin/  jobs/  logging/  config.ts                         │
         │      │  never imports an adapter: it calls the stores and the LLM it was given        │
         │      │  reads local files: config.json, schema/graphSchema.json, prompts/*.md         │
         │      └──────────────────────────────┬─────────────────────────────────────────────────┘
@@ -44,7 +44,7 @@ src/shared  "small generic tools": toSnakeCase(), writeFileAtomic(), isMainModul
             Every layer, including the browser bundle, may import it; it imports nothing from the project.
 ```
 
-Allowed imports (`test/layers.test.js`):
+Allowed imports (`test/layers.test.ts`):
 
 | Layer | May import |
 |---|---|
@@ -57,14 +57,14 @@ Allowed imports (`test/layers.test.js`):
 
 Notes:
 
-- **Web UI and web backend are separate apps.** `src/apps/web` is the browser code (Preact, bundled into `app.bundle.js`); it talks to the backend only through `fetch` in `web/lib/api.js`. `src/apps/api/server.js` is the Express server: it serves the `web/` folder as static files and the `/api/*` routes.
-- **Composition root.** `src/bootstrap/createMindMesh.js` is the one file that knows both core and the adapters. It calls each adapter's `providerFactory.js` (async: a factory `import()`s only the configured provider, so the npm packages of other providers are never loaded), passes the resulting stores and providers into the service constructors, and returns the services. Tests pass in-memory stores through `overrides`, so the same services run without Neo4j or Chroma.
-- **Adapters depending on core is the intended direction**: they implement what core defines. They import `core/contracts/` (the store and provider interfaces, the record types, and the scope rules in `scope.ts` that Neo4j and Chroma build their filters from), and nothing else from core (`test/layers.test.js`). The LLM providers only return text; core reads the extraction records out of it (`core/llm/llmRequests.ts`). `test/contracts.typecheck.ts` checks at compile time that every adapter has every contract method.
-- **Two CLI commands skip the services**: `testConnections.js` and `testLlm.js` call the adapter factories as connection checks. `clearChroma.js` goes through `createMindMesh()`; its `--reset` and `--delete-databases` modes call Chroma-only methods of the Chroma store, outside the contracts.
+- **Web UI and web backend are separate apps.** `src/apps/web` is the browser code (Preact, bundled into `app.bundle.js`); it talks to the backend only through `fetch` in `web/lib/api.js`. `src/apps/api/server.ts` is the Express server: it serves the `web/` folder as static files and the `/api/*` routes.
+- **Composition root.** `src/bootstrap/createMindMesh.ts` is the one file that knows both core and the adapters. It calls each adapter's `providerFactory.ts` (async: a factory `import()`s only the configured provider, so the npm packages of other providers are never loaded), passes the resulting stores and providers into the service constructors, and returns the services. Tests pass in-memory stores through `overrides`, so the same services run without Neo4j or Chroma.
+- **Adapters depending on core is the intended direction**: they implement what core defines. They import `core/contracts/` (the store and provider interfaces, the record types, and the scope rules in `scope.ts` that Neo4j and Chroma build their filters from), and nothing else from core (`test/layers.test.ts`). The LLM providers only return text; core reads the extraction records out of it (`core/llm/llmRequests.ts`). `test/contracts.typecheck.ts` checks at compile time that every adapter fits its contract, signatures included.
+- **Two CLI commands skip the services**: `testConnections.ts` and `testLlm.ts` call the adapter factories as connection checks. `clearChroma.ts` goes through `createMindMesh()`; its `--reset` and `--delete-databases` modes call Chroma-only methods of the Chroma store, outside the contracts.
 
 ## File dependencies
 
-Arrows point from the importing file to the imported one. Dotted arrows are imports of `contracts/scope.ts` and `schema/graphSchema.js`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19.
+Arrows point from the importing file to the imported one. Dotted arrows are imports of `contracts/scope.ts` and `schema/graphSchema.ts`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19.
 
 ```mermaid
 flowchart TB
@@ -82,99 +82,99 @@ flowchart TB
       webLib["lib/api.js, graphData.js,<br/>hitlProposal.js, scope.js, utils.js"]
     end
     subgraph API["api/ (Express)"]
-      apiServer["server.js"]
-      adminRoutes["adminRoutes.js"]
+      apiServer["server.ts"]
+      adminRoutes["adminRoutes.ts"]
     end
     subgraph MCP["mcp/"]
-      mcpServer["server.js"]
+      mcpServer["server.ts"]
     end
     subgraph CLI["cli/"]
-      cliIngest["ingest.js"]
-      cliAsk["ask.js"]
-      cliReindex["reindexVectors.js"]
-      cliTestConn["testConnections.js"]
-      cliTestLlm["testLlm.js"]
-      cliClear["clearChroma.js"]
-      cliAdminPw["adminPassword.js"]
-      cliRead["readInput.js"]
+      cliIngest["ingest.ts"]
+      cliAsk["ask.ts"]
+      cliReindex["reindexVectors.ts"]
+      cliTestConn["testConnections.ts"]
+      cliTestLlm["testLlm.ts"]
+      cliClear["clearChroma.ts"]
+      cliAdminPw["adminPassword.ts"]
+      cliRead["readInput.ts"]
     end
   end
 
   %% ---------- bootstrap ----------
   subgraph BOOT["src/bootstrap — composition root"]
-    mindmesh["createMindMesh.js"]
+    mindmesh["createMindMesh.ts"]
   end
 
   %% ---------- core ----------
   subgraph CORE["src/core — engine"]
-    config["config.js"]
+    config["config.ts"]
     subgraph PROP["proposals/"]
-      hitl["hitlService.js"]
+      hitl["hitlService.ts"]
     end
     subgraph ING["ingestion/"]
-      ingSvc["ingestionService.js"]
-      payload["graphPayload.js"]
-      resolution["graphResolution.js"]
-      signals["reviewSignals.js"]
+      ingSvc["ingestionService.ts"]
+      payload["graphPayload.ts"]
+      resolution["graphResolution.ts"]
+      signals["reviewSignals.ts"]
     end
     subgraph RAG["rag/"]
-      ragSvc["hybridRagService.js"]
-      graphCtx["graphContext.js"]
+      ragSvc["hybridRagService.ts"]
+      graphCtx["graphContext.ts"]
     end
     subgraph GRAPH["graph/"]
-      readSvc["graphReadService.js"]
-      writeSvc["graphWriteService.js"]
+      readSvc["graphReadService.ts"]
+      writeSvc["graphWriteService.ts"]
     end
     subgraph ADMIN["admin/"]
-      adminSvc["adminService.js"]
-      adminAuth["adminAuth.js"]
-      auditLog["auditLog.js"]
+      adminSvc["adminService.ts"]
+      adminAuth["adminAuth.ts"]
+      auditLog["auditLog.ts"]
     end
     subgraph SCHEMA["schema/"]
-      schema["graphSchema.js"]
+      schema["graphSchema.ts"]
     end
     subgraph CONTRACTS["contracts/"]
       scope["scope.ts"]
       contractTypes["records.ts, stores.ts,<br/>providers.ts (types only)"]
     end
-    prompts["prompts/promptRegistry.js"]
+    prompts["prompts/promptRegistry.ts"]
     llmReq["llm/llmRequests.ts"]
     caps["capabilities.ts"]
-    jobs["jobs/kgJobsService.js"]
-    logger["logging/debugLogger.js"]
+    jobs["jobs/kgJobsService.ts"]
+    logger["logging/debugLogger.ts"]
   end
 
   %% ---------- adapters ----------
   subgraph ADAPTERS["src/adapters — pluggable"]
     direction LR
     subgraph NEO["neo4j/"]
-      neoFactory["providerFactory.js"]
-      neoStore["neo4jGraphStore.js"]
+      neoFactory["providerFactory.ts"]
+      neoStore["neo4jGraphStore.ts"]
     end
     subgraph CHR["chroma/"]
-      chrFactory["providerFactory.js"]
-      chrStore["chromaVectorStore.js"]
+      chrFactory["providerFactory.ts"]
+      chrStore["chromaVectorStore.ts"]
     end
     subgraph EMB["embedding/"]
-      embFactory["providerFactory.js"]
-      embGemini["geminiEmbeddingProvider.js"]
-      embHub["hubEmbeddingProvider.js"]
+      embFactory["providerFactory.ts"]
+      embGemini["geminiEmbeddingProvider.ts"]
+      embHub["hubEmbeddingProvider.ts"]
     end
     subgraph LLM["llm/"]
-      llmFactory["providerFactory.js"]
-      llmGemini["geminiProvider.js"]
-      llmOllama["ollamaProvider.js"]
-      llmCustom["customHttpProvider.js"]
-      llmHub["hubChatProvider.js"]
+      llmFactory["providerFactory.ts"]
+      llmGemini["geminiProvider.ts"]
+      llmOllama["ollamaProvider.ts"]
+      llmCustom["customHttpProvider.ts"]
+      llmHub["hubChatProvider.ts"]
     end
   end
 
   %% ---------- shared ----------
   subgraph SHARED["src/shared — generic helpers"]
-    sharedText["text.js"]
-    sharedFiles["files.js"]
-    sharedProc["process.js"]
-    sharedMods["modules.js"]
+    sharedText["text.ts"]
+    sharedFiles["files.ts"]
+    sharedProc["process.ts"]
+    sharedMods["modules.ts"]
   end
 
   %% ---------- external systems ----------
@@ -331,5 +331,5 @@ Notes on the graph:
 
 - Edges labelled `import()` load on demand: a factory loads only the configured provider's module (and with it the provider's npm package).
 - `apiServer --> hitl` is a single helper import (`buildTriplets`); the API uses the HITL service itself through the services from `createMindMesh()`.
-- `graphReadService.js` and `graphSchema.js` imported `graphPayload.js` only for `toSnakeCase()`; since it moved to `shared/text.js`, the record parser is used only by ingestion, proposals and the LLM adapters.
-- `ingestion/reviewSignals.js` imports nothing from the project; `jobs/kgJobsService.js` only `llm/llmRequests.ts`.
+- `graphReadService.ts` and `graphSchema.ts` imported `graphPayload.ts` only for `toSnakeCase()`; since it moved to `shared/text.ts`, the record parser is used only by ingestion, proposals and the LLM adapters.
+- `ingestion/reviewSignals.ts` imports nothing from the project; `jobs/kgJobsService.ts` only `llm/llmRequests.ts`.

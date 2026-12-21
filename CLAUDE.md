@@ -41,9 +41,9 @@ Before finishing, check that every doc you touched still matches the code.
 
 - `npm test`, `npm run typecheck` and `npm run kg:test-parser` need no services; `kg:test-db` and `kg:test-llm` need Neo4j, Chroma, and the configured LLM.
 - TypeScript: Node runs `.ts` files by type stripping and `tsc` only checks (`npm run typecheck`, strict). Use only erasable syntax (no `enum`, `namespace`, constructor parameter properties), `import type` for type-only imports, and `.ts` extensions in relative imports. Run `npm run typecheck` with the tests.
-- `npm test` runs `test/*.test.{js,ts}` with `node:test`: the real web app (`createApp`) and MCP server (`createMcpServer`) over `test/helpers/memoryStores.js` (an in-memory graph store, and the real `ChromaVectorStore` on a fake Chroma client). New tests that need services go there instead of `testParser.js`.
+- `npm test` runs `test/*.test.ts` with `node:test`: the real web app (`createApp`) and MCP server (`createMcpServer`) over `test/helpers/memoryStores.ts` (an in-memory graph store, and the real `ChromaVectorStore` on a fake Chroma client). New tests that need services go there instead of `testParser.ts`.
 - There is no lint config in the repo. ESLint `no-undef` is the reliable way to catch missing imports in the frontend, because esbuild does not report undefined identifiers.
-- When testing against the user's real databases, use throwaway ids (for example `zztest_*`), delete them afterwards, and confirm the graph and HITL counts are unchanged. `node test/mcpSmokeTest.js` writes throwaway data and cleans it up itself.
+- When testing against the user's real databases, use throwaway ids (for example `zztest_*`), delete them afterwards, and confirm the graph and HITL counts are unchanged. `node test/mcpSmokeTest.ts` writes throwaway data and cleans it up itself.
 - The user's web server runs on port 3000. Start test servers on another port (`KG_WEB_PORT=3100`) and stop them afterwards.
 - Scripts that open their own Neo4j session must pass `graph.neo4j.database`; the configured database may not be the default one.
 

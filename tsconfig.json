@@ -20,10 +20,6 @@
 		"noImplicitOverride": true,
 		"noFallthroughCasesInSwitch": true,
 
-		// During the conversion .ts and .js files import each other; .js files are not checked.
-		"allowJs": true,
-		"checkJs": false,
-
 		"skipLibCheck": true
 	},
 	"include": ["src/**/*", "test/**/*"],

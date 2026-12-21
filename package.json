@@ -4,7 +4,7 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"test": "node --test \"test/*.test.{js,ts}\"",
+		"test": "node --test \"test/*.test.ts\"",
 		"typecheck": "tsc -p tsconfig.json",
 		"kg:ingest": "node src/apps/cli/ingest.ts",
 		"kg:ask": "node src/apps/cli/ask.ts",
