@@ -66,9 +66,10 @@ describe("stores without the optional features", async () => {
 	after(() => services.cleanUp());
 
 	it("report none", async () => {
-		// A collection exists, so an unguarded listing would show it.
-		await services.vectorStore.getNodeCollection();
-		assert.ok((await services.vectorStore.listCollectionsWithCounts()).length > 0);
+		// A collection exists, so an unguarded listing would show it. Both methods are the Chroma store's own.
+		const chroma = services.vectorStore as typeof services.vectorStore & { getNodeCollection(): Promise<unknown> };
+		await chroma.getNodeCollection();
+		assert.ok((await chroma.listCollectionsWithCounts!()).length > 0);
 		assert.deepEqual(services.capabilities, { cypher: false, paths: false, relationSearch: false, vectorInspection: false });
 		const overview = await services.adminService.overview();
 		assert.deepEqual(overview.capabilities, services.capabilities);

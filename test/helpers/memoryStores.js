@@ -51,9 +51,7 @@ export class MemoryGraphStore {
 		}
 	}
 
-	async verifyConnectivity() {
-		return true;
-	}
+	async verifyConnectivity() {}
 
 	async getExistingNodeIds(nodeIds) {
 		return [...new Set(nodeIds)].filter((id) => this.nodes.has(id));

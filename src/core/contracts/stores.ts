@@ -144,6 +144,8 @@ export interface CollectionMatches {
 export interface SearchStore {
 	readonly capabilities: SearchStoreCapabilities;
 	verifyConnectivity(): Promise<void>;
+	// Releases connections, for stores that hold any.
+	close?(): Promise<void>;
 	upsertGraphIndex(graph: GraphSlice): Promise<void>;
 	upsertNode(node: GraphNode): Promise<void>;
 	upsertRelation(relation: GraphRelation): Promise<void>;

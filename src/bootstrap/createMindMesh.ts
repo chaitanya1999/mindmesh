@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { AdminService } from "../core/admin/adminService.ts";
 import { GraphReadService } from "../core/graph/graphReadService.ts";
 import { GraphWriteService } from "../core/graph/graphWriteService.ts";
@@ -12,6 +11,22 @@ import { HybridRagService } from "../core/rag/hybridRagService.ts";
 import { setScopeSettings } from "../core/contracts/scope.ts";
 import { storeCapabilities } from "../core/capabilities.ts";
 import { createVectorStore } from "../adapters/chroma/providerFactory.ts";
+import type { MindMeshConfig } from "../core/contracts/config.ts";
+import type { LlmProvider } from "../core/contracts/providers.ts";
+import type { GraphStore, VectorStore } from "../core/contracts/stores.ts";
+import type { Prompts } from "../core/prompts/promptRegistry.ts";
+
+export interface MindMeshOverrides {
+	// false: create no LLM provider (the MCP server).
+	withLlm?: boolean;
+	// Use this configured LLM provider instead of llm.provider (CLI --provider).
+	llmProviderName?: string;
+	prompts?: Prompts;
+	// null means "no LLM"; undefined creates the configured one.
+	llmProvider?: LlmProvider | null;
+	graphStore?: GraphStore;
+	vectorStore?: VectorStore;
+}
 
 // Composition root: the one place that knows both the engine (src/core) and the adapters (src/adapters). It
 // reads the config, creates the configured adapters, passes them into the core services, and returns them; core
@@ -19,7 +34,7 @@ import { createVectorStore } from "../adapters/chroma/providerFactory.ts";
 // `overrides` replaces individual parts (tests pass in-memory stores and a fake LLM).
 // `withLlm: false` creates no LLM provider; the MCP server uses it, because the calling agent does the reasoning.
 // Async because the factories load only the configured adapters (and their npm packages) on demand.
-export async function createMindMesh(config, overrides = {}) {
+export async function createMindMesh(config: MindMeshConfig, overrides: MindMeshOverrides = {}) {
 	const { withLlm = true, llmProviderName } = overrides;
 	// Process-wide: which kinds of scope are in use (config scope.nodes / scope.relations).
 	setScopeSettings(config.scope);
@@ -38,7 +53,12 @@ export async function createMindMesh(config, overrides = {}) {
 		vectorStore,
 		prompts,
 		logging: config.logging,
-		ingestion: config.ingestion,
+		// Ingestion context settings that are not configured fall back to the Ask (rag) settings.
+		ingestion: {
+			...config.ingestion,
+			contextTopK: config.ingestion?.contextTopK ?? config.rag?.topK,
+			contextDepth: config.ingestion?.contextDepth ?? config.rag?.depth,
+		},
 	});
 	const hitlService = new HitlService({
 		ingestionService,
@@ -82,9 +102,12 @@ export async function createMindMesh(config, overrides = {}) {
 		adminService,
 		ragService,
 		jobsService,
-		async close() {
+		async close(): Promise<void> {
 			await graphStore.close?.();
 			await vectorStore.close?.();
 		},
 	};
 }
+
+// What createMindMesh() returns: the config, the stores and the services.
+export type MindMesh = Awaited<ReturnType<typeof createMindMesh>>;
