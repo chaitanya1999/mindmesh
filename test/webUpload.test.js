@@ -2,7 +2,7 @@
 // first upload), and other file kinds are refused.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { createApp } from "../src/apps/api/server.js";
+import { createApp } from "../src/apps/api/server.ts";
 import { createTestServices, node, records, startHttp } from "./helpers/testServices.js";
 
 const services = await createTestServices({ mode: "hitl" });

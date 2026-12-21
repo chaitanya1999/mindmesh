@@ -50,8 +50,8 @@ const { createLlmProvider } = await import(${JSON.stringify(url("src/adapters/ll
 const { createEmbeddingProvider } = await import(${JSON.stringify(url("src/adapters/embedding/providerFactory.ts"))});
 const { createGraphStore } = await import(${JSON.stringify(url("src/adapters/neo4j/providerFactory.ts"))});
 const { createVectorStore } = await import(${JSON.stringify(url("src/adapters/chroma/providerFactory.ts"))});
-await check("web server module", () => import(${JSON.stringify(url("src/apps/api/server.js"))}));
-await check("MCP server module", () => import(${JSON.stringify(url("src/apps/mcp/server.js"))}));
+await check("web server module", () => import(${JSON.stringify(url("src/apps/api/server.ts"))}));
+await check("MCP server module", () => import(${JSON.stringify(url("src/apps/mcp/server.ts"))}));
 for (const name of ["ollama", "hub", "custom", "gemini"]) {
 	await check("llm " + name, () => createLlmProvider(config, name));
 }

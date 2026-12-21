@@ -1,7 +1,7 @@
 // Characterization tests for POST /api/ingest: when auto mode applies and when it stores a HITL proposal.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { createApp } from "../src/apps/api/server.js";
+import { createApp } from "../src/apps/api/server.ts";
 import { createTestServices, node, records, startHttp } from "./helpers/testServices.js";
 
 const services = await createTestServices({ mode: "auto" });

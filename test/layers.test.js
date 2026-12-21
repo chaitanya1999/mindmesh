@@ -90,9 +90,9 @@ describe("layer boundaries", () => {
 
 	it("only the composition root and the connection-check CLIs import adapters outside src/adapters", () => {
 		const allowed = new Set([
-			"src/bootstrap/createMindMesh.js",
-			"src/apps/cli/testConnections.js",
-			"src/apps/cli/testLlm.js",
+			"src/bootstrap/createMindMesh.ts",
+			"src/apps/cli/testConnections.ts",
+			"src/apps/cli/testLlm.ts",
 		]);
 		const importers = files
 			.map((file) => path.relative(ROOT, file).split(path.sep).join("/"))

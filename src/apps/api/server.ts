@@ -1,12 +1,13 @@
+// @ts-nocheck
 import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import multer from "multer";
 import { getConfig, describeRuntime } from "../../core/config.ts";
 import { buildTriplets } from "../../core/proposals/hitlService.ts";
-import { createMindMesh } from "../../bootstrap/createMindMesh.js";
+import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
 import { isMainModule } from "../../shared/process.ts";
-import { registerAdminRoutes } from "./adminRoutes.js";
+import { registerAdminRoutes } from "./adminRoutes.ts";
 import { readEditableGraphSchema, saveEditableGraphSchema } from "../../core/schema/graphSchema.ts";
 import { getScopeSettings } from "../../core/contracts/scope.ts";
 
@@ -534,7 +535,7 @@ export function createApp(services) {
 		});
 	}));
 
-	// Admin panel API (session, password re-entry, audit log): src/apps/api/adminRoutes.js. Tests pass
+	// Admin panel API (session, password re-entry, audit log): src/apps/api/adminRoutes.ts. Tests pass
 	// `adminRouteOptions` (sessions, audit log) through the services.
 	registerAdminRoutes(app, { config, adminService, asyncRoute, ...services.adminRouteOptions });
 

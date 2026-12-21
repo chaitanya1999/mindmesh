@@ -1,3 +1,4 @@
+// @ts-nocheck
 import path from "node:path";
 import { AdminSessions, verifyPassword } from "../../core/admin/adminAuth.ts";
 import { AdminAuditLog } from "../../core/admin/auditLog.ts";

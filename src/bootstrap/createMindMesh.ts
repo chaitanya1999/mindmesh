@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { AdminService } from "../core/admin/adminService.ts";
 import { GraphReadService } from "../core/graph/graphReadService.ts";
 import { GraphWriteService } from "../core/graph/graphWriteService.ts";

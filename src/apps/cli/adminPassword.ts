@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-nocheck
 // Sets the admin panel password: stores only its scrypt hash in config.json (`admin.passwordHash`).
 // Usage: npm run kg:admin:password            (asks twice, input hidden)
 //        ... -- --stdin                        (reads the password from the first line of stdin)

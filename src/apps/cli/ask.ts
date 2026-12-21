@@ -1,6 +1,7 @@
+// @ts-nocheck
 import { getConfig, describeRuntime } from "../../core/config.ts";
-import { readInput } from "./readInput.js";
-import { createMindMesh } from "../../bootstrap/createMindMesh.js";
+import { readInput } from "./readInput.ts";
+import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
 
 const FALLBACK_QUESTION = "What does the Booking screen use?";
 

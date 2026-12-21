@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { AdminSessions, hashPassword, verifyPassword } from "../src/core/admin/adminAuth.ts";
-import { createApp } from "../src/apps/api/server.js";
+import { createApp } from "../src/apps/api/server.ts";
 import { createTestServices, node, records, relation } from "./helpers/testServices.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -83,7 +83,7 @@ describe("admin password hashing", () => {
 		const configPath = path.join(services.directory, "config.cli.json");
 		fs.writeFileSync(configPath, "{\r\n\t\"llm\": {\r\n\t\t\"apiKey\": \"{{API_KEY}}\"\r\n\t}\r\n}\r\n");
 
-		const run = spawnSync(process.execPath, [path.join(ROOT, "src/apps/cli/adminPassword.js"), "--stdin", "--config", configPath], { input: `${PASSWORD}\n`, encoding: "utf8" });
+		const run = spawnSync(process.execPath, [path.join(ROOT, "src/apps/cli/adminPassword.ts"), "--stdin", "--config", configPath], { input: `${PASSWORD}\n`, encoding: "utf8" });
 
 		assert.equal(run.status, 0, run.stderr);
 		const raw = fs.readFileSync(configPath, "utf8");
@@ -91,7 +91,7 @@ describe("admin password hashing", () => {
 		assert.ok(raw.includes("\"{{API_KEY}}\"") && raw.includes("\r\n"), "placeholders and line endings kept");
 		assert.equal(verifyPassword(PASSWORD, JSON.parse(raw).admin.passwordHash), true);
 
-		const tooShort = spawnSync(process.execPath, [path.join(ROOT, "src/apps/cli/adminPassword.js"), "--stdin", "--config", configPath], { input: "short\n", encoding: "utf8" });
+		const tooShort = spawnSync(process.execPath, [path.join(ROOT, "src/apps/cli/adminPassword.ts"), "--stdin", "--config", configPath], { input: "short\n", encoding: "utf8" });
 		assert.notEqual(tooShort.status, 0);
 		assert.equal(verifyPassword(PASSWORD, JSON.parse(fs.readFileSync(configPath, "utf8")).admin.passwordHash), true, "a rejected password leaves the old hash");
 	});
@@ -101,7 +101,7 @@ describe("admin password hashing", () => {
 		fs.writeFileSync(configPath, "{\n  \"llm\": {\n    \"provider\": \"hub\"\n  }\n}\n");
 		const spaced = `  ${PASSWORD}  `;
 
-		const run = spawnSync(process.execPath, [path.join(ROOT, "src/apps/cli/adminPassword.js"), "--stdin", "--config", configPath], { input: `${spaced}\r\n`, encoding: "utf8" });
+		const run = spawnSync(process.execPath, [path.join(ROOT, "src/apps/cli/adminPassword.ts"), "--stdin", "--config", configPath], { input: `${spaced}\r\n`, encoding: "utf8" });
 
 		assert.equal(run.status, 0, run.stderr);
 		const raw = fs.readFileSync(configPath, "utf8");

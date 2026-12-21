@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { buildAnswerSystemPrompt, buildExtractionPrompt } from "../src/core/prompts/promptRegistry.ts";
 import { formatProjectGuidance } from "../src/core/schema/graphSchema.ts";
-import { createApp } from "../src/apps/api/server.js";
+import { createApp } from "../src/apps/api/server.ts";
 import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.js";
 
 const GUIDANCE = ["The project is a made-up field-service app.", "Business units are service trades."];

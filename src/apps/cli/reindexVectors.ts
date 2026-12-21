@@ -1,7 +1,8 @@
 #!/usr/bin/env node
+// @ts-nocheck
 
 import { getConfig, describeRuntime } from "../../core/config.ts";
-import { createMindMesh } from "../../bootstrap/createMindMesh.js";
+import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
 
 function parseLimit(argv) {
 	const limitIndex = argv.findIndex((arg) => arg === "--limit" || arg === "-l");

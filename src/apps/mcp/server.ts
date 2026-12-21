@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
@@ -5,7 +6,7 @@ import * as z from "zod/v4";
 
 import { getConfig } from "../../core/config.ts";
 import { createDebugLogger } from "../../core/logging/debugLogger.ts";
-import { createMindMesh } from "../../bootstrap/createMindMesh.js";
+import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
 import { isMainModule } from "../../shared/process.ts";
 import { buildExtractionPrompt } from "../../core/prompts/promptRegistry.ts";
 import { readEditableGraphSchema } from "../../core/schema/graphSchema.ts";

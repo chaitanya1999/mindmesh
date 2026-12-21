@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { hashPassword } from "../../src/core/admin/adminAuth.ts";
-import { createMindMesh } from "../../src/bootstrap/createMindMesh.js";
+import { createMindMesh } from "../../src/bootstrap/createMindMesh.ts";
 import { MemoryGraphStore, createMemoryVectorStore } from "./memoryStores.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");

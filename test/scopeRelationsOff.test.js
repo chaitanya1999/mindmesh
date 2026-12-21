@@ -5,8 +5,8 @@ import fs from "node:fs";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createMcpServer } from "../src/apps/mcp/server.js";
-import { createApp } from "../src/apps/api/server.js";
+import { createMcpServer } from "../src/apps/mcp/server.ts";
+import { createApp } from "../src/apps/api/server.ts";
 import { TEST_SCHEMA, createTestServices, node, records, relation, startHttp } from "./helpers/testServices.js";
 
 const SCOPE_FIELD = { name: "scope", description: "Business units.", dimensions: [{ name: "bu", description: "Units.", allowedValues: ["roofing", "electrical"] }] };

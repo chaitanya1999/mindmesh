@@ -1,5 +1,6 @@
+// @ts-nocheck
 import { getConfig, describeRuntime } from "../../core/config.ts";
-import { createMindMesh } from "../../bootstrap/createMindMesh.js";
+import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
 
 function parseArgs(argv) {
 	return {

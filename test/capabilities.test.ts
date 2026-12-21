@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createApp } from "../src/apps/api/server.js";
-import { createMcpServer } from "../src/apps/mcp/server.js";
+import { createApp } from "../src/apps/api/server.ts";
+import { createMcpServer } from "../src/apps/mcp/server.ts";
 import { storeCapabilities } from "../src/core/capabilities.ts";
 import { createTestServices, startHttp } from "./helpers/testServices.js";
 

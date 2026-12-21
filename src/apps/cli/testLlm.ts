@@ -1,5 +1,6 @@
+// @ts-nocheck
 import { getConfig, describeRuntime } from "../../core/config.ts";
-import { parseArgs } from "./readInput.js";
+import { parseArgs } from "./readInput.ts";
 import { createLlmProvider } from "../../adapters/llm/providerFactory.ts";
 import { buildExtractionPrompt, loadPrompts } from "../../core/prompts/promptRegistry.ts";
 import { normalizeGraphPayload } from "../../core/ingestion/graphPayload.ts";
