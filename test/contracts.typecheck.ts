@@ -12,7 +12,7 @@ import type { CustomHttpProvider } from "../src/adapters/llm/customHttpProvider.
 import type { HubChatProvider } from "../src/adapters/llm/hubChatProvider.ts";
 import type { GeminiEmbeddingProvider } from "../src/adapters/embedding/geminiEmbeddingProvider.ts";
 import type { HubEmbeddingProvider } from "../src/adapters/embedding/hubEmbeddingProvider.ts";
-import type { MemoryGraphStore } from "./helpers/memoryStores.js";
+import type { MemoryGraphStore } from "./helpers/memoryStores.ts";
 
 // The contract's required methods (optional ones, such as LlmProvider.verifyConnectivity, may be absent).
 type RequiredKeys<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? never : K }[keyof T];

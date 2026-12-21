@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Node scopes on, relation scopes off (the setting in config.example.json): relation scopes are dropped from
 // records, left out of the prompt, the MCP tools and the UI settings, and kept on direct edits.
 import assert from "node:assert/strict";
@@ -7,7 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../src/apps/mcp/server.ts";
 import { createApp } from "../src/apps/api/server.ts";
-import { TEST_SCHEMA, createTestServices, node, records, relation, startHttp } from "./helpers/testServices.js";
+import { TEST_SCHEMA, createTestServices, node, records, relation, startHttp } from "./helpers/testServices.ts";
 
 const SCOPE_FIELD = { name: "scope", description: "Business units.", dimensions: [{ name: "bu", description: "Units.", allowedValues: ["roofing", "electrical"] }] };
 const SCOPED_SCHEMA = {

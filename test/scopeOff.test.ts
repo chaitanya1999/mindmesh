@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Both scope switches off (the default when config has no `scope`): MindMesh behaves as if scope did not
 // exist, but stored scopes are kept.
 import assert from "node:assert/strict";
@@ -7,7 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../src/apps/mcp/server.ts";
 import { createApp } from "../src/apps/api/server.ts";
-import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.js";
+import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.ts";
 
 const SCOPE_FIELD = { name: "scope", description: "Node business units.", guidance: ["A unit concept gets the unit as a name prefix."], dimensions: [{ name: "bu", description: "Units.", allowedValues: ["roofing", "electrical"] }] };
 const SCOPED_SCHEMA = { ...TEST_SCHEMA, nodeProperties: { fields: [SCOPE_FIELD] } };

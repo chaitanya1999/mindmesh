@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Characterization tests for the MCP tools, over the SDK's in-memory transport.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../src/apps/mcp/server.ts";
-import { createTestServices, node, records, relation } from "./helpers/testServices.js";
+import { createTestServices, node, records, relation } from "./helpers/testServices.ts";
 
 const services = await createTestServices({ mode: "auto" });
 const client = new Client({ name: "mindmesh-test", version: "0.0.0" });

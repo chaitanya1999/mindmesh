@@ -7,7 +7,7 @@ import type { MindMeshConfig } from "../src/core/contracts/config.ts";
 import type { GraphStore, VectorStore } from "../src/core/contracts/stores.ts";
 import { describeRuntime } from "../src/core/config.ts";
 import type { Prompts } from "../src/core/prompts/promptRegistry.ts";
-import { MemoryGraphStore, createMemoryVectorStore } from "./helpers/memoryStores.js";
+import { MemoryGraphStore, createMemoryVectorStore } from "./helpers/memoryStores.ts";
 
 async function contextSettings(settings: Pick<MindMeshConfig, "rag" | "ingestion">) {
 	const config = { ...settings, schema: { path: "unused.json" } } as MindMeshConfig;

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Builds MindMesh with in-memory stores, a scripted LLM, and a temp schema file, and starts the web app on a
 // random port. One set of services per test file; call reset() in beforeEach.
 import crypto from "node:crypto";
@@ -7,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { hashPassword } from "../../src/core/admin/adminAuth.ts";
 import { createMindMesh } from "../../src/bootstrap/createMindMesh.ts";
-import { MemoryGraphStore, createMemoryVectorStore } from "./memoryStores.js";
+import { MemoryGraphStore, createMemoryVectorStore } from "./memoryStores.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -45,10 +46,13 @@ export function createScriptedLlm() {
 // `adminPassword` enables the admin panel (its hash goes into config.admin.passwordHash). `scope` is config.scope
 // (which kinds of scope are switched on; process-wide, so one setting per test file). `graphCapabilities` and
 // `vectorCapabilities` replace the stores' declared optional features (src/core/capabilities.ts).
-/**
- * @param {{ mode?: string, adminPassword?: string, scope?: { nodes?: boolean, relations?: boolean }, graphCapabilities?: Record<string, boolean> | null, vectorCapabilities?: Record<string, boolean> | null }} [options]
- */
-export async function createTestServices({ mode = "auto", adminPassword = "", scope = undefined, graphCapabilities = null, vectorCapabilities = null } = {}) {
+export async function createTestServices({ mode = "auto", adminPassword = "", scope = undefined, graphCapabilities = null, vectorCapabilities = null }: {
+	mode?: "auto" | "hitl";
+	adminPassword?: string;
+	scope?: { nodes?: boolean; relations?: boolean };
+	graphCapabilities?: Record<string, boolean> | null;
+	vectorCapabilities?: Record<string, boolean> | null;
+} = {}) {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), "mindmesh-test-"));
 	const schemaPath = path.join(directory, "graphSchema.json");
 	const prompt = (name) => path.join(ROOT, "prompts", name);

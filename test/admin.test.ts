@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Admin panel: authentication, password re-entry for destructive actions, and each admin feature, over the
 // real web app with in-memory stores.
 import assert from "node:assert/strict";
@@ -8,7 +9,7 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { AdminSessions, hashPassword, verifyPassword } from "../src/core/admin/adminAuth.ts";
 import { createApp } from "../src/apps/api/server.ts";
-import { createTestServices, node, records, relation } from "./helpers/testServices.js";
+import { createTestServices, node, records, relation } from "./helpers/testServices.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PASSWORD = "correct horse battery";

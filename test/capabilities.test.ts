@@ -8,7 +8,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createApp } from "../src/apps/api/server.ts";
 import { createMcpServer } from "../src/apps/mcp/server.ts";
 import { storeCapabilities } from "../src/core/capabilities.ts";
-import { createTestServices, startHttp } from "./helpers/testServices.js";
+import { createTestServices, startHttp } from "./helpers/testServices.ts";
 
 const OPTIONAL_TOOLS = ["search_relations", "find_paths", "query_cypher"];
 

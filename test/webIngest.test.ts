@@ -1,8 +1,9 @@
+// @ts-nocheck
 // Characterization tests for POST /api/ingest: when auto mode applies and when it stores a HITL proposal.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { createApp } from "../src/apps/api/server.ts";
-import { createTestServices, node, records, startHttp } from "./helpers/testServices.js";
+import { createTestServices, node, records, startHttp } from "./helpers/testServices.ts";
 
 const services = await createTestServices({ mode: "auto" });
 let http;

@@ -1,9 +1,10 @@
+// @ts-nocheck
 // POST /api/ingest with uploaded files: the text of a PDF reaches the extraction (the PDF reader loads on the
 // first upload), and other file kinds are refused.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { createApp } from "../src/apps/api/server.ts";
-import { createTestServices, node, records, startHttp } from "./helpers/testServices.js";
+import { createTestServices, node, records, startHttp } from "./helpers/testServices.ts";
 
 const services = await createTestServices({ mode: "hitl" });
 let http;

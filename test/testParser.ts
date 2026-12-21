@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, validatePropertyConstraints } from "../src/core/ingestion/graphPayload.ts";
 import { resolveGraphPayload } from "../src/core/ingestion/graphResolution.ts";
 import { ChromaVectorStore } from "../src/adapters/chroma/chromaVectorStore.ts";

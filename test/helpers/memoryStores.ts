@@ -1,3 +1,4 @@
+// @ts-nocheck
 // In-memory stand-ins for Neo4j and the Chroma client, so tests run without databases.
 // MemoryGraphStore follows Neo4jGraphStore's rules; FakeChromaClient sits under the real ChromaVectorStore,
 // so its document format, HITL listing and metadata deletes are tested as they are.

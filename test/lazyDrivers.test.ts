@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The provider factories load only the configured provider, so a setup without Neo4j, Chroma or Gemini runs
 // without their npm packages. A child process blocks those packages as if they were not installed.
 import assert from "node:assert/strict";

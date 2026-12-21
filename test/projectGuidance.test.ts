@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Project guidance (schema `projectGuidance`): the prompt files stay generic, and the project's own prose reaches the
 // extraction and answer prompts through {{PROJECT_GUIDANCE}}, read from the schema file at call time.
 import assert from "node:assert/strict";
@@ -6,7 +7,7 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { buildAnswerSystemPrompt, buildExtractionPrompt } from "../src/core/prompts/promptRegistry.ts";
 import { formatProjectGuidance } from "../src/core/schema/graphSchema.ts";
 import { createApp } from "../src/apps/api/server.ts";
-import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.js";
+import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.ts";
 
 const GUIDANCE = ["The project is a made-up field-service app.", "Business units are service trades."];
 const GUIDED_SCHEMA = { ...TEST_SCHEMA, projectGuidance: GUIDANCE };

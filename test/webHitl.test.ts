@@ -1,9 +1,10 @@
+// @ts-nocheck
 // Characterization tests for the HITL web API: proposals (list, approve, reject, regenerate, preview),
 // manual proposals from the main page, and direct reviewer edits.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { createApp } from "../src/apps/api/server.ts";
-import { createTestServices, node, records, relation, relationId, startHttp } from "./helpers/testServices.js";
+import { createTestServices, node, records, relation, relationId, startHttp } from "./helpers/testServices.ts";
 
 const services = await createTestServices({ mode: "hitl" });
 let http;

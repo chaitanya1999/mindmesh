@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Safe schema file writes: the schema file is written atomically (temp file + rename, retried while Windows holds
 // the file), and the schema editor's save is refused with 409 when the file changed since it was loaded.
 import assert from "node:assert/strict";
@@ -7,7 +8,7 @@ import path from "node:path";
 import { after, afterEach, before, beforeEach, describe, it, mock } from "node:test";
 import { writeFileAtomic } from "../src/shared/files.ts";
 import { createApp } from "../src/apps/api/server.ts";
-import { TEST_SCHEMA, createTestServices, records, startHttp } from "./helpers/testServices.js";
+import { TEST_SCHEMA, createTestServices, records, startHttp } from "./helpers/testServices.ts";
 
 function lockError(code) {
 	return Object.assign(new Error(`${code}: file is locked`), { code });

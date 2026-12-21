@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Node type name prefixes (schema nodeTypes[].namePrefix): shown in the prompt, kept by the schema editor, and
 // enforced for new nodes only, so Salesforce artefacts of different types that share an API name get different ids.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { createApp } from "../src/apps/api/server.ts";
-import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.js";
+import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.ts";
 
 const PREFIX_SCHEMA = {
 	...TEST_SCHEMA,

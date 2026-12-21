@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Scope dimensions: the record column, validation, storage (dimensions a record leaves out are kept), the review
 // signals for scope changes and out-of-scope nodes, and per-dimension filtering in Ask and the MCP read tools.
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload } from ".
 import { createMcpServer } from "../src/apps/mcp/server.ts";
 import { formatScope, matchesScope, mergeScope, parseScope } from "../src/core/contracts/scope.ts";
 import { createApp } from "../src/apps/api/server.ts";
-import { TEST_SCHEMA, createTestServices, node, records, relation, startHttp } from "./helpers/testServices.js";
+import { TEST_SCHEMA, createTestServices, node, records, relation, startHttp } from "./helpers/testServices.ts";
 
 const SCOPE_FIELD = {
 	name: "scope",

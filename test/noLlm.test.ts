@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import { IngestionService } from "../src/core/ingestion/ingestionService.ts";
 import { HybridRagService } from "../src/core/rag/hybridRagService.ts";
-import { createTestServices } from "./helpers/testServices.js";
+import { createTestServices } from "./helpers/testServices.ts";
 
 describe("without an LLM provider", async () => {
 	const services = await createTestServices();

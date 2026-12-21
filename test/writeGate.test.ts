@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Hard rule: every graph write goes through GraphWriteService, so Neo4j and Chroma stay in step and every
 // write passes the same checks. This test fails if any other source file calls a store write method.
 import assert from "node:assert/strict";
