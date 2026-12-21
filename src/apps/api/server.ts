@@ -570,12 +570,14 @@ export function createApp(services: AppServices): express.Express {
 
 	app.use((error: HttpError, _req: Request, res: Response, _next: NextFunction) => {
 		const status = Number(error.status) || (error.name === "MulterError" ? 400 : 500);
-		// 5xx details stay in the terminal unless the error is marked `expose` (for example a vector sync
-		// failure, where the user must know the graph was saved).
-		const message = status >= 500 && !error.expose ? "Server error. Check the terminal for details." : error.message;
+		// 501: a feature the configured stores or providers do not offer; an expected answer, not a server fault.
+		// Its message says what is missing and is not logged, so it is always shown. Other 5xx details stay in the
+		// terminal unless the error is marked `expose` (for example a vector sync failure, where the user must know
+		// the graph was saved).
+		const notOffered = status === 501;
+		const message = status >= 500 && !notOffered && !error.expose ? "Server error. Check the terminal for details." : error.message;
 
-		// 501: a feature the configured stores do not support; an expected answer, not a server fault.
-		if (status >= 500 && status !== 501) {
+		if (status >= 500 && !notOffered) {
 			console.error(error);
 		}
 
