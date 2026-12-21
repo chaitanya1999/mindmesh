@@ -7,7 +7,7 @@ import { createGraphStore } from "../src/adapters/neo4j/providerFactory.ts";
 import { createVectorStore } from "../src/adapters/chroma/providerFactory.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const serverPath = path.join(__dirname, "..", "src", "apps", "mcp", "server.js");
+const serverPath = path.join(__dirname, "..", "src", "apps", "mcp", "server.ts");
 const SMOKE_SOURCE_NAME = "mcp_smoke_test_node";
 const SMOKE_TARGET_NAME = "mcp_smoke_test_target";
 let createdHitlNoteId = null;
