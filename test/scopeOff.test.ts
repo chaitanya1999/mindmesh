@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Both scope switches off (the default when config has no `scope`): MindMesh behaves as if scope did not
 // exist, but stored scopes are kept.
 import assert from "node:assert/strict";
@@ -8,7 +7,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../src/apps/mcp/server.ts";
 import { createApp } from "../src/apps/api/server.ts";
-import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.ts";
+import { TEST_SCHEMA, createTestServices, node, records, startHttp, toolText } from "./helpers/testServices.ts";
+import type { TestHttp } from "./helpers/testServices.ts";
 
 const SCOPE_FIELD = { name: "scope", description: "Node business units.", guidance: ["A unit concept gets the unit as a name prefix."], dimensions: [{ name: "bu", description: "Units.", allowedValues: ["roofing", "electrical"] }] };
 const SCOPED_SCHEMA = { ...TEST_SCHEMA, nodeProperties: { fields: [SCOPE_FIELD] } };
@@ -18,7 +18,7 @@ const services = await createTestServices({ mode: "auto" });
 const writeScopedSchema = () => fs.writeFileSync(services.schemaPath, `${JSON.stringify(SCOPED_SCHEMA, null, "\t")}\n`);
 writeScopedSchema();
 const client = new Client({ name: "mindmesh-test", version: "0.0.0" });
-let http;
+let http: TestHttp;
 
 before(async () => {
 	http = await startHttp(createApp(services));
@@ -36,7 +36,7 @@ beforeEach(() => {
 	writeScopedSchema();
 });
 
-const scoped = (name, scope) => ({ ...node(name, "screen"), scope });
+const scoped = (name: string, scope: string[]) => ({ ...node(name, "screen"), scope });
 
 describe("All scopes switched off", () => {
 	it("drops node scopes and adds no scope signals", async () => {
@@ -46,8 +46,8 @@ describe("All scopes switched off", () => {
 		const response = await http.post("/api/ingest", { text: "A and B.", userName: "tester", scope: "bu:electrical" });
 
 		assert.equal(response.body.status, "applied", response.body.reviewReasons?.join("; "));
-		assert.deepEqual((await services.graphStore.getNode("node:roofing_a_screen")).scope, ["bu:roofing"], "stored scope is kept");
-		assert.deepEqual((await services.graphStore.getNode("node:b_screen")).scope, []);
+		assert.deepEqual((await services.graphStore.getNode("node:roofing_a_screen"))!.scope, ["bu:roofing"], "stored scope is kept");
+		assert.deepEqual((await services.graphStore.getNode("node:b_screen"))!.scope, []);
 	});
 
 	it("leaves every scope rule out of the prompt", async () => {
@@ -75,7 +75,7 @@ describe("All scopes switched off", () => {
 
 		await http.put("/api/hitl/nodes/node%3Aroofing_a_screen", { label: "A2", type: "screen", scope: [], reviewedBy: "owner" });
 
-		const stored = await services.graphStore.getNode("node:roofing_a_screen");
+		const stored = (await services.graphStore.getNode("node:roofing_a_screen"))!;
 		assert.equal(stored.label, "A2");
 		assert.deepEqual(stored.scope, ["bu:roofing"]);
 	});
@@ -86,8 +86,8 @@ describe("All scopes switched off", () => {
 		for (const tool of tools) {
 			assert.ok(!Object.keys(tool.inputSchema.properties ?? {}).includes("scope"), tool.name);
 		}
-		assert.deepEqual(tools.find((tool) => tool.name === "get_ingest_prompt").inputSchema.required, ["text"]);
-		const result = JSON.parse((await client.callTool({ name: "get_ingest_prompt", arguments: { text: "x" } })).content[0].text);
+		assert.deepEqual(tools.find((tool) => tool.name === "get_ingest_prompt")!.inputSchema.required, ["text"]);
+		const result = JSON.parse(toolText(await client.callTool({ name: "get_ingest_prompt", arguments: { text: "x" } })));
 		assert.equal(result.scope, "");
 	});
 

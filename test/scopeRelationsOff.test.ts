@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Node scopes on, relation scopes off (the setting in config.example.json): relation scopes are dropped from
 // records, left out of the prompt, the MCP tools and the UI settings, and kept on direct edits.
 import assert from "node:assert/strict";
@@ -9,6 +8,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../src/apps/mcp/server.ts";
 import { createApp } from "../src/apps/api/server.ts";
 import { TEST_SCHEMA, createTestServices, node, records, relation, startHttp } from "./helpers/testServices.ts";
+import type { TestHttp } from "./helpers/testServices.ts";
 
 const SCOPE_FIELD = { name: "scope", description: "Business units.", dimensions: [{ name: "bu", description: "Units.", allowedValues: ["roofing", "electrical"] }] };
 const SCOPED_SCHEMA = {
@@ -21,7 +21,7 @@ const services = await createTestServices({ mode: "auto", scope: { nodes: true, 
 const writeScopedSchema = () => fs.writeFileSync(services.schemaPath, `${JSON.stringify(SCOPED_SCHEMA, null, "\t")}\n`);
 writeScopedSchema();
 const client = new Client({ name: "mindmesh-test", version: "0.0.0" });
-let http;
+let http: TestHttp;
 
 before(async () => {
 	http = await startHttp(createApp(services));
@@ -70,7 +70,7 @@ describe("Relation scopes switched off", () => {
 
 		assert.equal(response.body.status, "applied");
 		assert.deepEqual(response.body.relations[0].scope, []);
-		assert.deepEqual((await services.graphStore.getNode("node:roofing_a_screen")).scope, ["bu:roofing"]);
+		assert.deepEqual((await services.graphStore.getNode("node:roofing_a_screen"))!.scope, ["bu:roofing"]);
 	});
 
 	it("warns about a dropped relation scope and stores the proposal without it", async () => {
@@ -80,7 +80,7 @@ describe("Relation scopes switched off", () => {
 
 		const response = await http.post("/api/ingest", { text: "A uses B.", userName: "tester", scope: "bu:roofing" });
 
-		assert.ok(response.body.schemaWarnings.some((warning) => /relation scopes are switched off/.test(warning)), response.body.schemaWarnings.join("; "));
+		assert.ok(response.body.schemaWarnings.some((warning: string) => /relation scopes are switched off/.test(warning)), response.body.schemaWarnings.join("; "));
 		const { note } = (await http.get(`/api/hitl/notes/${encodeURIComponent(response.body.hitlNote.id)}`)).body;
 		assert.match(note.llmResponse, /^RELATION_CREATE\|roofing_a_screen\|b_api\|uses\|\|\|\|$/m, "the stored text drops the relation scope");
 		assert.match(note.llmResponse, /NODE_CREATE\|roofing_a_screen\|A\|screen\|\|bu:roofing\|/);
@@ -109,17 +109,17 @@ describe("Relation scopes switched off", () => {
 		const response = await http.put(`/api/hitl/relations/${encodeURIComponent(id)}`, { sourceId: "a_screen", targetId: "b_api", relation: "uses", information: "now", scope: ["bu:roofing"], reviewedBy: "owner" });
 
 		assert.equal(response.status, 200);
-		const stored = await services.graphStore.getRelation(id);
+		const stored = (await services.graphStore.getRelation(id))!;
 		assert.deepEqual(stored.scope, ["bu:electrical"]);
 		assert.equal(stored.information, "now");
 	});
 
 	it("offers no scope argument on search_relations but keeps it on node tools", async () => {
 		const tools = (await client.listTools()).tools;
-		const argumentsOf = (name) => Object.keys(tools.find((tool) => tool.name === name).inputSchema.properties);
+		const argumentsOf = (name: string) => Object.keys(tools.find((tool) => tool.name === name)!.inputSchema.properties ?? {});
 
 		assert.ok(!argumentsOf("search_relations").includes("scope"));
 		assert.ok(argumentsOf("search_nodes").includes("scope"));
-		assert.ok(tools.find((tool) => tool.name === "get_ingest_prompt").inputSchema.required.includes("scope"));
+		assert.ok(tools.find((tool) => tool.name === "get_ingest_prompt")!.inputSchema.required!.includes("scope"));
 	});
 });

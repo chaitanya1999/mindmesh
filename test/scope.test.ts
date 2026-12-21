@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Scope dimensions: the record column, validation, storage (dimensions a record leaves out are kept), the review
 // signals for scope changes and out-of-scope nodes, and per-dimension filtering in Ask and the MCP read tools.
 import assert from "node:assert/strict";
@@ -10,7 +9,9 @@ import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload } from ".
 import { createMcpServer } from "../src/apps/mcp/server.ts";
 import { formatScope, matchesScope, mergeScope, parseScope } from "../src/core/contracts/scope.ts";
 import { createApp } from "../src/apps/api/server.ts";
-import { TEST_SCHEMA, createTestServices, node, records, relation, startHttp } from "./helpers/testServices.ts";
+import type { GraphNode, GraphRelation } from "../src/core/contracts/records.ts";
+import { TEST_SCHEMA, createTestServices, node, records, relation, startHttp, toolText } from "./helpers/testServices.ts";
+import type { TestHttp } from "./helpers/testServices.ts";
 
 const SCOPE_FIELD = {
 	name: "scope",
@@ -31,7 +32,7 @@ const services = await createTestServices({ mode: "auto", scope: { nodes: true, 
 const writeScopedSchema = () => fs.writeFileSync(services.schemaPath, `${JSON.stringify(SCOPED_SCHEMA, null, "\t")}\n`);
 writeScopedSchema();
 const client = new Client({ name: "mindmesh-test", version: "0.0.0" });
-let http;
+let http: TestHttp;
 
 before(async () => {
 	http = await startHttp(createApp(services));
@@ -49,20 +50,22 @@ beforeEach(() => {
 	writeScopedSchema();
 });
 
-const scoped = (name, type, scope, label = name) => ({ ...node(name, type, label), scope });
+const scoped = (name: string, type: string, scope: string[], label = name) => ({ ...node(name, type, label), scope });
 
-async function seedGraph({ nodes = [], relations = [] }) {
+async function seedGraph({ nodes = [], relations = [] }: { nodes?: GraphNode[]; relations?: GraphRelation[] }) {
 	services.graphStore.seed({ nodes, relations });
 	await services.vectorStore.upsertGraphIndex({ nodes, relations });
 }
 
-async function callTool(name, args) {
+// Tool results are JSON text; the assertions check their shape, so the parsed result is left untyped.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function callTool(name: string, args: Record<string, unknown>): Promise<any> {
 	const result = await client.callTool({ name, arguments: args });
-	assert.notEqual(result.isError, true, result.content?.[0]?.text);
-	return JSON.parse(result.content[0].text);
+	assert.notEqual(result.isError, true, toolText(result));
+	return JSON.parse(toolText(result));
 }
 
-const ingest = (text, scope = "") => http.post("/api/ingest", { text, userName: "tester", scope });
+const ingest = (text: string, scope: string | Record<string, string> = "") => http.post("/api/ingest", { text, userName: "tester", scope });
 
 describe("Scope rules", () => {
 	it("parses, formats, and merges dimension entries", () => {
@@ -121,13 +124,14 @@ describe("Scope in ingest and storage", () => {
 		const response = await ingest("Pest Intake screen.", "bu:roofing");
 
 		assert.equal(response.body.status, "applied");
-		assert.deepEqual((await services.graphStore.getNode("node:roofing_intake_screen")).scope, ["bu:roofing"]);
+		assert.deepEqual((await services.graphStore.getNode("node:roofing_intake_screen"))!.scope, ["bu:roofing"]);
 		const vectors = await (await services.vectorStore.getNodeCollection()).get({ ids: ["node:roofing_intake_screen", "node:permit_api"] });
-		assert.equal(vectors.metadatas[0]["scope:bu:roofing"], true);
-		assert.equal(vectors.metadatas[0]["scoped:bu"], true);
-		assert.equal(vectors.metadatas[0]["scoped:module"], false);
-		assert.equal(vectors.metadatas[1]["scoped:bu"], false);
-		assert.equal(vectors.metadatas[0].scope, "bu:roofing");
+		const [first, second] = vectors.metadatas;
+		assert.equal(first?.["scope:bu:roofing"], true);
+		assert.equal(first?.["scoped:bu"], true);
+		assert.equal(first?.["scoped:module"], false);
+		assert.equal(second?.["scoped:bu"], false);
+		assert.equal(first?.scope, "bu:roofing");
 	});
 
 	it("keeps the stored scope when an update leaves it blank", async () => {
@@ -137,7 +141,7 @@ describe("Scope in ingest and storage", () => {
 		const response = await ingest("More about the Pest Intake screen.", "bu:roofing");
 
 		assert.equal(response.body.status, "applied");
-		const stored = await services.graphStore.getNode("node:roofing_intake_screen");
+		const stored = (await services.graphStore.getNode("node:roofing_intake_screen"))!;
 		assert.deepEqual(stored.scope, ["bu:roofing"]);
 		assert.equal(stored.description, "New detail.");
 	});
@@ -149,7 +153,7 @@ describe("Scope in ingest and storage", () => {
 		const response = await ingest("The dedupe rule is owned by Warranty.", "module:warranty");
 
 		assert.equal(response.body.status, "applied", response.body.reviewReasons?.join("; "));
-		assert.deepEqual((await services.graphStore.getNode("node:dedupe_rule")).scope, ["bu:electrical", "bu:roofing", "module:warranty"]);
+		assert.deepEqual((await services.graphStore.getNode("node:dedupe_rule"))!.scope, ["bu:electrical", "bu:roofing", "module:warranty"]);
 	});
 
 	it("sends a change of a stated dimension to review", async () => {
@@ -159,10 +163,10 @@ describe("Scope in ingest and storage", () => {
 		const response = await ingest("Electrical uses the util.", "");
 
 		assert.equal(response.body.status, "pending_hitl");
-		assert.ok(response.body.reviewReasons.some((reason) => reason.includes("ambiguity")), response.body.reviewReasons.join("; "));
+		assert.ok(response.body.reviewReasons.some((reason: string) => reason.includes("ambiguity")), response.body.reviewReasons.join("; "));
 		assert.match(response.body.hitlNote.document, /bu of "apex_util" changes from roofing to electrical/);
 		assert.doesNotMatch(response.body.hitlNote.document, /module of/);
-		assert.deepEqual((await services.graphStore.getNode("node:apex_util")).scope, ["bu:roofing", "module:warranty"]);
+		assert.deepEqual((await services.graphStore.getNode("node:apex_util"))!.scope, ["bu:roofing", "module:warranty"]);
 	});
 
 	it("names the ingest scope in the prompt but does not filter the context by it", async () => {
@@ -183,7 +187,7 @@ describe("Scope in ingest and storage", () => {
 		assert.match(prompt, /node:shared_api/);
 		assert.match(prompt, /- bu: Business units\. \(allowed values: roofing, electrical, plumbing, appliance, pest\)/, "dimensions are in the field guidance");
 		assert.match(prompt, /SCOPE RULES:[\s\S]*^- A unit concept gets the unit as a name prefix, for example roofing_intake_screen\.$/m, "scope guidance from the schema follows the generic scope rules");
-		assert.equal(prompt.match(/A unit concept gets the unit as a name prefix/g).length, 2, "node and relation guidance (both switched on)");
+		assert.equal(prompt.match(/A unit concept gets the unit as a name prefix/g)?.length, 2, "node and relation guidance (both switched on)");
 		assert.doesNotMatch(prompt, /\{\{SCOPE_GUIDANCE\}\}/);
 		assert.doesNotMatch(prompt, /common/);
 	});
@@ -233,11 +237,11 @@ describe("Scope in ingest and storage", () => {
 
 		services.llmProvider.nextResponse = records("NODE_CREATE|plumbing_home_screen|Home Screen|screen||bu:plumbing|");
 		await http.post(`/api/hitl/notes/${encodeURIComponent(noteId)}/regenerate`, { reviewerNotes: "Rename.", reviewedBy: "owner" });
-		assert.match(services.llmProvider.requests.at(-1).systemPrompt, /Selected scope for this input: bu:plumbing\./);
+		assert.match(services.llmProvider.requests.at(-1)!.systemPrompt, /Selected scope for this input: bu:plumbing\./);
 	});
 
 	it("rejects an invalid ingest scope", async () => {
-		for (const [scope, message] of [["bu:xx", /unknown bu value "xx"/], ["roofing", /without a dimension/], ["bu:roofing,electrical", /one bu value at most/]]) {
+		for (const [scope, message] of [["bu:xx", /unknown bu value "xx"/], ["roofing", /without a dimension/], ["bu:roofing,electrical", /one bu value at most/]] as [string, RegExp][]) {
 			const response = await ingest("Text.", scope);
 
 			assert.equal(response.status, 400, scope);
@@ -253,10 +257,10 @@ describe("Scope in direct edits", () => {
 		const cleared = await http.put("/api/hitl/nodes/node%3Aa_screen", { label: "A", type: "screen", scope: [], reviewedBy: "owner" });
 
 		assert.equal(cleared.status, 200);
-		assert.deepEqual((await services.graphStore.getNode("node:a_screen")).scope, []);
+		assert.deepEqual((await services.graphStore.getNode("node:a_screen"))!.scope, []);
 		const set = await http.put("/api/hitl/nodes/node%3Aa_screen", { label: "A", type: "screen", scope: ["bu:electrical", "bu:roofing"], reviewedBy: "owner" });
 		assert.equal(set.status, 200);
-		assert.deepEqual((await services.graphStore.getNode("node:a_screen")).scope, ["bu:electrical", "bu:roofing"]);
+		assert.deepEqual((await services.graphStore.getNode("node:a_screen"))!.scope, ["bu:electrical", "bu:roofing"]);
 	});
 
 	it("drops the vector flags of removed scope values and dimensions", async () => {
@@ -264,7 +268,7 @@ describe("Scope in direct edits", () => {
 
 		await http.put("/api/hitl/nodes/node%3Aa_screen", { label: "A", type: "screen", scope: ["bu:electrical"], reviewedBy: "owner" });
 
-		const search = async (scope) => (await client.callTool({ name: "search_nodes", arguments: { query: "A", scope } })).content[0].text;
+		const search = async (scope: Record<string, string>) => toolText(await client.callTool({ name: "search_nodes", arguments: { query: "A", scope } }));
 		assert.doesNotMatch(await search({ bu: "roofing" }), /node:a_screen/);
 		assert.match(await search({ bu: "electrical" }), /node:a_screen/);
 		assert.match(await search({ module: "payments" }), /node:a_screen/, "module is no longer stated");
@@ -301,27 +305,27 @@ describe("Scope filters for reads", () => {
 	it("search_nodes keeps nodes stating the value or no value in each filtered dimension", async () => {
 		for (const match of ["semantic", "text"]) {
 			const byUnit = await callTool("search_nodes", { query: "_", match, scope: { bu: "roofing" } });
-			assert.deepEqual(byUnit.results.map((item) => item.id).sort(), ["node:roofing_intake_screen", "node:shared_api", "node:warranty_rule"], match);
+			assert.deepEqual(byUnit.results.map((item: { id: string }) => item.id).sort(), ["node:roofing_intake_screen", "node:shared_api", "node:warranty_rule"], match);
 
 			const byBoth = await callTool("search_nodes", { query: "_", match, scope: { bu: "electrical", module: "payments" } });
-			assert.deepEqual(byBoth.results.map((item) => item.id).sort(), ["node:electrical_intake_screen", "node:shared_api"], match);
+			assert.deepEqual(byBoth.results.map((item: { id: string }) => item.id).sort(), ["node:electrical_intake_screen", "node:shared_api"], match);
 		}
 	});
 
 	it("explore_graph does not follow nodes or relations that fail the filter", async () => {
 		const result = await callTool("explore_graph", { from: "shared_api", depth: 1, scope: { bu: "roofing" } });
 
-		assert.deepEqual(result.nodes.map((item) => item.id).sort(), ["node:roofing_intake_screen", "node:shared_api"]);
+		assert.deepEqual(result.nodes.map((item: { id: string }) => item.id).sort(), ["node:roofing_intake_screen", "node:shared_api"]);
 	});
 
 	it("search_context and Ask use the scope filter", async () => {
 		const context = await callTool("search_context", { query: "Intake", depth: 0, scope: { bu: "electrical" } });
-		assert.ok(context.entryNodes.every((entry) => entry.id !== "node:roofing_intake_screen"));
+		assert.ok(context.entryNodes.every((entry: { id: string }) => entry.id !== "node:roofing_intake_screen"));
 		assert.equal(context.scope, "bu:electrical");
 
 		const answer = await http.post("/api/ask", { text: "Intake?", scope: "bu:electrical" });
 		assert.equal(answer.status, 200);
-		assert.ok(answer.body.entryNodes.every((entry) => entry.id !== "node:roofing_intake_screen"));
+		assert.ok(answer.body.entryNodes.every((entry: { id: string }) => entry.id !== "node:roofing_intake_screen"));
 	});
 
 	it("keeps pending proposals of other units out of filtered context", async () => {
@@ -331,7 +335,7 @@ describe("Scope filters for reads", () => {
 
 		const context = await callTool("search_context", { query: "Pending", includePending: true, scope: { bu: "roofing" } });
 
-		assert.deepEqual(context.pending.proposals.map((proposal) => proposal.author), ["mcp-agent"]);
+		assert.deepEqual(context.pending.proposals.map((proposal: { author: string }) => proposal.author), ["mcp-agent"]);
 		assert.match(context.pending.context, /roofing_pending_screen/);
 		assert.doesNotMatch(context.pending.context, /electrical_pending_screen/);
 	});
@@ -343,7 +347,7 @@ describe("Scope filters for reads", () => {
 		const result = await callTool("get_ingest_prompt", { text: "The Intake screen.", scope: { bu: "roofing", module: "" } });
 		assert.equal(result.scope, "bu:roofing");
 		assert.match(result.extractionSystemPrompt, /Selected scope for this input: bu:roofing\./);
-		assert.ok(result.retrievedNodes.some((item) => item.id === "node:electrical_intake_screen"), "other units are in the context");
+		assert.ok(result.retrievedNodes.some((item: { id: string }) => item.id === "node:electrical_intake_screen"), "other units are in the context");
 	});
 
 	it("submit_ingest stores the scope on the proposal, and list_proposals filters by it", async () => {

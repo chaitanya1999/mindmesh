@@ -1,16 +1,22 @@
-// @ts-nocheck
 // Characterization tests for the MCP tools, over the SDK's in-memory transport.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../src/apps/mcp/server.ts";
-import { createTestServices, node, records, relation } from "./helpers/testServices.ts";
+import type { GraphNode, GraphRelation } from "../src/core/contracts/records.ts";
+import type { ReadOnlyQueryOptions } from "../src/core/contracts/stores.ts";
+import { createTestServices, node, records, relation, toolText } from "./helpers/testServices.ts";
+import type { TestServices } from "./helpers/testServices.ts";
+
+// Shapes of the parsed tool results the assertions read.
+type Item = { id: string; [key: string]: unknown };
+type Named = { name: string; [key: string]: unknown };
 
 const services = await createTestServices({ mode: "auto" });
 const client = new Client({ name: "mindmesh-test", version: "0.0.0" });
 
-async function connectClient(serverServices) {
+async function connectClient(serverServices: TestServices): Promise<Client> {
 	const connected = new Client({ name: "mindmesh-test", version: "0.0.0" });
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 	await createMcpServer({ ...serverServices, llmProvider: null }).connect(serverTransport);
@@ -36,26 +42,28 @@ const READ_TOOLS = [
 const PROPOSE_TOOLS = ["submit_ingest", "submit_regeneration", "save_reviewer_notes"];
 const DECISION_TOOLS = ["approve_proposal", "reject_proposal"];
 
-async function callTool(name, args, onClient = client) {
+// Tool results are JSON text; the assertions check their shape, so the parsed result is left untyped.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function callTool(name: string, args: Record<string, unknown>, onClient = client): Promise<any> {
 	const result = await onClient.callTool({ name, arguments: args });
-	assert.notEqual(result.isError, true, result.content?.[0]?.text);
-	return JSON.parse(result.content[0].text);
+	assert.notEqual(result.isError, true, toolText(result));
+	return JSON.parse(toolText(result));
 }
 
-async function callToolError(name, args, onClient = client) {
+async function callToolError(name: string, args: Record<string, unknown>, onClient = client): Promise<string> {
 	const result = await onClient.callTool({ name, arguments: args });
 	assert.equal(result.isError, true, `expected ${name} to fail`);
-	return result.content[0].text;
+	return toolText(result);
 }
 
 // Seeds approved nodes and relations in the graph and indexes their vectors, as an approval would.
-async function seedGraph({ nodes = [], relations = [] }) {
+async function seedGraph({ nodes = [], relations = [] }: { nodes?: GraphNode[]; relations?: GraphRelation[] }) {
 	services.graphStore.seed({ nodes, relations });
 	await services.vectorStore.upsertGraphIndex({ nodes, relations });
 }
 
 // Stores a proposal through submit_ingest in hitl mode and returns its tool result.
-async function propose(...lines) {
+async function propose(...lines: string[]) {
 	services.ingestionService.ingestion.mode = "hitl";
 	return callTool("submit_ingest", { scope: "", records: records(...lines), text: `input: ${lines[0]}`, author: "author" });
 }
@@ -65,12 +73,12 @@ describe("MCP tools", () => {
 		const { tools } = await client.listTools();
 		assert.deepEqual(tools.map((tool) => tool.name).sort(), [...READ_TOOLS, ...PROPOSE_TOOLS].sort());
 		for (const name of READ_TOOLS) {
-			assert.equal(tools.find((tool) => tool.name === name).annotations?.readOnlyHint, true, `${name} should be read-only`);
+			assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, true, `${name} should be read-only`);
 		}
 		for (const name of PROPOSE_TOOLS) {
-			assert.equal(tools.find((tool) => tool.name === name).annotations?.readOnlyHint, false, `${name} writes`);
+			assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, false, `${name} writes`);
 		}
-		assert.equal(tools.find((tool) => tool.name === "submit_regeneration").annotations.destructiveHint, true);
+		assert.equal(tools.find((tool) => tool.name === "submit_regeneration")?.annotations?.destructiveHint, true);
 	});
 
 	it("get_ingest_prompt returns the prompt, retrieved nodes, pending nodes, and a retrieval quality note", async () => {
@@ -121,7 +129,7 @@ describe("MCP tools", () => {
 		assert.equal(result.status, "pending_hitl");
 		assert.match(result.ref, /^#[0-9a-f]{6}$/);
 		assert.match(result.id, /^hitl:/);
-		assert.ok(result.reviewReasons.some((reason) => reason.includes("node delete")));
+		assert.ok(result.reviewReasons.some((reason: string) => reason.includes("node delete")));
 		assert.ok(await services.graphStore.getNode("node:a_screen"));
 	});
 
@@ -177,7 +185,7 @@ describe("MCP tools", () => {
 });
 
 describe("MCP review decisions (config.mcp.allowReviewDecisions)", () => {
-	let decisionClient;
+	let decisionClient: Client;
 	before(async () => {
 		decisionClient = await connectClient({ ...services, config: { ...services.config, mcp: { allowReviewDecisions: true } } });
 	});
@@ -253,7 +261,7 @@ describe("MCP read tools", () => {
 
 		const plain = await callTool("search_context", { query: "A screen" });
 		assert.match(plain.context, /node:a_screen/);
-		assert.ok(plain.entryNodes.some((entry) => entry.id === "node:a_screen" && entry.type === "screen"));
+		assert.ok(plain.entryNodes.some((entry: Item) => entry.id === "node:a_screen" && entry.type === "screen"));
 		assert.equal(plain.pending, undefined);
 
 		const withPending = await callTool("search_context", { query: "A screen", includePending: true, depth: 0 });
@@ -269,11 +277,11 @@ describe("MCP read tools", () => {
 
 		const all = await callTool("search_nodes", { query: "anything" });
 		assert.equal(all.match, "semantic");
-		assert.deepEqual(all.results.map((item) => item.id).sort(), ["node:a_screen", "node:b_api"]);
-		assert.equal(all.results.find((item) => item.id === "node:a_screen").description, "From Neo4j.");
+		assert.deepEqual(all.results.map((item: Item) => item.id).sort(), ["node:a_screen", "node:b_api"]);
+		assert.equal(all.results.find((item: Item) => item.id === "node:a_screen").description, "From Neo4j.");
 
 		const screens = await callTool("search_nodes", { query: "anything", type: "screen" });
-		assert.deepEqual(screens.results.map((item) => item.id), ["node:a_screen"]);
+		assert.deepEqual(screens.results.map((item: Item) => item.id), ["node:a_screen"]);
 	});
 
 	it("search_nodes text finds exact names in the graph", async () => {
@@ -283,7 +291,7 @@ describe("MCP read tools", () => {
 
 		assert.equal(result.match, "text");
 		assert.equal(result.results[0].id, "node:permit_api");
-		assert.deepEqual((await callTool("search_nodes", { query: "permit", match: "text", type: "screen" })).results.map((item) => item.id), ["node:permit_screen"]);
+		assert.deepEqual((await callTool("search_nodes", { query: "permit", match: "text", type: "screen" })).results.map((item: Item) => item.id), ["node:permit_screen"]);
 	});
 
 	it("search_relations returns relations with both endpoints", async () => {
@@ -324,7 +332,7 @@ describe("MCP read tools", () => {
 		const result = await client.callTool({ name: "get_node", arguments: { node: "missing_thing" } });
 
 		assert.equal(result.isError, true);
-		assert.match(result.content[0].text, /search_nodes/);
+		assert.match(toolText(result), /search_nodes/);
 	});
 
 	it("get_schema reports types with counts, totals, and types no longer approved", async () => {
@@ -335,9 +343,9 @@ describe("MCP read tools", () => {
 
 		const schema = await callTool("get_schema", {});
 
-		assert.equal(schema.nodeTypes.find((type) => type.name === "screen").nodeCount, 2);
-		assert.equal(schema.nodeTypes.find((type) => type.name === "api").nodeCount, 0);
-		assert.equal(schema.relationTypes.find((type) => type.name === "uses").relationCount, 1);
+		assert.equal(schema.nodeTypes.find((type: Named) => type.name === "screen").nodeCount, 2);
+		assert.equal(schema.nodeTypes.find((type: Named) => type.name === "api").nodeCount, 0);
+		assert.equal(schema.relationTypes.find((type: Named) => type.name === "uses").relationCount, 1);
 		assert.deepEqual(schema.unapprovedTypesInGraph.nodeTypes, [{ type: "gadget", count: 1 }]);
 		assert.deepEqual(schema.totals, { nodes: 3, relations: 1 });
 		assert.match(schema.fieldGuidance, /\S/);
@@ -378,11 +386,11 @@ describe("MCP read tools", () => {
 		assert.equal(review.ref, stored.ref);
 		assert.equal(review.verified, false);
 		assert.match(review.proposal.llmResponse, /NODE_UPDATE\|a_screen/);
-		const update = review.changes.find((change) => change.id === "node:a_screen");
+		const update = review.changes.find((change: Item) => change.id === "node:a_screen");
 		assert.equal(update.operation, "update");
 		assert.equal(update.current.description, "Old.");
 		assert.equal(update.proposed.description, "New.");
-		assert.equal(review.changes.find((change) => change.id === "node:b_api").current, null);
+		assert.equal(review.changes.find((change: Item) => change.id === "node:b_api").current, null);
 	});
 });
 
@@ -409,7 +417,7 @@ describe("MCP graph exploration", () => {
 
 		const result = await callTool("explore_graph", { from: "permit_api", depth: 2 });
 
-		const distance = Object.fromEntries(result.nodes.map((item) => [item.id, item.distance]));
+		const distance = Object.fromEntries(result.nodes.map((item: Item) => [item.id, item.distance]));
 		assert.deepEqual(distance, {
 			"node:permit_api": 0,
 			"node:booking_screen": 1,
@@ -425,20 +433,20 @@ describe("MCP graph exploration", () => {
 		await exploreGraphFixture();
 
 		const users = await callTool("explore_graph", { from: "node:permit_api", direction: "in" });
-		assert.deepEqual(users.nodes.filter((item) => item.distance === 1).map((item) => item.id).sort(), ["node:booking_screen", "node:kiosk_screen"]);
+		assert.deepEqual(users.nodes.filter((item: Item) => item.distance === 1).map((item: Item) => item.id).sort(), ["node:booking_screen", "node:kiosk_screen"]);
 
 		const uses = await callTool("explore_graph", { from: "permit_api", direction: "out" });
-		assert.deepEqual(uses.nodes.filter((item) => item.distance === 1).map((item) => item.id), ["node:bureau_api"]);
+		assert.deepEqual(uses.nodes.filter((item: Item) => item.distance === 1).map((item: Item) => item.id), ["node:bureau_api"]);
 	});
 
 	it("explore_graph filters relation and node types, and reports truncation", async () => {
 		await exploreGraphFixture();
 
 		const onlyUses = await callTool("explore_graph", { from: "permit_api", depth: 3, relationTypes: ["uses"] });
-		assert.deepEqual(onlyUses.nodes.map((item) => item.id).sort(), ["node:booking_screen", "node:kiosk_screen", "node:permit_api"]);
+		assert.deepEqual(onlyUses.nodes.map((item: Item) => item.id).sort(), ["node:booking_screen", "node:kiosk_screen", "node:permit_api"]);
 
 		const onlyApis = await callTool("explore_graph", { from: "permit_api", depth: 2, nodeTypes: ["api"] });
-		assert.deepEqual(onlyApis.nodes.map((item) => item.id).sort(), ["node:bureau_api", "node:permit_api"]);
+		assert.deepEqual(onlyApis.nodes.map((item: Item) => item.id).sort(), ["node:bureau_api", "node:permit_api"]);
 
 		const cut = await callTool("explore_graph", { from: "permit_api", depth: 2, limit: 2 });
 		assert.equal(cut.nodes.length, 2);
@@ -457,7 +465,7 @@ describe("MCP graph exploration", () => {
 		assert.equal(result.paths.length, 1);
 		assert.equal(result.paths[0].length, 3);
 		assert.equal(result.paths[0].summary, "Kiosk Screen -[uses]-> Permit API <-[uses]- Booking Screen <-[owned_by]- Onboarding Flow");
-		assert.deepEqual(result.paths[0].nodes.map((item) => item.id), ["node:kiosk_screen", "node:permit_api", "node:booking_screen", "node:onboarding_flow"]);
+		assert.deepEqual(result.paths[0].nodes.map((item: Item) => item.id), ["node:kiosk_screen", "node:permit_api", "node:booking_screen", "node:onboarding_flow"]);
 	});
 
 	it("find_paths respects maxDepth and relation filters, and rejects the same node twice", async () => {
@@ -469,7 +477,7 @@ describe("MCP graph exploration", () => {
 	});
 
 	it("query_cypher passes the query, params, and limit to the store and returns its rows", async () => {
-		const calls = [];
+		const calls: { cypher: string; params: Record<string, unknown>; options: ReadOnlyQueryOptions }[] = [];
 		services.graphStore.readQueryHandler = async (cypher, params, options) => {
 			calls.push({ cypher, params, options });
 			return { columns: ["label"], rows: [{ label: "Booking Screen" }], truncated: false };
@@ -478,16 +486,14 @@ describe("MCP graph exploration", () => {
 		const result = await callTool("query_cypher", { cypher: "MATCH (n:KnowledgeNode {type: $type}) RETURN n.label AS label", params: { type: "screen" }, limit: 5 });
 
 		assert.deepEqual(result.rows, [{ label: "Booking Screen" }]);
-		assert.equal(calls[0].params.type, "screen");
-		assert.equal(calls[0].options.limit, 5);
-		assert.equal(calls[0].options.timeoutMs, 10000);
+		assert.equal(calls[0]?.params.type, "screen");
+		assert.equal(calls[0]?.options.limit, 5);
+		assert.equal(calls[0]?.options.timeoutMs, 10000);
 	});
 
 	it("query_cypher reports the store's refusal as an invalid request", async () => {
 		services.graphStore.readQueryHandler = async () => {
-			const error = new Error("query_cypher runs read-only queries only");
-			error.status = 400;
-			throw error;
+			throw Object.assign(new Error("query_cypher runs read-only queries only"), { status: 400 });
 		};
 
 		assert.match(await callToolError("query_cypher", { cypher: "CREATE (n) RETURN n" }), /read-only queries only/);

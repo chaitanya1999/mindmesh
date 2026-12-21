@@ -1,13 +1,13 @@
-// @ts-nocheck
 // POST /api/ingest with uploaded files: the text of a PDF reaches the extraction (the PDF reader loads on the
 // first upload), and other file kinds are refused.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { createApp } from "../src/apps/api/server.ts";
-import { createTestServices, node, records, startHttp } from "./helpers/testServices.ts";
+import { createTestServices, records, startHttp } from "./helpers/testServices.ts";
+import type { JsonResponse, TestHttp } from "./helpers/testServices.ts";
 
 const services = await createTestServices({ mode: "hitl" });
-let http;
+let http: TestHttp;
 
 before(async () => {
 	http = await startHttp(createApp(services));
@@ -19,7 +19,7 @@ after(async () => {
 beforeEach(() => services.reset());
 
 // A one-page PDF with one line of text, with a correct cross-reference table.
-function pdfWithText(text) {
+function pdfWithText(text: string): Buffer {
 	const content = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`;
 	const objects = [
 		"<< /Type /Catalog /Pages 2 0 R >>",
@@ -40,7 +40,7 @@ function pdfWithText(text) {
 	return Buffer.from(body, "latin1");
 }
 
-async function upload(fileName, bytes, type) {
+async function upload(fileName: string, bytes: Buffer, type: string): Promise<JsonResponse> {
 	const form = new FormData();
 	form.append("userName", "tester");
 	form.append("files", new Blob([bytes], { type }), fileName);
@@ -50,12 +50,12 @@ async function upload(fileName, bytes, type) {
 
 describe("POST /api/ingest with an uploaded file", () => {
 	it("extracts the text of a PDF and sends it to the extraction", async () => {
-		services.llmProvider.nextResponse = records(node("booking_screen", "Booking Screen", "screen"));
+		services.llmProvider.nextResponse = records("NODE_CREATE|booking_screen|Booking Screen|screen|||");
 
 		const response = await upload("notes.pdf", pdfWithText("The Booking screen calls the Permit API."), "application/pdf");
 
 		assert.equal(response.status, 200, JSON.stringify(response.body));
-		assert.match(services.llmProvider.requests.at(-1).systemPrompt, /The Booking screen calls the Permit API\./);
+		assert.match(services.llmProvider.requests.at(-1)!.systemPrompt, /The Booking screen calls the Permit API\./);
 	});
 
 	it("refuses file kinds it cannot read", async () => {

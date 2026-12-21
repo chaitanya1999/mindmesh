@@ -9,6 +9,8 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { Express } from "express";
 import type { MindMeshConfig } from "../../src/core/contracts/config.ts";
+import type { GraphNode, GraphRelation } from "../../src/core/contracts/records.ts";
+import type { GraphSchemaFile, SchemaTypeEntry } from "../../src/core/schema/graphSchema.ts";
 import type { TextRequest } from "../../src/core/contracts/providers.ts";
 import { hashPassword } from "../../src/core/admin/adminAuth.ts";
 import { createMindMesh } from "../../src/bootstrap/createMindMesh.ts";
@@ -104,7 +106,7 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 		llmProvider,
 		schemaPath,
 		directory,
-		readSchema: () => JSON.parse(fs.readFileSync(schemaPath, "utf8")),
+		readSchema: (): GraphSchemaFile & { nodeTypes: SchemaTypeEntry[]; relationshipTypes: SchemaTypeEntry[] } => JSON.parse(fs.readFileSync(schemaPath, "utf8")),
 		reset(): void {
 			graphStore.reset();
 			vectorStore.reset();
@@ -153,7 +155,17 @@ export async function startHttp(app: Express) {
 	};
 }
 
-export const node = (name: string, type: string, label = name, description = "") => ({ id: `node:${name}`, name, label, type, description });
+// The text of an MCP tool result's first content item (the SDK types a result's content loosely).
+export function toolText(result: unknown): string {
+	const content = (result as { content?: { text?: string }[] }).content ?? [];
+	return content[0]?.text ?? "";
+}
+
+// The client startHttp() returns.
+export type TestHttp = Awaited<ReturnType<typeof startHttp>>;
+
+// A stored node record with no scope (the stores read a missing scope as an empty one).
+export const node = (name: string, type: string, label = name, description = ""): GraphNode => ({ id: `node:${name}`, name, label, type, description, scope: [] });
 
 // Same id scheme as normalizeGraphPayload(): rel:<12-char sha1 of sourceId:relation:targetId>.
 export function relationId(sourceName: string, relationType: string, targetName: string): string {
@@ -161,11 +173,12 @@ export function relationId(sourceName: string, relationType: string, targetName:
 	return `rel:${hash}`;
 }
 
-export const relation = (sourceName: string, relationType: string, targetName: string, information = "") => ({
+export const relation = (sourceName: string, relationType: string, targetName: string, information = ""): GraphRelation => ({
 	id: relationId(sourceName, relationType, targetName),
 	sourceId: `node:${sourceName}`,
 	targetId: `node:${targetName}`,
 	relation: relationType,
 	information,
 	description: "",
+	scope: [],
 });

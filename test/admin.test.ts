@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Admin panel: authentication, password re-entry for destructive actions, and each admin feature, over the
 // real web app with in-memory stores.
 import assert from "node:assert/strict";
@@ -9,21 +8,30 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { AdminSessions, hashPassword, verifyPassword } from "../src/core/admin/adminAuth.ts";
 import { createApp } from "../src/apps/api/server.ts";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Express } from "express";
+import type { GraphNode, GraphRelation } from "../src/core/contracts/records.ts";
+import type { PendingProposal } from "../src/core/proposals/hitlService.ts";
 import { createTestServices, node, records, relation } from "./helpers/testServices.ts";
+import type { JsonResponse } from "./helpers/testServices.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PASSWORD = "correct horse battery";
 const services = await createTestServices({ mode: "hitl", adminPassword: PASSWORD });
 const auditFile = path.join(services.directory, "admin-audit.log");
 
+// An audit log entry as GET /api/admin/audit returns it.
+type AuditEntry = { action: string; ok: boolean; details: Record<string, unknown> };
+
 // An HTTP client that keeps the admin session cookie, like a browser.
-async function startAdminHttp(app) {
-	const server = await new Promise((resolve) => {
+async function startAdminHttp(app: Express) {
+	const server = await new Promise<Server>((resolve) => {
 		const listening = app.listen(0, () => resolve(listening));
 	});
-	const baseUrl = `http://127.0.0.1:${server.address().port}`;
+	const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 	let cookie = "";
-	async function request(method, url, body) {
+	async function request(method: string, url: string, body?: unknown): Promise<JsonResponse & { headers: Headers; setCookie: string | null }> {
 		const response = await fetch(baseUrl + url, {
 			method,
 			headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...(cookie ? { cookie } : {}) },
@@ -31,31 +39,34 @@ async function startAdminHttp(app) {
 		});
 		const setCookie = response.headers.get("set-cookie");
 		if (setCookie) {
-			cookie = setCookie.split(";")[0];
+			cookie = setCookie.split(";")[0] ?? "";
 		}
 		return { status: response.status, headers: response.headers, setCookie, body: await response.json().catch(() => null) };
 	}
 	return {
-		get: (url) => request("GET", url),
-		post: (url, body) => request("POST", url, body ?? {}),
+		get: (url: string) => request("GET", url),
+		post: (url: string, body?: unknown) => request("POST", url, body ?? {}),
 		login: (password = PASSWORD) => request("POST", "/api/admin/login", { password }),
 		forgetCookie: () => {
 			cookie = "";
 		},
-		close: () => new Promise((resolve) => server.close(resolve)),
+		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
 	};
 }
 
-async function seedGraph({ nodes = [], relations = [] }) {
+async function seedGraph({ nodes = [], relations = [] }: { nodes?: GraphNode[]; relations?: GraphRelation[] }) {
 	services.graphStore.seed({ nodes, relations });
 	await services.vectorStore.upsertGraphIndex({ nodes, relations });
 }
 
-async function propose(text, ...lines) {
-	return services.hitlService.submitRecords({ graphRecords: records(...lines), text, userName: "author", source: "mcp" });
+// Stores a proposal (the services run in hitl mode) and returns it.
+async function propose(text: string, ...lines: string[]): Promise<PendingProposal> {
+	const result = await services.hitlService.submitRecords({ graphRecords: records(...lines), text, userName: "author", source: "mcp" });
+	assert.ok("hitlNote" in result, "hitl mode stores a proposal");
+	return result;
 }
 
-let http;
+let http: Awaited<ReturnType<typeof startAdminHttp>>;
 before(async () => {
 	http = await startAdminHttp(createApp(services));
 });
@@ -129,9 +140,9 @@ describe("admin access", () => {
 
 		const login = await http.login();
 		assert.equal(login.status, 200);
-		assert.match(login.setCookie, /HttpOnly/);
-		assert.match(login.setCookie, /SameSite=Strict/);
-		assert.match(login.setCookie, /Path=\/api\/admin/);
+		assert.match(String(login.setCookie), /HttpOnly/);
+		assert.match(String(login.setCookie), /SameSite=Strict/);
+		assert.match(String(login.setCookie), /Path=\/api\/admin/);
 		assert.equal((await http.get("/api/admin/status")).body.authenticated, true);
 		assert.equal((await http.get("/api/admin/overview")).status, 200);
 	});
@@ -188,8 +199,8 @@ describe("admin overview", () => {
 		const { body } = await http.get("/api/admin/overview");
 
 		assert.deepEqual(body.neo4j.totals, { nodes: 3, relations: 1 });
-		assert.ok(body.neo4j.nodeTypes.some((row) => row.type === "screen" && row.count === 1));
-		const roles = Object.fromEntries(body.chroma.collections.map((collection) => [collection.name, collection.role]));
+		assert.ok(body.neo4j.nodeTypes.some((row: { type: string; count: number }) => row.type === "screen" && row.count === 1));
+		const roles = Object.fromEntries(body.chroma.collections.map((collection: { name: string; role: string }) => [collection.name, collection.role]));
 		assert.equal(roles.test_nodes, "nodes");
 		assert.equal(roles.test_hitl, "proposals");
 		assert.equal(roles.old_smoke_leftover, "other");
@@ -244,7 +255,7 @@ describe("admin destructive actions", () => {
 		assert.deepEqual(services.vectorStore.ids("test_nodes").sort(), ["node:a_screen", "node:b_api"]);
 		assert.equal(services.vectorStore.ids("test_relations").length, 1);
 		const entries = (await http.get("/api/admin/audit")).body.entries;
-		assert.ok(entries.some((entry) => entry.action === "reindex_vectors" && entry.ok === true));
+		assert.ok(entries.some((entry: AuditEntry) => entry.action === "reindex_vectors" && entry.ok === true));
 	});
 
 	it("wipe all deletes graph, vectors, and proposals; unknown targets are refused", async () => {
@@ -282,21 +293,21 @@ describe("admin maintenance", () => {
 
 		const backup = await http.get("/api/admin/backup");
 
-		assert.match(backup.headers.get("content-disposition"), /attachment; filename="mindmesh-backup-.*\.json"/);
+		assert.match(String(backup.headers.get("content-disposition")), /attachment; filename="mindmesh-backup-.*\.json"/);
 		assert.equal(backup.body.format, "mindmesh-backup");
-		assert.deepEqual(backup.body.graph.nodes.map((item) => item.id), ["node:a_screen"]);
+		assert.deepEqual(backup.body.graph.nodes.map((item: { id: string }) => item.id), ["node:a_screen"]);
 		assert.equal(backup.body.proposals.length, 1);
 		assert.equal(backup.body.proposals[0].userInput, "pending input");
 		assert.match(backup.body.proposals[0].llmResponse, /NODE_CREATE\|c_screen/);
 		assert.equal(backup.body.version, 2);
-		assert.deepEqual(backup.body.schema.nodeTypes.map((type) => type.name), services.readSchema().nodeTypes.map((type) => type.name).sort());
+		assert.deepEqual(backup.body.schema.nodeTypes.map((type: { name: string }) => type.name), services.readSchema().nodeTypes.map((type) => type.name).sort());
 	});
 
 	describe("restore", () => {
-		const restore = (backup, confirmation = { password: PASSWORD, confirm: "DELETE" }) => http.post("/api/admin/restore", { backup, ...confirmation });
+		const restore = (backup: unknown, confirmation: { password?: string; confirm: string } = { password: PASSWORD, confirm: "DELETE" }) => http.post("/api/admin/restore", { backup, ...confirmation });
 		const graphState = async () => {
 			const { nodes, relations } = await services.graphStore.getGraphSnapshot(100);
-			const byId = (left, right) => left.id.localeCompare(right.id);
+			const byId = (left: { id: string }, right: { id: string }) => left.id.localeCompare(right.id);
 			return { nodes: nodes.sort(byId), relations: relations.sort(byId) };
 		};
 
@@ -331,12 +342,12 @@ describe("admin maintenance", () => {
 			assert.equal((await http.get("/api/admin/consistency")).body.inSync, true, "vectors indexed from the restored graph");
 			const proposals = await services.vectorStore.listHitlNotes({ status: "pending", limit: 0 });
 			assert.equal(proposals.length, 1);
-			for (const field of ["id", "userName", "source", "createdAt", "userInput", "llmResponse", "reviewerNotes"]) {
-				assert.equal(proposals[0][field], proposalBefore[field], field);
+			for (const field of ["id", "userName", "source", "createdAt", "userInput", "llmResponse", "reviewerNotes"] as const) {
+				assert.equal(proposals[0]?.[field], proposalBefore?.[field], field);
 			}
 			assert.equal(proposals[0].ambiguityCount, 1, "list counts recomputed from the text");
 			const audit = (await http.get("/api/admin/audit")).body.entries;
-			assert.ok(audit.some((entry) => entry.action === "restore" && entry.ok === true));
+			assert.ok(audit.some((entry: AuditEntry) => entry.action === "restore" && entry.ok === true));
 		});
 
 		it("needs the password and the confirmation word", async () => {
@@ -377,7 +388,7 @@ describe("admin maintenance", () => {
 		assert.equal(cypher.body.rows[0].n, "MATCH (n) RETURN count(n)".length);
 
 		const vector = await http.post("/api/admin/query/vector", { query: "screen", collections: ["test_nodes", "test_hitl", "missing_collection"], topK: 3 });
-		const byName = Object.fromEntries(vector.body.results.map((result) => [result.collection, result]));
+		const byName = Object.fromEntries(vector.body.results.map((result: { collection: string }) => [result.collection, result]));
 		assert.equal(byName.test_nodes.matches[0].id, "node:a_screen");
 		assert.equal(byName.test_nodes.role, "nodes");
 		assert.equal(byName.test_hitl.matches.length, 1);
@@ -391,9 +402,9 @@ describe("admin maintenance", () => {
 		await http.post("/api/admin/wipe", { target: "vectors", password: PASSWORD, confirm: "DELETE" });
 
 		const entries = (await http.get("/api/admin/audit")).body.entries;
-		assert.ok(entries.some((entry) => entry.action === "wipe" && entry.ok === true && entry.details.target === "vectors"));
-		assert.ok(entries.some((entry) => entry.action === "password_rejected"));
-		assert.ok(entries.some((entry) => entry.action === "login"));
+		assert.ok(entries.some((entry: AuditEntry) => entry.action === "wipe" && entry.ok === true && entry.details.target === "vectors"));
+		assert.ok(entries.some((entry: AuditEntry) => entry.action === "password_rejected"));
+		assert.ok(entries.some((entry: AuditEntry) => entry.action === "login"));
 		assert.ok(!fs.readFileSync(auditFile, "utf8").includes(PASSWORD), "no password in the audit log");
 	});
 });

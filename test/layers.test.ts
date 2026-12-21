@@ -1,4 +1,3 @@
-// @ts-nocheck
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -12,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = path.join(ROOT, "src");
 
-function sourceFiles(dir) {
+function sourceFiles(dir: string): string[] {
 	return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
 		const full = path.join(dir, entry.name);
 		if (entry.isDirectory()) {
@@ -23,19 +22,19 @@ function sourceFiles(dir) {
 }
 
 // Project-relative "src/..." paths this file imports (static, re-exports and dynamic imports with a literal path).
-function projectImports(file) {
+function projectImports(file: string): string[] {
 	const text = fs.readFileSync(file, "utf8");
 	const specifiers = [
 		...text.matchAll(/\b(?:import|export)\s[^"'`;]*?\bfrom\s*["']([^"']+)["']/g),
 		...text.matchAll(/\bimport\s*["']([^"']+)["']/g),
 		...text.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g),
-	].map((match) => match[1]);
+	].map((match) => match[1] ?? "");
 	return specifiers
 		.filter((specifier) => specifier.startsWith("."))
 		.map((specifier) => path.relative(ROOT, path.resolve(path.dirname(file), specifier)).split(path.sep).join("/"));
 }
 
-function layerOf(relativePath) {
+function layerOf(relativePath: string): string {
 	const parts = relativePath.split("/");
 	if (parts[0] !== "src") {
 		return "outside";
@@ -46,7 +45,7 @@ function layerOf(relativePath) {
 	return parts[1];
 }
 
-const FORBIDDEN = {
+const FORBIDDEN: Record<string, string[]> = {
 	core: ["adapters", "apps", "web", "bootstrap", "outside"],
 	shared: ["core", "adapters", "apps", "web", "bootstrap", "outside"],
 	adapters: ["apps", "web", "bootstrap", "outside"],
@@ -66,7 +65,7 @@ describe("layer boundaries", () => {
 	});
 
 	it("no file imports a layer it must not depend on", () => {
-		const violations = [];
+		const violations: string[] = [];
 		for (const file of files) {
 			const from = path.relative(ROOT, file).split(path.sep).join("/");
 			const forbidden = FORBIDDEN[layerOf(from)] ?? [];

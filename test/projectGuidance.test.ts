@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Project guidance (schema `projectGuidance`): the prompt files stay generic, and the project's own prose reaches the
 // extraction and answer prompts through {{PROJECT_GUIDANCE}}, read from the schema file at call time.
 import assert from "node:assert/strict";
@@ -8,13 +7,14 @@ import { buildAnswerSystemPrompt, buildExtractionPrompt } from "../src/core/prom
 import { formatProjectGuidance } from "../src/core/schema/graphSchema.ts";
 import { createApp } from "../src/apps/api/server.ts";
 import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.ts";
+import type { TestHttp } from "./helpers/testServices.ts";
 
 const GUIDANCE = ["The project is a made-up field-service app.", "Business units are service trades."];
 const GUIDED_SCHEMA = { ...TEST_SCHEMA, projectGuidance: GUIDANCE };
 
 const services = await createTestServices({ mode: "hitl" });
-const writeSchema = (schema) => fs.writeFileSync(services.schemaPath, `${JSON.stringify(schema, null, "\t")}\n`);
-let http;
+const writeSchema = (schema: object) => fs.writeFileSync(services.schemaPath, `${JSON.stringify(schema, null, "\t")}\n`);
+let http: TestHttp;
 
 before(async () => {
 	http = await startHttp(createApp(services));
@@ -37,8 +37,8 @@ describe("Project guidance from the schema", () => {
 	});
 
 	it("fills the placeholder in both prompt files and leaves no placeholder behind", () => {
-		const extraction = buildExtractionPrompt(fs.readFileSync("prompts/extraction-system-custom.md", "utf8"), { graphSchema: GUIDED_SCHEMA });
-		const answer = buildAnswerSystemPrompt(fs.readFileSync("prompts/answer-system.md", "utf8"), GUIDED_SCHEMA);
+		const extraction = buildExtractionPrompt(fs.readFileSync("prompts/extraction-system-custom.md", "utf8"), { graphSchema: { ...GUIDED_SCHEMA, path: services.schemaPath } });
+		const answer = buildAnswerSystemPrompt(fs.readFileSync("prompts/answer-system.md", "utf8"), { ...GUIDED_SCHEMA, path: services.schemaPath });
 		for (const prompt of [extraction, answer]) {
 			assert.match(prompt, /PROJECT:\r?\n- The project is a made-up field-service app\.\r?\n- Business units are service trades\./);
 			assert.doesNotMatch(prompt, /\{\{PROJECT_GUIDANCE\}\}/);
@@ -62,7 +62,7 @@ describe("Project guidance from the schema", () => {
 		const response = await http.post("/api/ask", { text: "What is the A screen?" });
 
 		assert.equal(response.status, 200);
-		assert.match(services.llmProvider.requests.at(-1).systemPrompt, /PROJECT:\r?\n- Ask guidance\./);
+		assert.match(services.llmProvider.requests.at(-1)!.systemPrompt, /PROJECT:\r?\n- Ask guidance\./);
 	});
 
 	it("survives a schema editor save", async () => {

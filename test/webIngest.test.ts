@@ -1,12 +1,12 @@
-// @ts-nocheck
 // Characterization tests for POST /api/ingest: when auto mode applies and when it stores a HITL proposal.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { createApp } from "../src/apps/api/server.ts";
 import { createTestServices, node, records, startHttp } from "./helpers/testServices.ts";
+import type { TestHttp } from "./helpers/testServices.ts";
 
 const services = await createTestServices({ mode: "auto" });
-let http;
+let http: TestHttp;
 
 before(async () => {
 	http = await startHttp(createApp(services));
@@ -33,7 +33,7 @@ describe("POST /api/ingest in auto mode", () => {
 		assert.equal(response.status, 200);
 		assert.equal(response.body.status, "applied");
 		assert.equal(response.body.applied, true);
-		assert.equal((await services.graphStore.getNode("node:booking_screen")).type, "screen");
+		assert.equal((await services.graphStore.getNode("node:booking_screen"))!.type, "screen");
 		assert.equal((await services.graphStore.getRelationsForNode("node:booking_screen")).length, 1);
 		assert.deepEqual(services.vectorStore.ids("test_nodes").sort(), ["node:booking_screen", "node:permit_api"]);
 		assert.equal(services.vectorStore.ids("test_relations").length, 1);
@@ -57,7 +57,7 @@ describe("POST /api/ingest in auto mode", () => {
 		["an ambiguity signal", ["NODE_CREATE|alice|Alice|person|||AMBIGUITY:two users match"], "ambiguity"],
 		["a contradiction signal", ["NODE_CREATE|alice|Alice|person|||CONTRADICTION:graph differs"], "contradiction"],
 		["an unknown type", ["NODE_CREATE|widget|Widget|gadget|||"], "schema violation"],
-	]) {
+	] as [string, string[], string][]) {
 		it(`stores a HITL proposal instead of applying ${label}`, async () => {
 			services.llmProvider.nextResponse = records(...lines);
 
@@ -66,7 +66,7 @@ describe("POST /api/ingest in auto mode", () => {
 			assert.equal(response.status, 200);
 			assert.equal(response.body.status, "pending_hitl");
 			assert.equal(response.body.applied, false);
-			assert.ok(response.body.reviewReasons.some((text) => text.includes(reason)), response.body.reviewReasons.join("; "));
+			assert.ok(response.body.reviewReasons.some((text: string) => text.includes(reason)), response.body.reviewReasons.join("; "));
 			assert.equal(services.graphStore.nodes.size, 0);
 			assert.equal((await pendingNotes()).total, 1);
 		});
@@ -79,7 +79,7 @@ describe("POST /api/ingest in auto mode", () => {
 		const response = await ingest();
 
 		assert.equal(response.body.status, "pending_hitl");
-		assert.ok(response.body.schemaViolations.some((violation) => violation.kind === "relationEndpoint"));
+		assert.ok(response.body.schemaViolations.some((violation: { kind: string }) => violation.kind === "relationEndpoint"));
 		assert.equal(await services.graphStore.getNode("node:ghost_api"), null);
 	});
 
@@ -93,7 +93,7 @@ describe("POST /api/ingest in auto mode", () => {
 		const [note] = (await pendingNotes()).notes;
 		assert.match(note.llmResponse, /NODE_UPDATE\|booking_screen\|Booking Screen\|screen\|Guessed\.\|\|AMBIGUITY:/);
 		assert.equal(note.ambiguityCount, 1);
-		assert.equal((await services.graphStore.getNode("node:booking_screen")).description, "Original.");
+		assert.equal((await services.graphStore.getNode("node:booking_screen"))!.description, "Original.");
 	});
 
 	it("references an existing endpoint without rewriting it", async () => {
@@ -103,7 +103,7 @@ describe("POST /api/ingest in auto mode", () => {
 		const response = await ingest();
 
 		assert.equal(response.body.status, "applied");
-		const target = await services.graphStore.getNode("node:permit_api");
+		const target = (await services.graphStore.getNode("node:permit_api"))!;
 		assert.equal(target.type, "api");
 		assert.equal(target.label, "Permit API");
 	});

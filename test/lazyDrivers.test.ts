@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The provider factories load only the configured provider, so a setup without Neo4j, Chroma or Gemini runs
 // without their npm packages. A child process blocks those packages as if they were not installed.
 import assert from "node:assert/strict";
@@ -9,7 +8,7 @@ import { describe, it } from "node:test";
 import { importOptional } from "../src/shared/modules.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const url = (relative) => pathToFileURL(path.join(ROOT, relative)).href;
+const url = (relative: string) => pathToFileURL(path.join(ROOT, relative)).href;
 const OPTIONAL_PACKAGES = ["neo4j-driver", "chromadb", "@chroma-core/default-embed", "@google/genai"];
 
 // Runs in the child: every check reports { ok, message }.
@@ -86,17 +85,21 @@ describe("optional driver packages", () => {
 });
 
 describe("importOptional()", () => {
+	// Held in variables so the type checker does not look for these packages.
+	const missingPackage = "zztest-missing-package";
+	const otherPackage = "zztest-other-package";
+
 	it("names a missing package and how to install it", async () => {
 		await assert.rejects(
-			importOptional(() => import("zztest-missing-package"), { packageName: "zztest-missing-package", usedFor: "The test provider" }),
+			importOptional(() => import(missingPackage), { packageName: "zztest-missing-package", usedFor: "The test provider" }),
 			{ message: 'The test provider needs the npm package "zztest-missing-package", which is not installed. Run: npm install zztest-missing-package' },
 		);
 	});
 
 	it("passes other failures through unchanged", async () => {
 		await assert.rejects(
-			importOptional(() => import("zztest-other-package"), { packageName: "zztest-missing-package", usedFor: "The test provider" }),
-			(error) => error.code === "ERR_MODULE_NOT_FOUND" && error.message.includes("zztest-other-package"),
+			importOptional(() => import(otherPackage), { packageName: "zztest-missing-package", usedFor: "The test provider" }),
+			(error: NodeJS.ErrnoException) => error.code === "ERR_MODULE_NOT_FOUND" && error.message.includes("zztest-other-package"),
 		);
 		const broken = new Error("syntax problem in the provider");
 		await assert.rejects(importOptional(async () => { throw broken; }, { packageName: "x", usedFor: "y" }), broken);

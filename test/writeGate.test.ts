@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Hard rule: every graph write goes through GraphWriteService, so Neo4j and Chroma stay in step and every
 // write passes the same checks. This test fails if any other source file calls a store write method.
 import assert from "node:assert/strict";
@@ -21,7 +20,7 @@ const ALLOWED = new Map([
 	["src/adapters/chroma/chromaVectorStore.ts", "the Chroma store implementation"],
 ]);
 
-function sourceFiles(directory) {
+function sourceFiles(directory: string): string[] {
 	return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
 		const fullPath = path.join(directory, entry.name);
 		if (entry.isDirectory()) {
@@ -33,7 +32,7 @@ function sourceFiles(directory) {
 
 describe("graph write gate", () => {
 	it("only GraphWriteService (and the listed exceptions) call store write methods", () => {
-		const offenders = [];
+		const offenders: string[] = [];
 		for (const file of sourceFiles(SRC)) {
 			const relative = path.relative(ROOT, file).split(path.sep).join("/");
 			if (ALLOWED.has(relative)) {

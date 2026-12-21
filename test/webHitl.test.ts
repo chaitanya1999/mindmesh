@@ -1,13 +1,13 @@
-// @ts-nocheck
 // Characterization tests for the HITL web API: proposals (list, approve, reject, regenerate, preview),
 // manual proposals from the main page, and direct reviewer edits.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { createApp } from "../src/apps/api/server.ts";
 import { createTestServices, node, records, relation, relationId, startHttp } from "./helpers/testServices.ts";
+import type { TestHttp } from "./helpers/testServices.ts";
 
 const services = await createTestServices({ mode: "hitl" });
-let http;
+let http: TestHttp;
 
 before(async () => {
 	http = await startHttp(createApp(services));
@@ -18,17 +18,17 @@ after(async () => {
 });
 beforeEach(() => services.reset());
 
-const noteUrl = (id, suffix = "") => `/api/hitl/notes/${encodeURIComponent(id)}${suffix}`;
+const noteUrl = (id: string, suffix = "") => `/api/hitl/notes/${encodeURIComponent(id)}${suffix}`;
 
 // Stores a proposal through the ingest route (hitl mode) and returns its id.
-async function propose(...lines) {
+async function propose(...lines: string[]): Promise<string> {
 	services.llmProvider.nextResponse = records(...lines);
 	const response = await http.post("/api/ingest", { text: `input for ${lines[0]}`, userName: "author" });
 	assert.equal(response.body.status, "pending_hitl");
 	return response.body.hitlNote.id;
 }
 
-const approve = (id, body = {}) => http.post(noteUrl(id, "/approve"), { reviewedBy: "reviewer", ...body });
+const approve = (id: string, body = {}) => http.post(noteUrl(id, "/approve"), { reviewedBy: "reviewer", ...body });
 
 describe("GET /api/hitl/notes", () => {
 	it("lists pending proposals oldest first with counts and the total", async () => {
@@ -38,7 +38,7 @@ describe("GET /api/hitl/notes", () => {
 		const { body } = await http.get("/api/hitl/notes");
 
 		assert.equal(body.total, 2);
-		assert.deepEqual(body.notes.map((note) => note.id), [first, second]);
+		assert.deepEqual(body.notes.map((note: { id: string }) => note.id), [first, second]);
 		assert.equal(body.notes[1].nodeCount, 1);
 		assert.equal(body.notes[1].nodeDeleteCount, 1);
 		assert.match(body.notes[0].llmResponse, /NODE_CREATE\|a_screen/);
@@ -187,7 +187,7 @@ describe("Reviewer notes and regeneration", () => {
 		assert.match(response.body.note.llmResponse, /NODE_CREATE\|a_api/);
 		assert.equal(response.body.note.regenerated, true);
 		assert.equal(response.body.note.regeneratedBy, "reviewer");
-		const prompt = services.llmProvider.requests.at(-1).systemPrompt;
+		const prompt = services.llmProvider.requests.at(-1)!.systemPrompt;
 		assert.match(prompt, /It is an API\./);
 		assert.match(prompt, /input for NODE_CREATE\|a_screen/);
 	});
@@ -210,12 +210,12 @@ describe("HITL previews", () => {
 
 		const { body } = await http.get(noteUrl(id, "/graph"));
 
-		const updated = body.nodes.find((item) => item.id === "node:a_screen");
+		const updated = body.nodes.find((item: { id: string }) => item.id === "node:a_screen");
 		assert.equal(updated.pendingHitl, true);
 		assert.equal(updated.pendingOperation, "update");
 		assert.equal(updated.description, "New.");
 		assert.equal(updated.approved.description, "Old.");
-		assert.equal(body.nodes.find((item) => item.id === "node:b_api").approved, undefined);
+		assert.equal(body.nodes.find((item: { id: string }) => item.id === "node:b_api").approved, undefined);
 		assert.equal(body.relations[0].pendingOperation, "create");
 	});
 
@@ -225,7 +225,7 @@ describe("HITL previews", () => {
 
 		const { body } = await http.get("/api/hitl/graph");
 
-		assert.deepEqual(body.nodes.map((item) => item.id).sort(), ["node:a_screen", "node:b_api"]);
+		assert.deepEqual(body.nodes.map((item: { id: string }) => item.id).sort(), ["node:a_screen", "node:b_api"]);
 		assert.equal(body.pendingNotes.length, 1);
 	});
 });

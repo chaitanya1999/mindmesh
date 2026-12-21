@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Node type name prefixes (schema nodeTypes[].namePrefix): shown in the prompt, kept by the schema editor, and
 // enforced for new nodes only, so Salesforce artefacts of different types that share an API name get different ids.
 import assert from "node:assert/strict";
@@ -6,6 +5,7 @@ import fs from "node:fs";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { createApp } from "../src/apps/api/server.ts";
 import { TEST_SCHEMA, createTestServices, node, records, startHttp } from "./helpers/testServices.ts";
+import type { TestHttp } from "./helpers/testServices.ts";
 
 const PREFIX_SCHEMA = {
 	...TEST_SCHEMA,
@@ -18,7 +18,7 @@ const PREFIX_SCHEMA = {
 
 const services = await createTestServices({ mode: "auto" });
 const writePrefixSchema = () => fs.writeFileSync(services.schemaPath, `${JSON.stringify(PREFIX_SCHEMA, null, "\t")}\n`);
-let http;
+let http: TestHttp;
 
 before(async () => {
 	http = await startHttp(createApp(services));
@@ -32,7 +32,7 @@ beforeEach(() => {
 	writePrefixSchema();
 });
 
-async function ingest(...lines) {
+async function ingest(...lines: string[]) {
 	services.llmProvider.nextResponse = records(...lines);
 	return (await http.post("/api/ingest", { text: "AccountHelper is called by the AccountHelper component.", userName: "author" })).body;
 }
@@ -49,13 +49,13 @@ describe("Name prefixes in the prompt and the schema", () => {
 
 	it("keeps prefixes through the schema editor and refuses invalid ones", async () => {
 		const { body } = await http.get("/api/schema");
-		assert.equal(body.schema.nodeTypes.find((type) => type.name === "apex_class").namePrefix, "apex_");
+		assert.equal(body.schema.nodeTypes.find((type: { name: string }) => type.name === "apex_class").namePrefix, "apex_");
 
 		const saved = await http.put("/api/schema", { schema: body.schema, expectedHash: body.contentHash });
 		assert.equal(saved.status, 200);
-		assert.equal(services.readSchema().nodeTypes.find((type) => type.name === "aura_component").namePrefix, "aura_");
+		assert.equal(services.readSchema().nodeTypes.find((type) => type.name === "aura_component")!.namePrefix, "aura_");
 
-		const nodeTypes = body.schema.nodeTypes.map((type) => (type.name === "screen" ? { ...type, namePrefix: "Screen" } : type));
+		const nodeTypes = body.schema.nodeTypes.map((type: { name: string }) => (type.name === "screen" ? { ...type, namePrefix: "Screen" } : type));
 		const invalid = await http.put("/api/schema", { schema: { ...body.schema, nodeTypes }, expectedHash: saved.body.contentHash });
 		assert.equal(invalid.status, 400);
 		assert.match(invalid.body.error, /Name prefix "screen" of node type screen must be lowercase letters and digits ending with "_"/);
@@ -63,8 +63,8 @@ describe("Name prefixes in the prompt and the schema", () => {
 
 	it("lists the prefix in the schema overview (MCP get_schema)", async () => {
 		const overview = await services.graphReadService.getSchemaOverview();
-		assert.equal(overview.nodeTypes.find((type) => type.name === "apex_class").namePrefix, "apex_");
-		assert.equal(overview.nodeTypes.find((type) => type.name === "screen").namePrefix, undefined);
+		assert.equal(overview.nodeTypes.find((type) => type.name === "apex_class")!.namePrefix, "apex_");
+		assert.equal(overview.nodeTypes.find((type) => type.name === "screen")!.namePrefix, undefined);
 	});
 });
 
@@ -86,7 +86,7 @@ describe("The name prefix check", () => {
 
 		assert.equal(result.status, "pending_hitl");
 		assert.equal(services.graphStore.nodes.size, 0);
-		assert.ok(result.schemaViolations.some((violation) => violation.kind === "namePrefix" && /must have a name starting with "apex_" \(for example apex_account_helper\)/.test(violation.message)));
+		assert.ok(result.schemaViolations.some((violation: { kind: string; message: string }) => violation.kind === "namePrefix" && /must have a name starting with "apex_" \(for example apex_account_helper\)/.test(violation.message)));
 		const { note } = (await http.get(`/api/hitl/notes/${encodeURIComponent(result.hitlNote.id)}`)).body;
 		assert.match(note.llmResponse, /AMBIGUITY: new apex_class node "account_helper" lacks the name prefix apex_; rename it to apex_account_helper\./);
 	});
@@ -112,7 +112,7 @@ describe("The name prefix check", () => {
 		const result = await ingest("NODE_UPDATE|legacy_helper|LegacyHelper|apex_class|Now also validates permits.||");
 
 		assert.equal(result.status, "applied", JSON.stringify(result.schemaViolations));
-		assert.equal((await services.graphStore.getNode("node:legacy_helper")).description, "Now also validates permits.");
+		assert.equal((await services.graphStore.getNode("node:legacy_helper"))!.description, "Now also validates permits.");
 	});
 
 	it("leaves types without a prefix alone (field naming is guidance only)", async () => {
@@ -146,6 +146,6 @@ describe("Forms", () => {
 		const response = await http.put("/api/hitl/nodes/node:legacy_helper", { label: "LegacyHelper", type: "apex_class", description: "Edited.", reviewedBy: "reviewer" });
 
 		assert.equal(response.body.status, "applied", JSON.stringify(response.body));
-		assert.equal((await services.graphStore.getNode("node:legacy_helper")).description, "Edited.");
+		assert.equal((await services.graphStore.getNode("node:legacy_helper"))!.description, "Edited.");
 	});
 });

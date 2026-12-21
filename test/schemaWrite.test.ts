@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Safe schema file writes: the schema file is written atomically (temp file + rename, retried while Windows holds
 // the file), and the schema editor's save is refused with 409 when the file changed since it was loaded.
 import assert from "node:assert/strict";
@@ -9,14 +8,15 @@ import { after, afterEach, before, beforeEach, describe, it, mock } from "node:t
 import { writeFileAtomic } from "../src/shared/files.ts";
 import { createApp } from "../src/apps/api/server.ts";
 import { TEST_SCHEMA, createTestServices, records, startHttp } from "./helpers/testServices.ts";
+import type { TestHttp } from "./helpers/testServices.ts";
 
-function lockError(code) {
+function lockError(code: string): Error {
 	return Object.assign(new Error(`${code}: file is locked`), { code });
 }
 
 describe("writeFileAtomic", () => {
-	let directory;
-	let target;
+	let directory: string;
+	let target: string;
 	beforeEach(() => {
 		directory = fs.mkdtempSync(path.join(os.tmpdir(), "mindmesh-atomic-"));
 		target = path.join(directory, "graphSchema.json");
@@ -37,7 +37,7 @@ describe("writeFileAtomic", () => {
 	it("retries while the file is locked, then succeeds", () => {
 		const realRename = fs.renameSync;
 		let calls = 0;
-		mock.method(fs, "renameSync", (from, to) => {
+		mock.method(fs, "renameSync", (from: fs.PathLike, to: fs.PathLike) => {
 			calls += 1;
 			if (calls < 3) {
 				throw lockError(calls === 1 ? "EBUSY" : "EPERM");
@@ -80,7 +80,7 @@ describe("writeFileAtomic", () => {
 
 describe("Schema editor save against a changed file", async () => {
 	const services = await createTestServices({ mode: "hitl" });
-	let http;
+	let http: TestHttp;
 	before(async () => {
 		http = await startHttp(createApp(services));
 	});
@@ -90,7 +90,7 @@ describe("Schema editor save against a changed file", async () => {
 	});
 	beforeEach(() => services.reset());
 
-	const withType = (name) => ({ ...TEST_SCHEMA, nodeTypes: [...TEST_SCHEMA.nodeTypes, { name, description: `${name} type.` }] });
+	const withType = (name: string) => ({ ...TEST_SCHEMA, nodeTypes: [...TEST_SCHEMA.nodeTypes, { name, description: `${name} type.` }] });
 
 	async function approveTypeSuggestion() {
 		services.llmProvider.nextResponse = records("NODE_CREATE|flow_x|Flow X|flow|||", "NODE_TYPE_SUGGESTION|flow|A business flow.|No type fits.");
