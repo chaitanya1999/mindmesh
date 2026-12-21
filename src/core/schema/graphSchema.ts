@@ -38,8 +38,8 @@ export interface PropertyField {
 export interface GraphSchemaFile {
 	nodeTypes?: SchemaTypeEntry[];
 	relationshipTypes?: SchemaTypeEntry[];
-	nodeProperties?: { fields?: PropertyField[] };
-	relationshipProperties?: { fields?: PropertyField[] };
+	nodeProperties?: { required?: string[]; optional?: string[]; fields?: PropertyField[] };
+	relationshipProperties?: { required?: string[]; optional?: string[]; fields?: PropertyField[] };
 	projectGuidance?: string | string[];
 	[key: string]: unknown;
 }

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,9 +10,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serverPath = path.join(__dirname, "..", "src", "apps", "mcp", "server.ts");
 const SMOKE_SOURCE_NAME = "mcp_smoke_test_node";
 const SMOKE_TARGET_NAME = "mcp_smoke_test_target";
-let createdHitlNoteId = null;
+let createdHitlNoteId: string | null = null;
 // stdout must carry only MCP protocol messages; anything else breaks strict clients.
-const nonJsonLines = [];
+const nonJsonLines: string[] = [];
 
 const child = spawn(process.execPath, [serverPath], {
 	stdio: ["pipe", "pipe", "pipe"],
@@ -21,9 +20,12 @@ const child = spawn(process.execPath, [serverPath], {
 
 let buffer = "";
 let nextId = 1;
-const pending = new Map();
+// The results of this raw JSON-RPC client are read field by field below, so they stay untyped.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type RpcResult = any;
+const pending = new Map<number, { resolve: (result: RpcResult) => void; reject: (error: Error) => void; method: string }>();
 
-function send(method, params = {}) {
+function send(method: string, params: object = {}): Promise<RpcResult> {
 	const id = nextId++;
 	const message = JSON.stringify({ jsonrpc: "2.0", id, method, params });
 	child.stdin.write(`${message}\n`);
@@ -54,7 +56,7 @@ child.stdout.on("data", (chunk) => {
 			continue;
 		}
 		if (message.id && pending.has(message.id)) {
-			const { resolve, reject, method } = pending.get(message.id);
+			const { resolve, reject, method } = pending.get(message.id)!;
 			pending.delete(message.id);
 			if (message.error) {
 				reject(new Error(`${method} failed: ${JSON.stringify(message.error)}`));
@@ -84,15 +86,15 @@ async function main() {
 		console.log("capabilities:", JSON.stringify(init.capabilities));
 		
 		const tools = await send("tools/list");
-		console.log("tools/list OK:", tools.tools.map((t) => t.name).join(", "));
+		console.log("tools/list OK:", tools.tools.map((t: { name: string }) => t.name).join(", "));
 		// "No scope" in the shape the ingest tools expect: "" or one empty value per scope dimension.
-		const scopeSchema = tools.tools.find((t) => t.name === "get_ingest_prompt")?.inputSchema?.properties?.scope;
+		const scopeSchema = tools.tools.find((t: { name: string }) => t.name === "get_ingest_prompt")?.inputSchema?.properties?.scope;
 		const noScope = scopeSchema?.type === "object" ? Object.fromEntries(Object.keys(scopeSchema.properties ?? {}).map((name) => [name, ""])) : "";
 		
 		const resources = await send("resources/list");
-		console.log("resources/list OK:", resources.resources.map((r) => r.uri).join(", "));
+		console.log("resources/list OK:", resources.resources.map((r: { uri: string }) => r.uri).join(", "));
 		
-		async function callTool(name, args) {
+		async function callTool(name: string, args: Record<string, unknown>) {
 			const result = await send("tools/call", { name, arguments: args });
 			if (result.isError) {
 				throw new Error(`${name} returned error: ${result.content?.[0]?.text ?? "no message"}`);
@@ -152,14 +154,14 @@ async function main() {
 		console.log("stdout OK: only MCP protocol messages");
 		console.log("\nALL SMOKE TESTS PASSED");
 	} catch (error) {
-		console.error("\nSMOKE TEST FAILED:", error.message);
+		console.error("\nSMOKE TEST FAILED:", error instanceof Error ? error.message : error);
 		process.exitCode = 1;
 	} finally {
 		child.kill();
 		try {
 			await cleanUp();
 		} catch (error) {
-			console.error("Smoke test cleanup failed:", error.message);
+			console.error("Smoke test cleanup failed:", error instanceof Error ? error.message : error);
 			process.exitCode = 1;
 		}
 		setTimeout(() => process.exit(process.exitCode ?? 0), 200);

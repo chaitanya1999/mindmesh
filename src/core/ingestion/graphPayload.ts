@@ -793,8 +793,9 @@ export interface ConstraintViolation {
 	record: object;
 }
 
+// Reads each constrained field by name, so it takes raw records as well as normalized ones.
 export function validatePropertyConstraints(
-	graphPayload: { nodes?: GraphNode[]; relations?: GraphRelation[] },
+	graphPayload: { nodes?: object[]; relations?: object[] },
 	schema: GraphSchemaFile,
 	{ strict = false }: { strict?: boolean } = {},
 ): { violations: ConstraintViolation[]; errors: string[] } {

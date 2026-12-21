@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload, parseGraphExtraction, validatePropertyConstraints } from "../src/core/ingestion/graphPayload.ts";
 import { resolveGraphPayload } from "../src/core/ingestion/graphResolution.ts";
 import { ChromaVectorStore } from "../src/adapters/chroma/chromaVectorStore.ts";
@@ -14,6 +13,13 @@ import { buildExtractionPrompt, loadPrompts } from "../src/core/prompts/promptRe
 import { formatExtractionGraphContext } from "../src/core/rag/graphContext.ts";
 import { buildOllamaMessages, extractOllamaText, OllamaProvider } from "../src/adapters/llm/ollamaProvider.ts";
 import { buildHubMessages, extractHubChatContent } from "../src/adapters/llm/hubChatProvider.ts";
+import type { Collection } from "chromadb";
+import type { DebugLogger, LlmProvider, TextRequest } from "../src/core/contracts/providers.ts";
+import type { GraphNode, GraphPayload, GraphRelation, GraphSlice, Proposal, StoredGraph } from "../src/core/contracts/records.ts";
+import type { GraphStore, VectorStore } from "../src/core/contracts/stores.ts";
+import type { AppliedGraph } from "../src/core/graph/graphWriteService.ts";
+import type { PendingProposal } from "../src/core/proposals/hitlService.ts";
+import { TEST_CHROMA_CONFIG } from "./helpers/memoryStores.ts";
 
 const customGraph = [
 	"NODE|booking_screen|Booking Screen|screen|Screen that captures booking details.",
@@ -74,12 +80,20 @@ const serviceGraphSchema = {
 };
 
 // Shape returned by Neo4jGraphStore.applyGraph().
-function storedFrom(graph) {
+function storedFrom(graph: { nodes?: GraphNode[]; relations?: GraphRelation[] }): StoredGraph {
 	return { nodes: graph.nodes ?? [], relations: graph.relations ?? [], deletedNodeIds: [], deletedRelationIds: [] };
 }
 
+// IngestionService over fake stores that implement only what each test reaches.
+function ingestionWith({ graphStore, vectorStore, ...options }: Omit<ConstructorParameters<typeof IngestionService>[0], "graphStore" | "vectorStore"> & {
+	graphStore: Partial<GraphStore>;
+	vectorStore: Partial<VectorStore>;
+}): IngestionService {
+	return new IngestionService({ ...options, graphStore: graphStore as GraphStore, vectorStore: vectorStore as VectorStore });
+}
+
 // HitlService around a bare IngestionService, for tests that build the ingestion service with fake stores.
-function hitlFor(ingestionService) {
+function hitlFor(ingestionService: IngestionService): HitlService {
 	return new HitlService({
 		ingestionService,
 		graphStore: ingestionService.graphStore,
@@ -88,11 +102,26 @@ function hitlFor(ingestionService) {
 	});
 }
 
-function assert(condition, message) {
+// Not an assertion signature: the fakes change captured values inside callbacks, which the checker cannot
+// see, so a passed check must not narrow them.
+function assert(condition: unknown, message: string): void {
 	if (!condition) {
 		throw new Error(message);
 	}
 }
+
+// The proposal an ingest stored; fails when the ingest applied the graph instead.
+function pendingOf(result: AppliedGraph | PendingProposal): PendingProposal {
+	if (!("hitlNote" in result)) {
+		throw new Error("The ingest should have stored a proposal.");
+	}
+	return result;
+}
+
+// An HTTP-style error as the services throw it.
+type HttpError = Error & { code?: string; status?: number; expose?: boolean };
+
+const quietLogger: DebugLogger = { enabled: false, path: null, log() {}, section() {}, json() {} };
 
 // JSON LLM extraction support was removed; tests focus on custom pipeline parsing.
 
@@ -233,8 +262,8 @@ assert(renderedPrompt.includes("there is one more Bob"), "Extraction prompt did 
 
 const extractionContext = formatExtractionGraphContext({
 	nodes: [
-		{ id: "node:bob", label: "Bob", name: "bob", type: "person", description: "" },
-		{ id: "node:alice", label: "Alice", name: "alice", type: "person", description: "" },
+		{ id: "node:bob", label: "Bob", name: "bob", type: "person", description: "", scope: [] },
+		{ id: "node:alice", label: "Alice", name: "alice", type: "person", description: "", scope: [] },
 	],
 	relations: [
 		{
@@ -244,6 +273,7 @@ const extractionContext = formatExtractionGraphContext({
 			relation: "manages",
 			information: "for the ABC project",
 			description: "",
+			scope: [],
 		},
 	],
 });
@@ -261,37 +291,50 @@ const ollamaMessages = buildOllamaMessages({ systemPrompt: "System instructions"
 assert(ollamaMessages[0].role === "system" && ollamaMessages[1].role === "user", "Ollama provider should preserve system/user messages in chat mode.");
 assert(extractOllamaText({ message: { content: "<think>hidden</think>hello" } }) === "hello", "Ollama provider should strip inline thinking markup from chat content.");
 const ollamaChatProvider = new OllamaProvider({ baseUrl: "http://localhost:11434/", model: "mistral", think: false, temperature: 0 });
-assert(ollamaChatProvider.buildRequestBody({ systemPrompt: "S", prompt: "P" }).messages.length === 2, "Ollama chat mode should build messages.");
+assert(ollamaChatProvider.buildRequestBody({ systemPrompt: "S", prompt: "P" }).messages?.length === 2, "Ollama chat mode should build messages.");
 
 const runtimePrompts = loadPrompts(getConfig());
 const serviceSchemaDir = await fs.mkdtemp(path.join(os.tmpdir(), "kg-schema-"));
 const serviceSchemaPath = path.join(serviceSchemaDir, "graphSchema.json");
 await fs.writeFile(serviceSchemaPath, `${JSON.stringify(serviceGraphSchema, null, "\t")}\n`, "utf8");
-const serviceGraphSchemaConfig = { path: serviceSchemaPath };
+const serviceGraphSchemaConfig = { ...serviceGraphSchema, path: serviceSchemaPath };
 // The fakes below describe the model's answer as an extraction (graph object) or as raw text; asTextLlm() turns
 // either into a text-only LLM provider (LlmProvider.generateText), so core parses the records as in production.
-function asTextLlm(fake) {
+type FakeRecord = Record<string, unknown>;
+interface FakeGraph {
+	nodes?: FakeRecord[];
+	relations?: FakeRecord[];
+	nodeDeletes?: FakeRecord[];
+	relationDeletes?: FakeRecord[];
+	schemaSuggestions?: unknown;
+}
+interface FakeModel {
+	extractGraph?(request: TextRequest): Promise<FakeGraph>;
+	extractGraphWithRawResponse?(request: TextRequest): Promise<{ rawResponse: string; graph?: FakeGraph }>;
+}
+function asTextLlm(fake: FakeModel): LlmProvider {
 	return {
 		async generateText(request) {
 			if (fake.extractGraphWithRawResponse) {
 				return (await fake.extractGraphWithRawResponse(request)).rawResponse;
 			}
-			const extraction = await fake.extractGraph(request);
-			const byName = (record) => ({ ...record, sourceId: record.sourceName ?? record.sourceId, targetId: record.targetName ?? record.targetId });
+			const extraction = await fake.extractGraph!(request);
+			const byName = (record: FakeRecord) => ({ ...record, sourceId: record.sourceName ?? record.sourceId, targetId: record.targetName ?? record.targetId });
+			// The fakes name records the way the model writes them (by name, without ids).
 			return formatGraphRecords({
 				...extraction,
 				relations: (extraction.relations ?? []).map(byName),
 				relationDeletes: (extraction.relationDeletes ?? []).map(byName),
-			});
+			} as Parameters<typeof formatGraphRecords>[0]);
 		},
 	};
 }
 
-let capturedVectorQuery = null;
-let capturedGraphExpansion = null;
-let capturedExtractionRequest = null;
-let indexedGraph = null;
-const service = new IngestionService({
+let capturedVectorQuery = null as { query: string; topK: number } | null;
+let capturedGraphExpansion = null as { nodeIds: string[]; depth: number } | null;
+let capturedExtractionRequest = null as TextRequest | null;
+let indexedGraph = null as GraphSlice | null;
+const service = ingestionWith({
 	llmProvider: asTextLlm({
 		async extractGraph(request) {
 			capturedExtractionRequest = request;
@@ -312,9 +355,10 @@ const service = new IngestionService({
 			capturedGraphExpansion = { nodeIds, depth };
 			return {
 				nodes: [
-					{ id: "node:bob", label: "Bob", name: "bob", type: "person", description: "Existing Bob." },
+					{ id: "node:bob", label: "Bob", name: "bob", type: "person", description: "Existing Bob.", scope: [], distance: 0 },
 				],
 				relations: [],
+				truncated: false,
 			};
 		},
 		async applyGraph(graph) {
@@ -350,8 +394,8 @@ assert(capturedExtractionRequest?.systemPrompt.includes("There is one more Bob."
 assert(capturedExtractionRequest?.prompt === "", "Ingestion extraction should render dynamic values into the extraction template.");
 assert(indexedGraph?.nodes?.[0]?.id === "node:bob_2", "Ingestion service did not index normalized stored graph.");
 
-let pendingContextExtractionRequest = null;
-const pendingContextService = new IngestionService({
+let pendingContextExtractionRequest = null as TextRequest | null;
+const pendingContextService = ingestionWith({
 	llmProvider: asTextLlm({
 		async extractGraph(request) {
 			pendingContextExtractionRequest = request;
@@ -367,7 +411,7 @@ const pendingContextService = new IngestionService({
 			return [];
 		},
 		async expandFromNodes() {
-			return { nodes: [], relations: [] };
+			return { nodes: [], relations: [], truncated: false };
 		},
 		async applyGraph(graph) {
 			return storedFrom(graph);
@@ -382,7 +426,10 @@ const pendingContextService = new IngestionService({
 			assert(topK === 2, "Pending HITL context should reuse ingestion context topK.");
 			return [{
 				id: "hitl:pending_sales_journey",
+				status: "pending",
 				userName: "Frontend User",
+				userInput: "",
+				createdAt: "",
 				llmResponse: [
 					"<start#$#$>",
 					"NODE_CREATE|sales_journey_flow|Sales Journey Flow|flow|||",
@@ -407,23 +454,23 @@ await hitlFor(pendingContextService).ingestText({ text: "Sales Journey Flow cont
 assert(pendingContextExtractionRequest?.systemPrompt.includes("Pending HITL context"), "Ingestion prompt should include pending HITL context.");
 assert(pendingContextExtractionRequest?.systemPrompt.includes("[node:sales_journey_flow] Sales Journey Flow"), "Pending HITL context should expose pending node IDs for reuse.");
 
-const deletedRelations = [];
-const deletedNodes = [];
-const deletedVectorRelations = [];
-const deletedVectorNodes = [];
-const deletedVectorRelationsForNodes = [];
+const deletedRelations: string[] = [];
+const deletedNodes: string[] = [];
+const deletedVectorRelations: string[] = [];
+const deletedVectorNodes: string[] = [];
+const deletedVectorRelationsForNodes: string[] = [];
 let mutationApplyCalls = 0;
-let mutationUpsertGraph = null;
-let mutationIndexedGraph = null;
-let mutationStoredNote = null;
-const mutationExtraction = {
+let mutationUpsertGraph = null as GraphPayload | null;
+let mutationIndexedGraph = null as GraphSlice | null;
+let mutationStoredNote = null as Proposal | null;
+const mutationExtraction: FakeGraph = {
 	nodes: [{ name: "new_screen", label: "New Screen", type: "screen", description: "Newly captured screen." }],
 	relations: [{ sourceName: "new_screen", targetName: "permit_api", relation: "uses", information: "during onboarding" }],
 	nodeDeletes: [{ name: "old_screen" }],
 	relationDeletes: [{ sourceName: "xyz_screen", targetName: "old_owner", relation: "owned_by" }],
 	schemaSuggestions: { nodeTypes: [], relationshipTypes: [] },
 };
-const mutationService = new IngestionService({
+const mutationService = ingestionWith({
 	llmProvider: asTextLlm({
 		async extractGraph() {
 			return structuredClone(mutationExtraction);
@@ -435,7 +482,7 @@ const mutationService = new IngestionService({
 			return ids.filter((id) => id === "node:permit_api");
 		},
 		async expandFromNodes() {
-			return { nodes: [], relations: [] };
+			return { nodes: [], relations: [], truncated: false };
 		},
 		async applyGraph(graph) {
 			mutationApplyCalls += 1;
@@ -469,7 +516,7 @@ const mutationService = new IngestionService({
 		},
 		async upsertHitlNote(note) {
 			mutationStoredNote = note;
-			return { id: note.id, document: note.llmResponse, metadata: { createdAt: note.createdAt } };
+			return { id: note.id, collection: "test", document: note.llmResponse, metadata: { createdAt: note.createdAt } };
 		},
 	},
 		prompts: {
@@ -484,7 +531,7 @@ const mutationService = new IngestionService({
 	},
 });
 // Auto mode never applies deletes; they become a HITL proposal.
-const autoDeleteResult = await hitlFor(mutationService).ingestText({ text: "Apply graph mutations.", source: "test" });
+const autoDeleteResult = pendingOf(await hitlFor(mutationService).ingestText({ text: "Apply graph mutations.", source: "test" }));
 assert(autoDeleteResult.status === "pending_hitl", "Auto mode must send a payload with deletes to HITL.");
 assert(autoDeleteResult.reviewReasons.some((reason) => reason.includes("node delete")) && autoDeleteResult.reviewReasons.some((reason) => reason.includes("relation delete")), "Auto-mode review reasons should name the deletes.");
 assert(mutationStoredNote?.llmResponse.includes("NODE_DELETE|old_screen"), "The forced proposal should keep the delete records.");
@@ -492,8 +539,8 @@ assert(deletedNodes.length === 0 && deletedRelations.length === 0 && mutationUps
 
 // Delete mechanics through the graph writer, the path HITL approval uses.
 const mutationResult = await hitlFor(mutationService).graphWriter.applyPayload(
-	normalizeGraphPayload(structuredClone(mutationExtraction), { schema: serviceGraphSchema }),
-	{ source: "test", debugLogger: { log() {} } },
+	normalizeGraphPayload(structuredClone(mutationExtraction) as Parameters<typeof normalizeGraphPayload>[0], { schema: serviceGraphSchema }),
+	{ debugLogger: quietLogger },
 );
 assert(deletedRelations.length === 1, "Ingestion service should delete extracted relation deletes.");
 assert(deletedNodes[0] === "node:old_screen", "Ingestion service should delete extracted node deletes.");
@@ -506,7 +553,7 @@ assert(mutationApplyCalls === 1, "Deletes and upserts must go to the graph store
 assert(deletedVectorRelationsForNodes.includes("node:old_screen"), "Relation vectors of a deleted node should be removed by their stored endpoints.");
 
 // A vector failure after the graph commit is reported as such, so the caller knows how to repair.
-const syncFailureService = new IngestionService({
+const syncFailureService = ingestionWith({
 	llmProvider: null,
 	graphStore: {
 		async getExistingNodeIds() {
@@ -523,17 +570,17 @@ const syncFailureService = new IngestionService({
 	},
 	prompts: runtimePrompts,
 });
-let syncFailure = null;
+let syncFailure = null as HttpError | null;
 try {
 	await hitlFor(syncFailureService).graphWriter.applyPayload(
 		normalizeGraphPayload(extractCustomGraph("NODE_CREATE|sync_screen|Sync Screen|screen|||"), { schema }),
-		{ source: "test", debugLogger: { log() {} } },
+		{ debugLogger: quietLogger },
 	);
 } catch (error) {
-	syncFailure = error;
+	syncFailure = error as HttpError;
 }
 assert(syncFailure?.code === "VECTOR_SYNC_FAILED" && syncFailure.status === 503 && syncFailure.expose === true, "A vector failure after commit should be a VECTOR_SYNC_FAILED error shown to the user.");
-assert(syncFailure.message.includes("Graph changes were saved") && syncFailure.message.includes("chroma down") && syncFailure.message.includes("kg:reindex-vectors"), "The vector sync error should say the graph was saved, why sync failed, and how to repair.");
+assert(syncFailure?.message.includes("Graph changes were saved") && syncFailure.message.includes("chroma down") && syncFailure.message.includes("kg:reindex-vectors"), "The vector sync error should say the graph was saved, why sync failed, and how to repair.");
 
 // Config placeholders are replaced inside parsed string values, so special characters survive intact.
 const placeholderConfig = {
@@ -550,8 +597,14 @@ const placeholderValues = {
 	LOG_ENABLED: true,
 	TOP_K: 5,
 };
-const unresolvedPlaceholders = new Set();
-const resolvedConfig = applyPlaceholders(placeholderConfig, placeholderValues, unresolvedPlaceholders);
+const unresolvedPlaceholders = new Set<string>();
+const resolvedConfig = applyPlaceholders(placeholderConfig, placeholderValues, unresolvedPlaceholders) as {
+	graph: { neo4j: { password: string; uri: string } };
+	logging: { directory: string; enabled: unknown };
+	rag: { topK: unknown };
+	list: string[];
+	unused: string;
+};
 assert(resolvedConfig.graph.neo4j.password === "a\"b\\c", "Quotes and backslashes in a replacement must be kept exactly.");
 assert(resolvedConfig.logging.directory === "C:\\new\\temp\\mindmesh", "A Windows path must not be turned into escape sequences.");
 assert(resolvedConfig.graph.neo4j.uri === "bolt://localhost:7687", "A placeholder inside a longer string should be replaced.");
@@ -563,20 +616,20 @@ assert(placeholderConfig.graph.neo4j.password === "{{NEO4J_PASSWORD}}", "applyPl
 const replacementsDir = await fs.mkdtemp(path.join(os.tmpdir(), "kg-replacements-"));
 const brokenReplacementsPath = path.join(replacementsDir, "broken.json");
 await fs.writeFile(brokenReplacementsPath, "{ \"NEO4J_PASSWORD\": ", "utf8");
-let brokenReplacementsError = null;
+let brokenReplacementsError = null as Error | null;
 try {
 	readReplacementsFile(brokenReplacementsPath);
 } catch (error) {
-	brokenReplacementsError = error;
+	brokenReplacementsError = error as Error;
 }
 assert(brokenReplacementsError?.message.includes("broken.json"), "A broken replacements file must fail loudly and name the file.");
 const arrayReplacementsPath = path.join(replacementsDir, "array.json");
 await fs.writeFile(arrayReplacementsPath, "[1, 2]", "utf8");
-let arrayReplacementsError = null;
+let arrayReplacementsError = null as Error | null;
 try {
 	readReplacementsFile(arrayReplacementsPath);
 } catch (error) {
-	arrayReplacementsError = error;
+	arrayReplacementsError = error as Error;
 }
 assert(arrayReplacementsError?.message.includes("must contain a JSON object"), "A replacements file that is not an object must be rejected.");
 assert(Object.keys(readReplacementsFile(path.join(replacementsDir, "missing.json"))).length === 0, "A missing replacements file is allowed.");
@@ -589,9 +642,10 @@ const fakeHitlRecords = [
 	{ id: "hitl:d", createdAt: "2026-10-04T00:00:00.000Z" },
 	{ id: "hitl:b", createdAt: "2026-10-02T00:00:00.000Z" },
 ];
-const listingStore = new ChromaVectorStore({ path: "http://localhost:1", hitlCollection: "unused" });
+const listingStore = new ChromaVectorStore({ ...TEST_CHROMA_CONFIG, path: "http://localhost:1", hitlCollection: "unused" });
+// Only get() is reached; the cast stands in for the rest of a Chroma collection.
 listingStore.getHitlCollection = async () => ({
-	async get({ ids, include } = {}) {
+	async get({ ids, include }: { ids?: string[]; include?: unknown } = {}) {
 		const records = ids ? fakeHitlRecords.filter((record) => ids.includes(record.id)) : fakeHitlRecords;
 		return {
 			ids: records.map((record) => record.id),
@@ -599,7 +653,7 @@ listingStore.getHitlCollection = async () => ({
 			documents: include ? undefined : records.map((record) => `Human input:\n${record.id}\n\nLLM proposed graph mutations:\n`),
 		};
 	},
-});
+}) as unknown as Collection;
 const oldestPage = await listingStore.listHitlNotePage({ limit: 2 });
 assert(oldestPage.notes.map((note) => note.id).join(",") === "hitl:a,hitl:b", "The HITL list should show the oldest notes overall, not the first ones Chroma returns.");
 assert(oldestPage.total === 4, "The HITL list should report the total number of pending notes.");
@@ -608,9 +662,9 @@ assert(newestNotes.map((note) => note.id).join(",") === "hitl:d,hitl:c", "order:
 assert((await listingStore.listHitlNotes({ limit: 0 })).length === 4, "limit 0 should return every pending note.");
 
 // Auto mode applies only clean creates and updates; review signals force HITL.
-function autoModeService(extraction, existingNodeIds = []) {
-	const calls = { stored: null, applied: null };
-	const autoService = new IngestionService({
+function autoModeService(extraction: FakeGraph, existingNodeIds: string[] = []) {
+	const calls = { stored: null as Proposal | null, applied: null as GraphPayload | null };
+	const autoService = ingestionWith({
 		llmProvider: asTextLlm({
 			async extractGraph() {
 				return structuredClone(extraction);
@@ -621,7 +675,7 @@ function autoModeService(extraction, existingNodeIds = []) {
 				return ids.filter((id) => existingNodeIds.includes(id));
 			},
 			async expandFromNodes() {
-				return { nodes: [], relations: [] };
+				return { nodes: [], relations: [], truncated: false };
 			},
 			async applyGraph(graph) {
 				calls.applied = graph;
@@ -635,7 +689,7 @@ function autoModeService(extraction, existingNodeIds = []) {
 			async upsertGraphIndex() {},
 			async upsertHitlNote(note) {
 				calls.stored = note;
-				return { id: note.id, document: note.llmResponse, metadata: { createdAt: note.createdAt } };
+				return { id: note.id, collection: "test", document: note.llmResponse, metadata: { createdAt: note.createdAt } };
 			},
 		},
 		prompts: {
@@ -652,7 +706,7 @@ const ambiguousAuto = autoModeService({
 	nodes: [{ name: "alice", label: "Alice", type: "person", description: "", metadata: "AMBIGUITY:multiple users match" }],
 	relations: [],
 });
-const ambiguousAutoResult = await hitlFor(ambiguousAuto.autoService).ingestText({ text: "Alice joined.", source: "test" });
+const ambiguousAutoResult = pendingOf(await hitlFor(ambiguousAuto.autoService).ingestText({ text: "Alice joined.", source: "test" }));
 assert(ambiguousAutoResult.status === "pending_hitl" && ambiguousAuto.calls.applied === null, "Auto mode must send an ambiguity to HITL.");
 assert(ambiguousAutoResult.reviewReasons.some((reason) => reason.includes("ambiguity")), "Review reasons should name the ambiguity.");
 
@@ -660,7 +714,7 @@ const contradictionAuto = autoModeService({
 	nodes: [],
 	relations: [{ sourceName: "xyz_screen", targetName: "permit_api", relation: "uses", operation: "update", metadata: "CONTRADICTION:existing graph differs" }],
 }, ["node:xyz_screen", "node:permit_api"]);
-const contradictionAutoResult = await hitlFor(contradictionAuto.autoService).ingestText({ text: "XYZ does not use the permit API.", source: "test" });
+const contradictionAutoResult = pendingOf(await hitlFor(contradictionAuto.autoService).ingestText({ text: "XYZ does not use the permit API.", source: "test" }));
 assert(contradictionAutoResult.status === "pending_hitl" && contradictionAuto.calls.applied === null, "Auto mode must send a contradiction to HITL.");
 assert(contradictionAutoResult.reviewReasons.some((reason) => reason.includes("contradiction")), "Review reasons should name the contradiction.");
 
@@ -668,7 +722,7 @@ const convertedCreateAuto = autoModeService({
 	nodes: [{ name: "xyz_screen", label: "XYZ Screen", type: "screen", description: "Guessed description.", operation: "create" }],
 	relations: [],
 }, ["node:xyz_screen"]);
-const convertedCreateAutoResult = await hitlFor(convertedCreateAuto.autoService).ingestText({ text: "XYZ screen exists.", source: "test" });
+const convertedCreateAutoResult = pendingOf(await hitlFor(convertedCreateAuto.autoService).ingestText({ text: "XYZ screen exists.", source: "test" }));
 assert(convertedCreateAutoResult.status === "pending_hitl" && convertedCreateAuto.calls.applied === null, "Auto mode must not apply a create for a node that already exists.");
 
 const cleanUpdateAuto = autoModeService({
@@ -676,12 +730,12 @@ const cleanUpdateAuto = autoModeService({
 	relations: [{ sourceName: "xyz_screen", targetName: "permit_api", relation: "uses", operation: "create" }],
 }, ["node:xyz_screen", "node:permit_api"]);
 const cleanUpdateAutoResult = await hitlFor(cleanUpdateAuto.autoService).ingestText({ text: "XYZ screen uses the permit API.", source: "test" });
-assert(cleanUpdateAutoResult.status !== "pending_hitl" && cleanUpdateAuto.calls.stored === null, "Auto mode should apply clean creates and updates.");
+assert(!("hitlNote" in cleanUpdateAutoResult) && cleanUpdateAuto.calls.stored === null, "Auto mode should apply clean creates and updates.");
 assert(cleanUpdateAuto.calls.applied?.nodes?.[0]?.id === "node:xyz_screen" && cleanUpdateAuto.calls.applied?.relations?.length === 1, "Clean auto-mode updates should reach the graph.");
 
-let hitlStoredNote = null;
+let hitlStoredNote = null as Proposal | null;
 let hitlGraphTouched = false;
-const hitlService = new IngestionService({
+const hitlService = ingestionWith({
 	llmProvider: asTextLlm({
 		async extractGraphWithRawResponse() {
 			return {
@@ -699,7 +753,7 @@ const hitlService = new IngestionService({
 			return [];
 		},
 		async expandFromNodes() {
-			return { nodes: [], relations: [] };
+			return { nodes: [], relations: [], truncated: false };
 		},
 		async applyGraph() {
 			hitlGraphTouched = true;
@@ -712,7 +766,7 @@ const hitlService = new IngestionService({
 		},
 		async upsertHitlNote(note) {
 			hitlStoredNote = note;
-			return { id: note.id, document: note.llmResponse, metadata: { createdAt: note.createdAt } };
+			return { id: note.id, collection: "test", document: note.llmResponse, metadata: { createdAt: note.createdAt } };
 		},
 	},
 		prompts: {
@@ -728,16 +782,16 @@ const hitlService = new IngestionService({
 		contextDepth: 1,
 	},
 });
-const hitlResult = await hitlFor(hitlService).ingestText({ text: "Draft screen exists.", source: "test", userName: "Frontend User" });
+const hitlResult = pendingOf(await hitlFor(hitlService).ingestText({ text: "Draft screen exists.", source: "test", userName: "Frontend User" }));
 assert(hitlResult.status === "pending_hitl", "HITL ingestion should return a pending status.");
 assert(hitlStoredNote?.userName === "Frontend User", "HITL ingestion should store the request user name.");
 assert(hitlStoredNote?.userInput === "Draft screen exists.", "HITL ingestion should store the human input.");
 assert(hitlStoredNote?.llmResponse.includes("NODE_CREATE|draft_screen"), "HITL ingestion should store the raw LLM response.");
 assert(hitlGraphTouched === false, "HITL ingestion should not apply graph mutations immediately.");
 
-let forcedHitlStoredNote = null;
+let forcedHitlStoredNote = null as Proposal | null;
 let forcedHitlGraphTouched = false;
-const forcedHitlService = new IngestionService({
+const forcedHitlService = ingestionWith({
 	llmProvider: asTextLlm({
 		async extractGraph() {
 			return {
@@ -752,7 +806,7 @@ const forcedHitlService = new IngestionService({
 			return [];
 		},
 		async expandFromNodes() {
-			return { nodes: [], relations: [] };
+			return { nodes: [], relations: [], truncated: false };
 		},
 		async applyGraph() {
 			forcedHitlGraphTouched = true;
@@ -765,7 +819,7 @@ const forcedHitlService = new IngestionService({
 		},
 		async upsertHitlNote(note) {
 			forcedHitlStoredNote = note;
-			return { id: note.id, document: note.llmResponse, metadata: { createdAt: note.createdAt } };
+			return { id: note.id, collection: "test", document: note.llmResponse, metadata: { createdAt: note.createdAt } };
 		},
 	},
 		prompts: {
@@ -780,15 +834,15 @@ const forcedHitlService = new IngestionService({
 		contextDepth: 1,
 	},
 });
-const forcedHitlResult = await hitlFor(forcedHitlService).ingestText({ text: "Mystery box imagines Permit API.", source: "test" });
+const forcedHitlResult = pendingOf(await hitlFor(forcedHitlService).ingestText({ text: "Mystery box imagines Permit API.", source: "test" }));
 assert(forcedHitlResult.status === "pending_hitl", "Schema violations should force HITL even when ingestion mode is auto.");
 assert(forcedHitlResult.schemaViolations.length >= 2, "Forced HITL result should expose schema violations.");
 assert(forcedHitlResult.schemaSuggestions.nodeTypes.some((entry) => entry.name === "hallucinated_widget"), "Unknown node type should be captured as a schema suggestion.");
 assert(forcedHitlStoredNote?.llmResponse.includes("hallucinated_widget"), "Forced HITL should store the violating payload for review.");
 assert(forcedHitlGraphTouched === false, "Forced HITL should not apply graph mutations.");
 
-let duplicatePendingHitlStoredNote = null;
-const duplicatePendingHitlService = new IngestionService({
+let duplicatePendingHitlStoredNote = null as Proposal | null;
+const duplicatePendingHitlService = ingestionWith({
 	llmProvider: asTextLlm({
 		async extractGraphWithRawResponse() {
 			return {
@@ -817,7 +871,7 @@ const duplicatePendingHitlService = new IngestionService({
 			return [];
 		},
 		async expandFromNodes() {
-			return { nodes: [], relations: [] };
+			return { nodes: [], relations: [], truncated: false };
 		},
 		async applyGraph() {
 			throw new Error("HITL duplicate guard test should not touch graph DB.");
@@ -830,7 +884,10 @@ const duplicatePendingHitlService = new IngestionService({
 		async queryHitlNotes() {
 			return [{
 				id: "hitl:pending_sales_journey",
+				status: "pending",
 				userName: "Frontend User",
+				userInput: "",
+				createdAt: "",
 				llmResponse: [
 					"<start#$#$>",
 					"NODE_CREATE|sales_journey_flow|Sales Journey Flow|screen|||",
@@ -840,7 +897,7 @@ const duplicatePendingHitlService = new IngestionService({
 		},
 		async upsertHitlNote(note) {
 			duplicatePendingHitlStoredNote = note;
-			return { id: note.id, document: note.llmResponse, metadata: { createdAt: note.createdAt } };
+			return { id: note.id, collection: "test", document: note.llmResponse, metadata: { createdAt: note.createdAt } };
 		},
 	},
 		prompts: {
@@ -861,7 +918,7 @@ assert(!duplicatePendingHitlStoredNote?.llmResponse.includes("NODE_CREATE|sales_
 assert(duplicatePendingHitlStoredNote?.llmResponse.includes("NODE_CREATE|apple_stage"), "New nodes should remain creates after pending duplicate reconciliation.");
 
 // Graph-aware checks: existing endpoints are references, missing ones are violations.
-const resolverGraphStore = {
+const resolverGraphStore: Pick<GraphStore, "getExistingNodeIds"> = {
 	async getExistingNodeIds(ids) {
 		return ids.filter((id) => id === "node:booking_screen" || id === "node:permit_api");
 	},
@@ -890,7 +947,7 @@ assert(countReviewSignals(existingCreateResolution.graphPayload).ambiguityCount 
 assert(formatGraphRecords(existingCreateResolution.graphPayload).includes("NODE_UPDATE|booking_screen|Booking Screen|screen|New detail.||AMBIGUITY:"), "The stored proposal should show the converted update and its signal.");
 
 let rejectedApplyTouchedGraph = false;
-const applyGuardService = new IngestionService({
+const applyGuardService = ingestionWith({
 	llmProvider: null,
 	graphStore: {
 		...resolverGraphStore,
@@ -904,15 +961,16 @@ const applyGuardService = new IngestionService({
 });
 let applyRejected = false;
 try {
-	await hitlFor(applyGuardService).graphWriter.applyPayload(typoPayload, { source: "test", debugLogger: { log() {} } });
+	await hitlFor(applyGuardService).graphWriter.applyPayload(typoPayload, { debugLogger: quietLogger });
 } catch (error) {
-	applyRejected = error.status === 400 && error.message.includes("does not exist");
+	const httpError = error as HttpError;
+	applyRejected = httpError.status === 400 && httpError.message.includes("does not exist");
 }
 assert(applyRejected, "The graph writer must reject a relation to a missing node.");
 assert(rejectedApplyTouchedGraph === false, "A rejected apply must not touch the graph.");
 
 const failingLogDir = await fs.mkdtemp(path.join(os.tmpdir(), "kg-ingest-debug-"));
-const failingService = new IngestionService({
+const failingService = ingestionWith({
 	llmProvider: asTextLlm({
 		async extractGraph() {
 			return {
@@ -926,7 +984,7 @@ const failingService = new IngestionService({
 			return [];
 		},
 		async expandFromNodes() {
-			return { nodes: [], relations: [] };
+			return { nodes: [], relations: [], truncated: false };
 		},
 		async applyGraph(graph) {
 			return storedFrom(graph);
@@ -970,7 +1028,7 @@ assert(failureLogged, "Ingestion service should write debug log details when ing
 let invalidFailed = false;
 try {
 	const invalidPayload = extractCustomGraph("not json");
-	invalidFailed = invalidPayload.warnings?.some((warning) => warning.includes("did not contain graph mutation records"));
+	invalidFailed = invalidPayload.warnings?.some((warning) => warning.includes("did not contain graph mutation records")) ?? false;
 } catch {
 	invalidFailed = true;
 }
