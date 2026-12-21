@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { getConfig, describeRuntime } from "../../core/config.ts";
 import { readInput } from "./readInput.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
@@ -12,7 +11,7 @@ async function main() {
 		prompt: "Question: ",
 	});
 	const config = getConfig();
-	const services = await createMindMesh(config, { llmProviderName: input.options.provider });
+	const services = await createMindMesh(config, { llmProviderName: input.options.provider ?? undefined });
 
 	try {
 		const result = await services.ragService.answer({ query: input.text, source: input.source, scope: input.options.scope || "" });
@@ -22,7 +21,7 @@ async function main() {
 			...describeRuntime(config),
 			llmProvider: input.options.provider || config.llm.provider,
 			inputSource: input.source,
-			topK: config.rag.topK,
+			topK: config.rag?.topK,
 			depth: result.depth,
 			entryNodes: result.entryNodes.map((node) => ({
 				id: node.id,
@@ -41,8 +40,8 @@ async function main() {
 	}
 }
 
-main().catch((error) => {
+main().catch((error: unknown) => {
 	console.error("MindMesh ask failed.");
-	console.error(error.message);
+	console.error(error instanceof Error ? error.message : String(error));
 	process.exit(1);
 });

@@ -1,16 +1,24 @@
-// @ts-nocheck
 import { getConfig, describeRuntime } from "../../core/config.ts";
 import { createGraphStore } from "../../adapters/neo4j/providerFactory.ts";
 import { createVectorStore } from "../../adapters/chroma/providerFactory.ts";
 
-async function runCheck(name, check) {
+// The Neo4j and Chroma stores each have a write/read smoke test outside the store contracts.
+function smokeTest(store: object, name: string): Promise<unknown> {
+	const { smokeTest: run } = store as { smokeTest?: () => Promise<unknown> };
+	if (typeof run !== "function") {
+		throw new Error(`The configured ${name} store has no smoke test.`);
+	}
+	return run.call(store);
+}
+
+async function runCheck(name: string, check: () => Promise<unknown>): Promise<boolean> {
 	try {
 		await check();
 		console.log(`[PASS] ${name}`);
 		return true;
 	} catch (error) {
 		console.log(`[FAIL] ${name}`);
-		console.log(`       ${error.message}`);
+		console.log(`       ${error instanceof Error ? error.message : String(error)}`);
 		return false;
 	}
 }
@@ -25,11 +33,11 @@ async function main() {
 	console.log("");
 
 	try {
-		const results = [];
+		const results: boolean[] = [];
 		results.push(await runCheck("Neo4j connectivity", () => graphStore.verifyConnectivity()));
-		results.push(await runCheck("Neo4j write/read/delete smoke test", () => graphStore.smokeTest()));
+		results.push(await runCheck("Neo4j write/read/delete smoke test", () => smokeTest(graphStore, "graph")));
 		results.push(await runCheck("Chroma connectivity", () => vectorStore.verifyConnectivity()));
-		results.push(await runCheck("Chroma collection add/query smoke test", () => vectorStore.smokeTest()));
+		results.push(await runCheck("Chroma collection add/query smoke test", () => smokeTest(vectorStore, "vector")));
 
 		if (results.some((result) => !result)) {
 			process.exitCode = 1;
@@ -39,8 +47,8 @@ async function main() {
 	}
 }
 
-main().catch((error) => {
+main().catch((error: unknown) => {
 	console.error("MindMesh database test failed.");
-	console.error(error.message);
+	console.error(error instanceof Error ? error.message : String(error));
 	process.exit(1);
 });

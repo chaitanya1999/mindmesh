@@ -1,8 +1,13 @@
-// @ts-nocheck
 import { getConfig, describeRuntime } from "../../core/config.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
 
-function parseArgs(argv) {
+// The Chroma store's own maintenance methods (outside the store contracts; this CLI runs only with Chroma).
+interface ChromaMaintenance {
+	deleteOtherDatabases(): Promise<{ deletedDatabases: string[]; emptiedCollections: string[] }>;
+	resetServer(): Promise<unknown>;
+}
+
+function parseArgs(argv: string[]): { yes: boolean; reset: boolean; deleteDatabases: boolean } {
 	return {
 		yes: argv.includes("--yes"),
 		reset: argv.includes("--reset"),
@@ -39,11 +44,12 @@ async function main() {
 	}
 
 	const services = await createMindMesh(config, { withLlm: false });
-	const { tenant, database } = config.vector.chroma;
+	const { tenant, database } = config.vector.chroma ?? {};
+	const chroma = services.vectorStore as typeof services.vectorStore & ChromaMaintenance;
 
 	try {
 		if (options.deleteDatabases) {
-			const { deletedDatabases, emptiedCollections } = await services.vectorStore.deleteOtherDatabases();
+			const { deletedDatabases, emptiedCollections } = await chroma.deleteOtherDatabases();
 			deletedDatabases.forEach((name) => console.log(`Deleted database ${tenant}/${name}`));
 			emptiedCollections.forEach((name) => console.log(`Deleted collection ${tenant}/${database}/${name}`));
 			console.log(`Chroma databases cleared for tenant ${tenant}. Kept/recreated ${database}.`);
@@ -51,7 +57,7 @@ async function main() {
 		}
 
 		if (options.reset) {
-			await services.vectorStore.resetServer();
+			await chroma.resetServer();
 			console.log("Chroma reset complete.");
 			console.log(`Ensured ${tenant}/${database} exists for the application.`);
 			return;
@@ -68,8 +74,8 @@ async function main() {
 	}
 }
 
-main().catch((error) => {
+main().catch((error: unknown) => {
 	console.error("MindMesh Chroma clear failed.");
-	console.error(error.message);
+	console.error(error instanceof Error ? error.message : String(error));
 	process.exit(1);
 });

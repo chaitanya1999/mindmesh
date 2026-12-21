@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// @ts-nocheck
 // Sets the admin panel password: stores only its scrypt hash in config.json (`admin.passwordHash`).
 // Usage: npm run kg:admin:password            (asks twice, input hidden)
 //        ... -- --stdin                        (reads the password from the first line of stdin)
@@ -12,12 +11,12 @@ import { hashPassword, MIN_PASSWORD_LENGTH } from "../../core/admin/adminAuth.ts
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-function argValue(argv, name) {
+function argValue(argv: string[], name: string): string | null {
 	const index = argv.indexOf(name);
-	return index === -1 ? null : argv[index + 1];
+	return index === -1 ? null : argv[index + 1] ?? null;
 }
 
-function readStdinLine() {
+function readStdinLine(): Promise<string> {
 	return new Promise((resolve) => {
 		const rl = readline.createInterface({ input: process.stdin });
 		rl.once("line", (line) => {
@@ -30,7 +29,7 @@ function readStdinLine() {
 }
 
 // Reads one line without echoing it (shows * per character).
-function askHidden(question) {
+function askHidden(question: string): Promise<string> {
 	return new Promise((resolve, reject) => {
 		const input = process.stdin;
 		if (!input.isTTY) {
@@ -42,7 +41,7 @@ function askHidden(question) {
 		input.setRawMode(true);
 		input.resume();
 		input.setEncoding("utf8");
-		const onData = (chunk) => {
+		const onData = (chunk: string): void => {
 			for (const char of chunk) {
 				if (char === "\r" || char === "\n") {
 					input.setRawMode(false);
@@ -73,7 +72,7 @@ function askHidden(question) {
 }
 
 // Writes admin.passwordHash into the raw config file, keeping placeholders, indentation, and line endings.
-function writePasswordHash(configPath, passwordHash) {
+function writePasswordHash(configPath: string, passwordHash: string): void {
 	const raw = fs.readFileSync(configPath, "utf8");
 	const eol = raw.includes("\r\n") ? "\r\n" : "\n";
 	const indent = /\n([ \t]+)"/.exec(raw)?.[1] ?? "\t";
@@ -89,7 +88,7 @@ async function main() {
 		throw new Error(`Config file not found: ${configPath}. Copy config.example.json to config.json first.`);
 	}
 
-	let password;
+	let password: string;
 	if (argv.includes("--stdin")) {
 		// Only the line break is stripped: the login compares the password exactly, spaces included.
 		password = (await readStdinLine()).replace(/\r$/, "");
@@ -105,7 +104,7 @@ async function main() {
 	console.log(`Admin password set in ${configPath} (only its hash is stored). Restart the web server to use it.`);
 }
 
-main().catch((error) => {
-	console.error(error.message);
+main().catch((error: unknown) => {
+	console.error(error instanceof Error ? error.message : String(error));
 	process.exit(1);
 });

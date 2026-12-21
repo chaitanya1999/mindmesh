@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { getConfig, describeRuntime } from "../../core/config.ts";
 import { parseArgs } from "./readInput.ts";
 import { createLlmProvider } from "../../adapters/llm/providerFactory.ts";
@@ -8,14 +7,14 @@ import { extractGraph } from "../../core/llm/llmRequests.ts";
 
 const SAMPLE_TEXT = "Booking Screen uses Permit Verification API. Permit Verification API validates customer permits during onboarding.";
 
-async function runCheck(name, check) {
+async function runCheck<Result>(name: string, check: () => Promise<Result>): Promise<Result | null> {
 	try {
 		const result = await check();
 		console.log(`[PASS] ${name}`);
 		return result;
 	} catch (error) {
 		console.log(`[FAIL] ${name}`);
-		console.log(`       ${error.message}`);
+		console.log(`       ${error instanceof Error ? error.message : String(error)}`);
 		process.exitCode = 1;
 		return null;
 	}
@@ -25,7 +24,7 @@ async function main() {
 	const args = parseArgs(process.argv.slice(2));
 	const config = getConfig();
 	const providerName = args.provider || config.llm.provider;
-	const llmProvider = await createLlmProvider(config, providerName);
+	const llmProvider = await createLlmProvider(config, providerName ?? undefined);
 	const prompts = loadPrompts(config);
 
 	console.log("MindMesh LLM provider test");
@@ -73,8 +72,8 @@ async function main() {
 	}
 }
 
-main().catch((error) => {
+main().catch((error: unknown) => {
 	console.error("MindMesh LLM test failed.");
-	console.error(error.message);
+	console.error(error instanceof Error ? error.message : String(error));
 	process.exit(1);
 });
