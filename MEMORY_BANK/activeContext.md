@@ -15,9 +15,9 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-None. Modularize the backend is done on branch `refactor/modularize` and waits for owner review and merge. Next on the roadmap: Split `App()` into hooks and pages (only if Preact stays), or Phase 2.
+None. Next on the roadmap: Split `App()` into hooks and pages (only if Preact stays), or Phase 2.
 
-## Last Completed (2026-12-22, branch `refactor/modularize`, not merged yet)
+## Last Completed (2026-12-22, branch `refactor/modularize`, merged into `master`)
 
 Modularize the backend (roadmap Phase 1, step 3). Approved by the owner 2026-12-22: split by job, not by line count.
 
@@ -203,7 +203,8 @@ Earlier (2026-10-11, pushed): review bugs 1, 2, 5, 6, the Neo4j 5.23+ cleanup, t
 - After pulling on the other machine, restart the MCP server in the agent's IDE so the agent sees the new tools; agent setups or saved prompts naming the old tools need the new names.
 - The client-side parser `lib/hitlProposal.js` can now be replaced by the server's `records` (review finding F; roadmap: Split `App()`).
 - After the TypeScript merge: restart the web server and the MCP server (they run `.ts` files now); MCP clients start it with `npm run --silent --prefix <repo> kg:mcp`.
-- Merge `refactor/modularize` into `master` after owner review (9 commits from `6b319a1`), then restart the web server and the MCP server so they load the moved files.
+- After the modularize merge: restart the web server and the MCP server so they load the moved files.
+- Test coverage (2026-12-22, `node --test --experimental-test-coverage`, test files excluded): 87.8% of lines and 73.4% of branches in the files the tests load; about 75% of the backend counting the files they never load (`neo4jGraphStore.ts` / `neo4jRecords.ts`, checked only live by `kg:test-db` and the MCP smoke test; the CLIs; the Gemini providers). Weak spots: `kgJobsService.ts` 35%, the hub and custom HTTP providers 31-53%, MCP `resources.ts` 57%.
 - If a relation references a node that exists only in another pending proposal, with no node record in its own payload, approval fails until that other proposal is approved (no ordering across proposals).
 - The HITL preview does not show `relationEndpoint` violations; they appear as the `AMBIGUITY:` signal on the card and as the approve error.
 - `NODE_UPDATE` for a node that does not exist still creates it (operations as enforced checks is still open).
