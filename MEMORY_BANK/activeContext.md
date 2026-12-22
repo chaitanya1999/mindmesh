@@ -15,7 +15,22 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-None. Next on the roadmap: Modularize the backend.
+Modularize the backend (roadmap Phase 1, step 3). Approved by the owner 2026-12-22: split by job, not by line count.
+
+- Goal: no backend file mixes unrelated jobs. Files whose parts belong together stay whole even when long (`HitlService` ~750 lines, `neo4jGraphStore.ts` ~940, `graphPayload.ts` ~450 are acceptable). No behavior change.
+- Branch: `refactor/modularize`, one commit per step; merge after owner review.
+- Plan:
+  1. `test/testParser.ts` -> named `node:test` files by its sections (`recordSyntax`, `graphRules`, `ingestion`, `autoMode`, `graphWrite`, `config`, `chromaProposals`, `fieldGuidance`; final grouping after reading it); delete the script and `kg:test-parser`.
+  2. `src/core/ingestion/graphPayload.ts` -> `graphPayload.ts` (types, `normalizeGraphPayload()`), `recordSyntax.ts` (pipe format both ways), `propertyConstraints.ts`. Merge the duplicated id helpers (`graphNameFromId` x5, `stableHash` / `labelFromName` x2) into one module (for example `src/core/graph/graphIds.ts`), after checking the copies are identical.
+  3. `src/core/proposals/hitlService.ts`: the class stays; move out `proposalPreview.ts` (pending overlay, `buildTriplets`), `proposalSummary.ts` (list items, counts, filter, `proposalRecords`), `manualRecords.ts` (form input -> records).
+  4. `src/apps/mcp/server.ts` -> `server.ts`, `instructions.ts`, `toolSupport.ts`, `tools/graphTools.ts`, `tools/proposalTools.ts`, `tools/ingestTools.ts`, `resources.ts`.
+  5. `src/apps/api/server.ts` -> move out `uploads.ts`, `hitlRoutes.ts`, `graphRoutes.ts` (`adminRoutes.ts` is the pattern).
+  6. `src/adapters/neo4j/neo4jGraphStore.ts`: one class; move record conversion and scope Cypher snippets to `neo4jRecords.ts`; group methods into sections.
+  - Not now: `chromaVectorStore.ts` (Phase 2, Move HITL proposals out of Chroma, rewrites its proposal part).
+- Files: the above, plus `package.json` (step 1), README (Commands, Important Files), codeMap, `docs/architecture.md`, CLAUDE.md (`kg:test-parser`), roadmap.
+- Checks after every step: `npm run typecheck`, `npm test` (same test count, or more for step 1), `npm run kg:web:build`, both servers import. At the end: MCP tool list and API routes unchanged, port-3100 server check, live `node test/mcpSmokeTest.ts`.
+- Done when: the six steps are committed, all checks pass, docs updated.
+- Progress: step 1 done (2026-12-22). `test/testParser.ts` became 10 files: `recordSyntax`, `graphPayload`, `graphResolution`, `fieldGuidance`, `llmProviders`, `config`, `chromaProposals`, `ingestion`, `autoMode`, `graphWrite` (`.test.ts`), with the shared fakes in `test/helpers/fakeServices.ts`; `kg:test-parser` removed. Every assertion kept; small changes made on the way: the tests load the repository's prompt files (`TEST_PROMPT_PATHS` in `testServices.ts`) instead of the local `config.json` through `getConfig()`; the pending-context query is checked after the ingest, not inside the fake (an assertion thrown inside a fake could be swallowed); the auto-mode delete and schema-violation cases use the shared `autoModeService()` fake. Checks: the old script passed once before removal; typecheck; `npm test` 239 pass (183 + 56); bundle; both servers import. Planted bugs (no `\n` decoding, deletes not forcing review) each failed the new tests.
 
 ## Last Completed (2026-12-21, branch `refactor/typescript`, merged into `master`)
 
