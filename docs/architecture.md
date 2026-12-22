@@ -87,6 +87,12 @@ flowchart TB
     end
     subgraph MCP["mcp/"]
       mcpServer["server.ts"]
+      mcpInstr["instructions.ts"]
+      mcpSupport["toolSupport.ts"]
+      mcpRes["resources.ts"]
+      mcpGraphTools["tools/graphTools.ts"]
+      mcpPropTools["tools/proposalTools.ts"]
+      mcpIngestTools["tools/ingestTools.ts"]
     end
     subgraph CLI["cli/"]
       cliIngest["ingest.ts"]
@@ -221,11 +227,21 @@ flowchart TB
   mcpServer --> mindmesh
   mcpServer --> sharedProc
   mcpServer --> config
-  mcpServer --> logger
-  mcpServer --> prompts
   mcpServer --> caps
-  mcpServer -.-> schema
-  mcpServer -.-> scope
+  mcpServer --> mcpInstr
+  mcpServer --> mcpSupport
+  mcpServer --> mcpRes
+  mcpServer --> mcpGraphTools
+  mcpServer --> mcpPropTools
+  mcpServer --> mcpIngestTools
+  mcpSupport -.-> scope
+  mcpRes -.-> schema
+  mcpGraphTools --> mcpSupport
+  mcpPropTools --> mcpSupport
+  mcpIngestTools --> mcpSupport
+  mcpIngestTools --> logger
+  mcpIngestTools --> prompts
+  mcpIngestTools -.-> scope
 
   %% cli
   cliIngest --> mindmesh
