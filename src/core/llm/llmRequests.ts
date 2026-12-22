@@ -3,7 +3,7 @@
 // records out of it happen here, once for every provider.
 
 import type { DebugLogger, LlmProvider } from "../contracts/providers.ts";
-import { parseGraphExtraction } from "../ingestion/graphPayload.ts";
+import { parseGraphExtraction } from "../ingestion/recordSyntax.ts";
 
 export interface ExtractionResult {
 	// The records parsed from the response, before normalization (normalizeGraphPayload()).

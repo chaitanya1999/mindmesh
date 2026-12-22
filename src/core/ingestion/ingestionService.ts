@@ -1,4 +1,6 @@
-import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "./graphPayload.ts";
+import { normalizeGraphPayload } from "./graphPayload.ts";
+import { formatGraphRecords, parseGraphExtraction } from "./recordSyntax.ts";
+import { graphNameFromId, normalizeNodeName } from "../graph/graphIdentity.ts";
 import type { NormalizedPayload, PayloadNode, PayloadNodeDelete, PayloadRelation, PayloadRelationDelete, RawGraphPayload } from "./graphPayload.ts";
 import type { IngestionConfig, LoggingConfig } from "../contracts/config.ts";
 import type { DebugLogger, LlmProvider } from "../contracts/providers.ts";
@@ -69,19 +71,11 @@ function relationPhrase(relation: unknown): string {
 	return String(relation ?? "").replaceAll("_", " ");
 }
 
-function graphNameFromId(value: unknown): string {
-	return String(value ?? "").replace(/^node:/i, "");
-}
-
-function normalizeGraphName(value: unknown): string {
-	return toSnakeCase(graphNameFromId(value));
-}
-
 function pendingRelationKey(sourceName: unknown, relation: unknown, targetName: unknown): string {
 	return [
-		normalizeGraphName(sourceName),
+		normalizeNodeName(sourceName),
 		toSnakeCase(relation),
-		normalizeGraphName(targetName),
+		normalizeNodeName(targetName),
 	].join("|");
 }
 
@@ -174,7 +168,7 @@ function formatPendingHitlContext({ notes, graph, nodeDeletes, relationDeletes }
 
 function reconcileExtractionWithPendingHitl(extractedGraph: RawGraphPayload, pendingHitl: Pick<PendingHitlContext, "graph"> | null | undefined): RawGraphPayload {
 	const pendingNodeNames = new Set((pendingHitl?.graph?.nodes ?? [])
-		.map((node) => normalizeGraphName(node.name || node.id))
+		.map((node) => normalizeNodeName(node.name || node.id))
 		.filter(Boolean));
 	const pendingRelationKeys = new Set((pendingHitl?.graph?.relations ?? [])
 		.map((relation) => pendingRelationKey(relation.sourceId, relation.relation, relation.targetId))
@@ -187,7 +181,7 @@ function reconcileExtractionWithPendingHitl(extractedGraph: RawGraphPayload, pen
 	return {
 		...extractedGraph,
 		nodes: (extractedGraph.nodes ?? []).map((node) => {
-			const name = normalizeGraphName(node.name || node.label || node.id);
+			const name = normalizeNodeName(node.name || node.label || node.id);
 			if (pendingNodeNames.has(name) && String(node.operation ?? "").toLowerCase() === "create") {
 				return { ...node, operation: "update" };
 			}

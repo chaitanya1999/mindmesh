@@ -1,21 +1,29 @@
 import crypto from "node:crypto";
-import { GraphWriteService } from "../graph/graphWriteService.ts";
-import type { AppliedGraph } from "../graph/graphWriteService.ts";
-import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "../ingestion/graphPayload.ts";
-import type { NormalizedPayload, RawGraphPayload } from "../ingestion/graphPayload.ts";
-import type { ExistingContext, IngestionService } from "../ingestion/ingestionService.ts";
+import { httpError } from "../../shared/httpError.ts";
 import type { LoggingConfig } from "../contracts/config.ts";
 import type { DebugLogger } from "../contracts/providers.ts";
-import type { GraphNode, GraphRelation, Proposal, SchemaViolation } from "../contracts/records.ts";
-import type { Scope, ScopeInput, ScopeKind } from "../contracts/scope.ts";
+import type { GraphRelation, Proposal, SchemaViolation } from "../contracts/records.ts";
+import { normalizeScopeFilter, scopeDimensions, scopeEnabled, scopeProblems } from "../contracts/scope.ts";
+import type { ScopeInput, ScopeKind } from "../contracts/scope.ts";
 import type { GraphStore, ProposalReceipt, VectorStore } from "../contracts/stores.ts";
-import type { GraphSchema, GraphSchemaFile, SchemaSource } from "../schema/graphSchema.ts";
-import { toSnakeCase } from "../../shared/text.ts";
+import { graphNameFromId } from "../graph/graphIdentity.ts";
+import { GraphWriteService } from "../graph/graphWriteService.ts";
+import type { AppliedGraph } from "../graph/graphWriteService.ts";
+import { normalizeGraphPayload } from "../ingestion/graphPayload.ts";
+import type { NormalizedPayload, RawGraphPayload } from "../ingestion/graphPayload.ts";
 import { resolveGraphPayload } from "../ingestion/graphResolution.ts";
+import type { ExistingContext, IngestionService } from "../ingestion/ingestionService.ts";
+import { formatGraphRecords, parseGraphExtraction } from "../ingestion/recordSyntax.ts";
 import { countReviewSignals, reviewReasons } from "../ingestion/reviewSignals.ts";
 import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.ts";
-import { buildApprovalSchema, loadGraphSchema, mergeSchemaTypes, nodeNamePrefix, withNamePrefix } from "../schema/graphSchema.ts";
-import { matchesScope, mergeScope, normalizeScopeFilter, parseScope, scopeDimensions, scopeEnabled, scopeProblems } from "../contracts/scope.ts";
+import { buildApprovalSchema, loadGraphSchema, mergeSchemaTypes } from "../schema/graphSchema.ts";
+import type { GraphSchema, SchemaSource } from "../schema/graphSchema.ts";
+import { normalizeManualNode, normalizeManualRelation, requireString, requireUserName } from "./manualRecords.ts";
+import type { FormRecords, RecordFormFields } from "./manualRecords.ts";
+import { buildTriplets, mergeHitlPayloadIntoGraph } from "./proposalPreview.ts";
+import type { PreviewGraph } from "./proposalPreview.ts";
+import { changesTouchingNode, countSchemaSuggestions, matchesProposalFilter, nodeFields, proposalRecords, relationFields } from "./proposalViews.ts";
+import type { ProposalFilter, ProposalListItem, ProposalRecords, ProposalSummary } from "./proposalViews.ts";
 
 // Human-in-the-loop: decides whether a change may enter the graph, and keeps the proposals for the ones that
 // need a reviewer. Owns the proposal lifecycle (submit, list, preview, reviewer notes, regenerate, approve,
@@ -26,97 +34,8 @@ import { matchesScope, mergeScope, normalizeScopeFilter, parseScope, scopeDimens
 
 const PREVIEW_NOTE_LIMIT = 500;
 
-// The structured form of a proposal, returned next to its pipe-delimited text.
-export type ProposalRecords = Pick<NormalizedPayload, "nodes" | "relations" | "nodeDeletes" | "relationDeletes" | "schemaSuggestions" | "schemaViolations" | "schemaWarnings">;
-
-// List filters. signal: "ambiguity" | "contradiction"; operation: "create" | "update" | "delete";
-// author / source: case-insensitive exact match; scope: a scope filter value.
-export interface ProposalFilter {
-	signal?: string;
-	operation?: string;
-	author?: string;
-	source?: string;
-	scope?: ScopeInput;
-}
-
-// Manual and reviewer edits arrive as form fields.
-export interface RecordFormFields {
-	id?: string;
-	name?: string;
-	label?: string;
-	type?: string;
-	description?: string;
-	scope?: ScopeInput;
-	sourceId?: string;
-	targetId?: string;
-	relation?: string;
-	information?: string;
-}
-
-// Records of hand-made proposals and reviewer edits; formatGraphRecords() turns them into proposal text.
-type FormRecords = Parameters<typeof formatGraphRecords>[0];
-
-// Graph previews: approved records with the pending proposals merged over them. Placeholder endpoints and
-// pending deletes may lack fields, so everything but the id is optional.
-interface PendingFields {
-	pendingHitl?: boolean;
-	pendingOperation?: string;
-	hitlNoteId?: string;
-	ingestedBy?: string;
-	metadata?: string;
-	operation?: string;
-}
-type PreviewNode = Partial<GraphNode> & { id: string } & PendingFields & { approved?: PreviewNode | undefined };
-type PreviewRelation = Partial<GraphRelation> & { id: string } & PendingFields & { approved?: PreviewRelation | undefined };
-interface PreviewGraph {
-	nodes: PreviewNode[];
-	relations: PreviewRelation[];
-}
-
-function httpError(message: string, status: number): Error & { status: number } {
-	return Object.assign(new Error(message), { status });
-}
-
-function requireString(value: unknown, fieldName: string): string {
-	const text = String(value ?? "").trim();
-	if (!text) {
-		throw httpError(`${fieldName} is required.`, 400);
-	}
-
-	return text;
-}
-
-function requireUserName(value: unknown): string {
-	const userName = String(value ?? "").trim();
-	if (!userName) {
-		throw httpError("User name is required.", 400);
-	}
-
-	return userName;
-}
-
-function stableHash(value: string): string {
-	return crypto.createHash("sha1").update(value).digest("hex").slice(0, 12);
-}
-
-function labelFromName(name: string): string {
-	return name
-		.split("_")
-		.filter(Boolean)
-		.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-		.join(" ");
-}
-
-function graphNameFromId(id: unknown): string {
-	return String(id ?? "").replace(/^node:/, "");
-}
-
 function createHitlNoteId(): string {
 	return `hitl:${Date.now().toString(36)}:${crypto.randomBytes(6).toString("hex")}`;
-}
-
-function countSchemaSuggestions(schemaSuggestions: { nodeTypes?: unknown[]; relationshipTypes?: unknown[] } = {}): number {
-	return (schemaSuggestions.nodeTypes?.length ?? 0) + (schemaSuggestions.relationshipTypes?.length ?? 0);
 }
 
 function recordCount(graph: RawGraphPayload): number {
@@ -132,278 +51,6 @@ function schemaViolationError(graphPayload: { schemaViolations?: SchemaViolation
 	const messages = (graphPayload.schemaViolations ?? []).map((violation) => violation.message);
 	return Object.assign(httpError(`Schema validation failed: ${messages.join("; ")}`, 400), { schemaViolations: graphPayload.schemaViolations ?? [] });
 }
-
-function proposalRecords(graphPayload: NormalizedPayload): ProposalRecords {
-	return {
-		nodes: graphPayload.nodes,
-		relations: graphPayload.relations,
-		nodeDeletes: graphPayload.nodeDeletes,
-		relationDeletes: graphPayload.relationDeletes,
-		schemaSuggestions: graphPayload.schemaSuggestions,
-		schemaViolations: graphPayload.schemaViolations ?? [],
-		schemaWarnings: graphPayload.schemaWarnings ?? [],
-	};
-}
-
-function nodeFields(node: Pick<GraphNode, "name" | "label" | "type" | "description" | "scope">) {
-	return { name: node.name, label: node.label, type: node.type, description: node.description ?? "", scope: parseScope(node.scope) };
-}
-
-function relationFields(relation: Pick<GraphRelation, "relation" | "sourceId" | "targetId"> & { information?: string; description?: string; scope?: ScopeInput }) {
-	return {
-		relation: relation.relation,
-		sourceId: relation.sourceId,
-		targetId: relation.targetId,
-		information: relation.information ?? "",
-		description: relation.description ?? "",
-		scope: parseScope(relation.scope),
-	};
-}
-
-// The records of a proposal that would touch one node: its own records and relations that use it.
-function changesTouchingNode(graphPayload: NormalizedPayload, nodeId: string) {
-	const touches = (relation: { sourceId: string; targetId: string }): boolean => relation.sourceId === nodeId || relation.targetId === nodeId;
-	return [
-		...graphPayload.nodes.filter((node) => node.id === nodeId).map((node) => ({ kind: "node", operation: node.operation, proposed: nodeFields(node) })),
-		...graphPayload.nodeDeletes.filter((node) => node.id === nodeId).map(() => ({ kind: "node", operation: "delete" })),
-		...graphPayload.relations.filter(touches).map((relation) => ({ kind: "relation", operation: relation.operation, id: relation.id, proposed: relationFields(relation) })),
-		...graphPayload.relationDeletes.filter(touches).map((relation) => ({ kind: "relation", operation: "delete", id: relation.id, proposed: relationFields(relation) })),
-	];
-}
-
-// List filters. signal: "ambiguity" | "contradiction"; operation: "create" | "update" | "delete";
-// author / source: case-insensitive exact match. scope: the proposal's ingest scope matches like a node scope
-// (a dimension it does not name matches).
-function matchesProposalFilter(item: ProposalListItem, { signal, operation, author, source, scope }: ProposalFilter): boolean {
-	if (signal === "ambiguity" && !(item.ambiguityCount > 0)) {
-		return false;
-	}
-	if (signal === "contradiction" && !(item.contradictionCount > 0)) {
-		return false;
-	}
-	if (operation) {
-		const records = item.records ?? { nodes: [], relations: [], nodeDeletes: [], relationDeletes: [] } as Pick<ProposalRecords, "nodes" | "relations" | "nodeDeletes" | "relationDeletes">;
-		const upserts = [...records.nodes, ...records.relations];
-		const found = operation === "delete"
-			? records.nodeDeletes.length + records.relationDeletes.length > 0
-			// Legacy NODE / RELATION records parse as "upsert"; they count as creates.
-			: upserts.some((record) => (record.operation === "upsert" ? "create" : record.operation) === operation);
-		if (!found) {
-			return false;
-		}
-	}
-	const same = (left: unknown, right: unknown): boolean => String(left ?? "").toLowerCase() === String(right ?? "").toLowerCase();
-	if (author && !same(item.userName, author)) {
-		return false;
-	}
-	if (source && !same(item.source, source)) {
-		return false;
-	}
-	if (scope && !matchesScope(item.scope, scope)) {
-		return false;
-	}
-
-	return true;
-}
-
-// `schema`: a new node's name left empty is derived from the label with its type's name prefix (apex_ + label).
-function normalizeManualNode(body: RecordFormFields | null | undefined, existingId = "", schema: GraphSchemaFile | null = null): GraphNode {
-	// A node's id is node:<name>, so the name of an existing node is fixed; only the label is free text.
-	const existingName = existingId.replace(/^node:/, "");
-	if (existingName && body?.name && toSnakeCase(body.name) !== existingName) {
-		throw httpError(`Node names are permanent identifiers (${existingId}); renaming is not supported. Change the label instead.`, 400);
-	}
-	const name = existingName || toSnakeCase(body?.name) || withNamePrefix(body?.label, nodeNamePrefix(schema, body?.type));
-	if (!name) {
-		throw httpError("Node name or label is required.", 400);
-	}
-
-	return {
-		id: existingId || body?.id || `node:${name}`,
-		label: String(body?.label || labelFromName(name)).trim(),
-		name,
-		type: requireString(toSnakeCase(body?.type), "Node type"),
-		description: String(body?.description ?? "").trim(),
-		// Switched-off scopes are not taken from forms (editNode keeps the stored value).
-		scope: scopeEnabled("node") ? parseScope(body?.scope) : [],
-	};
-}
-
-// Accepts a node id ("node:booking_screen") or a bare name typed into the relation form.
-function manualNodeId(value: unknown, fieldName: string): string {
-	const text = requireString(value, fieldName);
-	return text.startsWith("node:") ? text : `node:${toSnakeCase(text)}`;
-}
-
-function normalizeManualRelation(body: RecordFormFields | null | undefined, existingId = ""): GraphRelation {
-	const sourceId = manualNodeId(body?.sourceId, "sourceId");
-	const targetId = manualNodeId(body?.targetId, "targetId");
-	const relation = requireString(toSnakeCase(body?.relation), "Relation type");
-
-	return {
-		id: existingId || body?.id || `rel:${stableHash(`${sourceId}:${relation}:${targetId}`)}`,
-		sourceId,
-		targetId,
-		relation,
-		information: String(body?.information ?? "").trim(),
-		description: String(body?.description ?? "").trim(),
-		scope: scopeEnabled("relation") ? parseScope(body?.scope) : [],
-	};
-}
-
-// Graph previews: a proposal merged over the approved graph, with markers for the review UI.
-
-function pendingMarker(note: Proposal, operation: string | undefined): PendingFields {
-	return {
-		pendingHitl: true,
-		pendingOperation: operation || "upsert",
-		hitlNoteId: note.id,
-		ingestedBy: note.userName,
-	};
-}
-
-// The approved DB version of a graph item, kept so reviewers can compare it with the pending proposal.
-function approvedSnapshot<Item extends { pendingHitl?: boolean; approved?: Item | undefined }>(existing: Item | undefined): Item | undefined {
-	if (!existing) {
-		return undefined;
-	}
-
-	return existing.pendingHitl ? existing.approved : existing;
-}
-
-// Dimensions a proposal does not state keep their stored values, so the preview shows the scope after approval.
-function previewScope(item: { scope?: ScopeInput }, existing: { scope?: ScopeInput } | undefined): Scope {
-	return mergeScope(existing?.scope, item.scope);
-}
-
-function mergePendingNode(nodeMap: Map<string, PreviewNode>, node: PreviewNode, note: Proposal, operation: string | undefined): void {
-	const existing = nodeMap.get(node.id);
-	nodeMap.set(node.id, {
-		...(existing ?? {}),
-		...node,
-		scope: previewScope(node, existing),
-		...pendingMarker(note, operation || node.operation),
-		approved: approvedSnapshot(existing),
-	});
-}
-
-function mergePendingRelation(relationMap: Map<string, PreviewRelation>, relation: PreviewRelation, note: Proposal, operation: string | undefined): void {
-	const existing = relationMap.get(relation.id);
-	relationMap.set(relation.id, {
-		...(existing ?? {}),
-		...relation,
-		scope: previewScope(relation, existing),
-		...pendingMarker(note, operation || relation.operation),
-		approved: approvedSnapshot(existing),
-	});
-}
-
-function ensurePendingEndpointNode(nodeMap: Map<string, PreviewNode>, nodeId: string | undefined, note: Proposal): void {
-	if (!nodeId || nodeMap.has(nodeId)) {
-		return;
-	}
-
-	const name = String(nodeId).replace(/^node:/, "");
-	nodeMap.set(nodeId, {
-		id: nodeId,
-		name,
-		label: labelFromName(name),
-		type: "",
-		description: "",
-		...pendingMarker(note, "placeholder"),
-	});
-}
-
-function mergeHitlPayloadIntoGraph(baseGraph: PreviewGraph, note: Proposal, graphPayload: NormalizedPayload): PreviewGraph {
-	const nodeMap = new Map(baseGraph.nodes.map((node) => [node.id, node]));
-	const relationMap = new Map(baseGraph.relations.map((relation) => [relation.id, relation]));
-
-	for (const node of graphPayload.nodes) {
-		mergePendingNode(nodeMap, node, note, node.operation);
-	}
-
-	for (const nodeDelete of graphPayload.nodeDeletes) {
-		const existingNode = nodeMap.get(nodeDelete.id);
-		mergePendingNode(nodeMap, existingNode ? {
-			...existingNode,
-			metadata: nodeDelete.metadata || existingNode.metadata || "",
-		} : {
-			id: nodeDelete.id,
-			name: nodeDelete.name,
-			label: labelFromName(nodeDelete.name),
-			type: "",
-			description: "",
-			metadata: nodeDelete.metadata || "",
-		}, note, "delete");
-	}
-
-	for (const relation of graphPayload.relations) {
-		ensurePendingEndpointNode(nodeMap, relation.sourceId, note);
-		ensurePendingEndpointNode(nodeMap, relation.targetId, note);
-		mergePendingRelation(relationMap, relation, note, relation.operation);
-	}
-
-	for (const relationDelete of graphPayload.relationDeletes) {
-		ensurePendingEndpointNode(nodeMap, relationDelete.sourceId, note);
-		ensurePendingEndpointNode(nodeMap, relationDelete.targetId, note);
-		const existingRelation = relationMap.get(relationDelete.id);
-		mergePendingRelation(relationMap, existingRelation ? {
-			...existingRelation,
-			...relationDelete,
-			metadata: relationDelete.metadata || existingRelation.metadata || "",
-		} : relationDelete, note, "delete");
-	}
-
-	return {
-		nodes: [...nodeMap.values()],
-		relations: [...relationMap.values()],
-	};
-}
-
-// Readable source -> relation -> target rows for API responses.
-export function buildTriplets(graph: { nodes: { id: string; label?: string }[]; relations: (Pick<GraphRelation, "sourceId" | "targetId" | "relation"> & { information?: string })[] }) {
-	const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
-
-	return graph.relations.map((relation) => {
-		const source = nodeById.get(relation.sourceId);
-		const target = nodeById.get(relation.targetId);
-
-		return {
-			sourceId: relation.sourceId,
-			sourceLabel: source?.label ?? relation.sourceId,
-			relation: relation.relation,
-			targetId: relation.targetId,
-			targetLabel: target?.label ?? relation.targetId,
-			information: relation.information ?? "",
-		};
-	});
-}
-
-export interface ProposalSummary {
-	id: string;
-	status: string;
-	userName: string;
-	ingestedBy: string;
-	source?: string;
-	scope: string;
-	createdAt: string;
-	inputPreview?: string;
-	llmPreview?: string;
-	nodeCount?: number;
-	relationCount?: number;
-	nodeDeleteCount?: number;
-	relationDeleteCount?: number;
-	schemaSuggestionCount?: number;
-	ambiguityCount: number;
-	contradictionCount: number;
-	reviewerNotes: string;
-	regenerated: boolean;
-	regeneratedBy: string;
-	regeneratedAt: string;
-	regenerationOrigin: string;
-}
-
-export type ProposalListItem = ProposalSummary & { llmResponse: string; records: ProposalRecords | null };
 
 // What submit() returns when the records go to review instead of the graph.
 export interface PendingProposal extends ProposalRecords {

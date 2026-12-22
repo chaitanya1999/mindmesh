@@ -40,7 +40,7 @@ How the code under `src/` is layered and which files import which. For what each
 │  sqlite/      (planned)           ──►  SQLite: proposals, then the lite store              │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 
-src/shared  "small generic tools": toSnakeCase(), writeFileAtomic(), isMainModule(), importOptional().
+src/shared  "small generic tools": toSnakeCase(), writeFileAtomic(), isMainModule(), importOptional(), httpError().
             Every layer, including the browser bundle, may import it; it imports nothing from the project.
 ```
 
@@ -64,7 +64,7 @@ Notes:
 
 ## File dependencies
 
-Arrows point from the importing file to the imported one. Dotted arrows are imports of `contracts/scope.ts` and `schema/graphSchema.ts`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19.
+Arrows point from the importing file to the imported one. Dotted arrows are imports of `contracts/scope.ts` and `schema/graphSchema.ts`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19; updated 2026-12-22.
 
 ```mermaid
 flowchart TB
@@ -83,10 +83,20 @@ flowchart TB
     end
     subgraph API["api/ (Express)"]
       apiServer["server.ts"]
+      apiSupport["routeSupport.ts"]
+      apiGraphRoutes["graphRoutes.ts"]
+      apiHitlRoutes["hitlRoutes.ts"]
+      apiUploads["uploads.ts"]
       adminRoutes["adminRoutes.ts"]
     end
     subgraph MCP["mcp/"]
       mcpServer["server.ts"]
+      mcpInstr["instructions.ts"]
+      mcpSupport["toolSupport.ts"]
+      mcpRes["resources.ts"]
+      mcpGraphTools["tools/graphTools.ts"]
+      mcpPropTools["tools/proposalTools.ts"]
+      mcpIngestTools["tools/ingestTools.ts"]
     end
     subgraph CLI["cli/"]
       cliIngest["ingest.ts"]
@@ -110,10 +120,15 @@ flowchart TB
     config["config.ts"]
     subgraph PROP["proposals/"]
       hitl["hitlService.ts"]
+      views["proposalViews.ts"]
+      preview["proposalPreview.ts"]
+      manual["manualRecords.ts"]
     end
     subgraph ING["ingestion/"]
       ingSvc["ingestionService.ts"]
       payload["graphPayload.ts"]
+      syntax["recordSyntax.ts"]
+      constraints["propertyConstraints.ts"]
       resolution["graphResolution.ts"]
       signals["reviewSignals.ts"]
     end
@@ -124,6 +139,7 @@ flowchart TB
     subgraph GRAPH["graph/"]
       readSvc["graphReadService.ts"]
       writeSvc["graphWriteService.ts"]
+      identity["graphIdentity.ts"]
     end
     subgraph ADMIN["admin/"]
       adminSvc["adminService.ts"]
@@ -150,6 +166,7 @@ flowchart TB
     subgraph NEO["neo4j/"]
       neoFactory["providerFactory.ts"]
       neoStore["neo4jGraphStore.ts"]
+      neoRecords["neo4jRecords.ts"]
     end
     subgraph CHR["chroma/"]
       chrFactory["providerFactory.ts"]
@@ -175,6 +192,7 @@ flowchart TB
     sharedFiles["files.ts"]
     sharedProc["process.ts"]
     sharedMods["modules.ts"]
+    sharedHttp["httpError.ts"]
   end
 
   %% ---------- external systems ----------
@@ -200,10 +218,23 @@ flowchart TB
   apiServer --> mindmesh
   apiServer --> sharedProc
   apiServer --> config
-  apiServer --> hitl
+  apiServer --> preview
   apiServer --> adminRoutes
+  apiServer --> apiGraphRoutes
+  apiServer --> apiHitlRoutes
+  apiServer --> apiUploads
+  apiServer --> apiSupport
+  apiServer --> sharedHttp
+  apiGraphRoutes --> apiSupport
+  apiHitlRoutes --> apiSupport
+  apiHitlRoutes --> preview
+  apiUploads --> apiSupport
+  apiUploads --> sharedHttp
+  apiSupport --> sharedHttp
+  apiSupport -.-> scope
+  adminRoutes --> apiSupport
+  adminRoutes --> sharedHttp
   apiServer -.-> schema
-  apiServer -.-> scope
   adminRoutes --> adminAuth
   adminRoutes --> auditLog
   adminRoutes --> adminSvc
@@ -212,11 +243,21 @@ flowchart TB
   mcpServer --> mindmesh
   mcpServer --> sharedProc
   mcpServer --> config
-  mcpServer --> logger
-  mcpServer --> prompts
   mcpServer --> caps
-  mcpServer -.-> schema
-  mcpServer -.-> scope
+  mcpServer --> mcpInstr
+  mcpServer --> mcpSupport
+  mcpServer --> mcpRes
+  mcpServer --> mcpGraphTools
+  mcpServer --> mcpPropTools
+  mcpServer --> mcpIngestTools
+  mcpSupport -.-> scope
+  mcpRes -.-> schema
+  mcpGraphTools --> mcpSupport
+  mcpPropTools --> mcpSupport
+  mcpIngestTools --> mcpSupport
+  mcpIngestTools --> logger
+  mcpIngestTools --> prompts
+  mcpIngestTools -.-> scope
 
   %% cli
   cliIngest --> mindmesh
@@ -260,15 +301,30 @@ flowchart TB
   %% core internals
   hitl --> writeSvc
   hitl --> payload
+  hitl --> syntax
+  hitl --> identity
   hitl --> resolution
   hitl --> signals
   hitl --> logger
-  hitl --> sharedText
+  hitl --> sharedHttp
+  hitl --> views
+  hitl --> preview
+  hitl --> manual
+  views -.-> scope
+  preview --> identity
+  preview -.-> scope
+  manual --> identity
+  manual --> sharedText
+  manual --> sharedHttp
+  manual -.-> schema
+  manual -.-> scope
   hitl -.-> schema
   hitl -.-> scope
   ingSvc --> payload
+  ingSvc --> syntax
+  ingSvc --> identity
   ingSvc --> llmReq
-  llmReq --> payload
+  llmReq --> syntax
   llmReq -.-> contractTypes
   ingSvc --> resolution
   ingSvc --> logger
@@ -284,17 +340,27 @@ flowchart TB
   ragSvc -.-> schema
   ragSvc -.-> scope
   readSvc --> sharedText
+  readSvc --> sharedHttp
+  readSvc --> identity
   readSvc -.-> schema
   readSvc --> caps
   readSvc -.-> scope
   writeSvc --> resolution
   adminSvc --> config
+  adminSvc --> sharedHttp
   adminSvc --> caps
   adminSvc -.-> schema
   prompts -.-> schema
   prompts -.-> scope
   payload --> sharedText
+  payload --> identity
   payload -.-> scope
+  syntax -->|types| payload
+  syntax --> identity
+  syntax -.-> scope
+  constraints -.-> schema
+  identity --> sharedText
+  resolution --> identity
   resolution -.-> scope
   graphCtx -.-> scope
   schema --> sharedText
@@ -305,7 +371,10 @@ flowchart TB
   neoFactory -->|"import()"| neoStore
   neoFactory --> sharedMods
   neoStore -.->|domain helper| scope
+  neoStore --> neoRecords
+  neoRecords -.-> scope
   neoStore ==> neo4jDb
+  neoStore --> sharedHttp
   chrFactory -->|"import()"| chrStore
   chrFactory --> sharedMods
   chrFactory --> embFactory
@@ -330,6 +399,7 @@ flowchart TB
 Notes on the graph:
 
 - Edges labelled `import()` load on demand: a factory loads only the configured provider's module (and with it the provider's npm package).
-- `apiServer --> hitl` is a single helper import (`buildTriplets`); the API uses the HITL service itself through the services from `createMindMesh()`.
+- `apiServer --> preview` and `apiHitlRoutes --> preview` are a single helper import (`buildTriplets`); the API uses the HITL service itself through the services from `createMindMesh()`. `routeSupport.ts` imports only the `MindMesh` type from bootstrap (not drawn).
 - `graphReadService.ts` and `graphSchema.ts` imported `graphPayload.ts` only for `toSnakeCase()`; since it moved to `shared/text.ts`, the record parser is used only by ingestion, proposals and the LLM adapters.
+- `ingestion/recordSyntax.ts` (the pipe text) imports only the record types from `graphPayload.ts` (normalization), so normalization never depends on the text format. `graph/graphIdentity.ts` is the one place relation ids and node names are derived. `ingestion/propertyConstraints.ts` is used only by tests so far (README Constraint Validation).
 - `ingestion/reviewSignals.ts` imports nothing from the project; `jobs/kgJobsService.ts` only `llm/llmRequests.ts`.

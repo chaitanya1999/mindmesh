@@ -1,23 +1,18 @@
 import path from "node:path";
-import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
+import type { Express, NextFunction, Request, Response } from "express";
 import { AdminSessions, verifyPassword } from "../../core/admin/adminAuth.ts";
 import { AdminAuditLog } from "../../core/admin/auditLog.ts";
 import { CONFIRM_WORD } from "../../core/admin/adminService.ts";
 import type { AdminService } from "../../core/admin/adminService.ts";
 import type { MindMeshConfig } from "../../core/contracts/config.ts";
-
-// Wraps an async route so a rejected promise reaches the error handler (server.ts).
-export type AsyncRoute = (handler: (req: Request, res: Response) => Promise<unknown>) => RequestHandler;
+import { httpError } from "../../shared/httpError.ts";
+import type { AsyncRoute } from "./routeSupport.ts";
 
 // /api/admin/*: the admin panel's API. Every route except status and login needs an admin session (cookie);
 // wipes and restores also need the password again and a typed confirmation word. Every action that changes data is written
 // to the audit log. The admin panel is disabled until `npm run kg:admin:password` has stored a password hash.
 
 const COOKIE_NAME = "mm_admin";
-
-function httpError(message: string, status: number): Error & { status: number } {
-	return Object.assign(new Error(message), { status });
-}
 
 function readCookie(req: Request, name: string): string {
 	for (const part of String(req.headers.cookie ?? "").split(";")) {

@@ -19,13 +19,13 @@ Status legend: **In progress** (started; see `activeContext.md`), **Next** (resu
 
 ## Order (agreed 2026-12-12)
 
-**Done so far** (details in `activeContext.md` and git history): identifying details removed and project guidance from the schema (`2cc5919`, 2026-12-12); Phase 0 cleanup, the Sigma renderer removed and safe schema file writes (`9198fc6`, 2026-12-19); Phase 1 step 1, the folder restructure into `src/core`, `src/adapters`, `src/apps` (branch `refactor/folder-restructure`, 2026-12-19, merged into `master`; layout in README Important Files and codeMap). The two script-style checks moved to `test/` as they are (`test/testParser.ts`, `test/mcpSmokeTest.ts`); splitting them is part of Modularize the backend. On the same branch: the composition root moved to `src/bootstrap/createMindMesh.ts` and generic helpers to `src/shared/`, with `test/layers.test.ts` enforcing the layer rules (2026-12-19). Phase 1 step 2, the backend and tests in TypeScript with store contracts, capabilities and lazy drivers (branch `refactor/typescript`, merged into `master` 2026-12-21).
+**Done so far** (details in `activeContext.md` and git history): identifying details removed and project guidance from the schema (`2cc5919`, 2026-12-12); Phase 0 cleanup, the Sigma renderer removed and safe schema file writes (`9198fc6`, 2026-12-19); Phase 1 step 1, the folder restructure into `src/core`, `src/adapters`, `src/apps` (branch `refactor/folder-restructure`, 2026-12-19, merged into `master`; layout in README Important Files and codeMap). The two script-style checks moved to `test/` as they are (`test/testParser.ts`, `test/mcpSmokeTest.ts`); splitting them is part of Modularize the backend. On the same branch: the composition root moved to `src/bootstrap/createMindMesh.ts` and generic helpers to `src/shared/`, with `test/layers.test.ts` enforcing the layer rules (2026-12-19). Phase 1 step 2, the backend and tests in TypeScript with store contracts, capabilities and lazy drivers (branch `refactor/typescript`, merged into `master` 2026-12-21). Phase 1 step 3, Modularize the backend (branch `refactor/modularize`, merged into `master` 2026-12-22).
 
 **Phase 1: restructure and TypeScript** (no new features; tests green after every step)
 
 1. ~~Folder restructure (moves only)~~: done.
 2. ~~Backend TypeScript and store contracts~~: done.
-3. Modularize the backend: **Next**.
+3. ~~Modularize the backend~~: done.
 4. Split `App()` into hooks and pages (only if Preact stays; see UI revamp).
 
 Why this order (owner, 2026-12-12): the moves come first because they are mechanical and git keeps each file's history through a pure move. TypeScript comes before the deeper refactor, so the compiler catches broken call sites while services are split; refactoring first and converting afterwards would touch every file twice, the risky time without the safety net.
@@ -64,23 +64,25 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 ---
 
-## Modularize the backend: **Next**
+## Modularize the backend: **Done** (branch `refactor/modularize`, merged into `master` 2026-12-22; steps and checks in `activeContext.md`)
 
 **Goal.** Split the large backend files into smaller modules with one job each, with the compiler's help. `MODULARIZE EVERYTHING` in `TODO.md`.
 
-**Candidates** (line counts on 2026-12-21, after the TypeScript conversion):
+**Split by job, not by size (owner, 2026-12-22).** A file is split when it mixes unrelated jobs; a long file whose parts belong together stays whole. Assessment of the candidates (line counts on 2026-12-21):
 
-- `hitlService.ts` (1,261): proposal listing and parsing, review decisions, regeneration, direct edits.
-- `neo4jGraphStore.ts` (1,051): reads, writes, search, admin queries.
-- `apps/mcp/server.ts` (827): one file per tool group (search, graph, proposals, schema), instructions built separately.
-- `graphPayload.ts` (883): parsing, normalization, validation.
-- `chromaVectorStore.ts` (707): node and relation index, proposals, admin inspection.
-- `apps/api/server.ts` (619): one route file per area (graph, ask, ingest, hitl, schema, jobs, admin).
-- `test/testParser.ts` (1,135; moved as it is from `src/cli/` by the folder restructure): split its assertions into proper `test/*.test.ts` files and delete it (`TESTS` in `TODO.md`). Same for `test/mcpSmokeTest.ts` if a part of it fits the unit tests; the live smoke test itself stays.
+- `test/testParser.ts` (1,135): a script of unnamed asserts outside `npm test`; becomes named `test/*.test.ts` files and is deleted (`TESTS` in `TODO.md`). `test/mcpSmokeTest.ts` stays (live check).
+- `graphPayload.ts` (883): split into normalization, the pipe record syntax (both directions) and property constraints; the duplicated id helpers merge into one module.
+- `hitlService.ts` (1,261): the class stays (one proposal lifecycle, one write-decision point); the pending-overlay preview, list summaries and form-record helpers move out.
+- `apps/mcp/server.ts` (827): one function registering every tool; split into instructions, tool support, three tool groups and resources.
+- `apps/api/server.ts` (619): only uploads, HITL routes and graph routes move out; one file per area would be too fragmented.
+- `neo4jGraphStore.ts` (1,051): one job (the `GraphStore` contract in Cypher); only the record conversion moves out, methods are grouped.
+- `chromaVectorStore.ts` (707): left for Move HITL proposals out of Chroma, which rewrites its proposal part.
 
-**Rules.** No behavior change; one split per commit; `npm test`, `npm run typecheck` and the parser checks after each. Service boundaries stay as in `core.md` (transport, `HitlService`, `GraphWriteService`, `IngestionService`). Update codeMap in the same commits.
+**Rules.** No behavior change; one split per commit; `npm test` and `npm run typecheck` after each. Service boundaries stay as in `core.md` (transport, `HitlService`, `GraphWriteService`, `IngestionService`). Update codeMap in the same commits.
 
-**Done when.** No backend file over about 400 lines without a reason; MCP tool list, API routes and test results unchanged; live smoke test (`node test/mcpSmokeTest.ts`) passes against the real stores.
+**Done when.** No backend file mixes unrelated jobs; MCP tool list, API routes and test results unchanged; live smoke test (`node test/mcpSmokeTest.ts`) passes against the real stores.
+
+**Result.** All six steps done, plus one `httpError()` helper in `src/shared/` instead of six copies. `testParser.ts` became ten `test/*.test.ts` files; `graphPayload.ts` 883 -> 426 (+ `recordSyntax.ts`, `propertyConstraints.ts`, `core/graph/graphIdentity.ts`); `hitlService.ts` 1,261 -> 908; MCP `server.ts` 828 -> 89; API `server.ts` 618 -> 250; `neo4jGraphStore.ts` 1,048 -> 971 (+ `neo4jRecords.ts`). MCP output and API routes and responses byte-identical before and after; 243 tests pass; live smoke test passed with counts unchanged.
 
 ---
 
@@ -144,6 +146,8 @@ pages/
 **Direction.** A `ProposalStore` (contract from Backend TypeScript and store contracts) on SQLite through Node's built-in `node:sqlite` (no npm package, no server; works on v24.18.1, check its stability status). Store structured records; render pipe text only for prompts and display. Keep embedding pending proposals in the search store only for the pending-context retrieval. Backups already carry proposals (backup v2); the restore path writes to the new store. No space id for now (see Spaces).
 
 **Steps.** Implement the store, migrate existing notes from Chroma, switch `HitlService` (web and MCP go through it), backup and restore.
+
+**Then: `chromaVectorStore.ts` (707 lines on 2026-12-22).** Left out of Modularize the backend on purpose: it mixes three jobs (node and relation vectors, HITL proposals, admin inspection: collections, ids, `resetServer()` / `deleteOtherDatabases()`), and this item rewrites the proposal part. Once proposals live in SQLite, look at what remains (graph vectors, the pending-proposal embeddings kept for retrieval, admin inspection) and split it by job if it still mixes them, the same way as `neo4jGraphStore.ts` / `neo4jRecords.ts`.
 
 **What a real store enables (decide which to build with it).**
 

@@ -77,7 +77,7 @@ The code under `src/` has three layers, plus the code that wires them together a
 - `src/bootstrap/`: the composition root. `createMindMesh()` reads the config, creates the configured adapters, passes them into the core services, and returns the services; the apps call it once at startup.
 - `src/core/`: the engine: services, schema, prompts, ingestion, RAG, HITL proposals, admin, config. No database or HTTP code, and no adapter imports: services receive their stores and LLM as constructor arguments.
 - `src/adapters/`: the pluggable parts that talk to outside systems: `neo4j/`, `chroma/`, `llm/`, `embedding/`.
-- `src/shared/`: generic helpers with no MindMesh knowledge (`toSnakeCase()`, `writeFileAtomic()`, `isMainModule()`); every layer and the browser bundle may import them.
+- `src/shared/`: generic helpers with no MindMesh knowledge (`toSnakeCase()`, `writeFileAtomic()`, `isMainModule()`, `httpError()`); every layer and the browser bundle may import them.
 
 `test/layers.test.ts` enforces which layer may import which.
 
@@ -89,31 +89,33 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/apps/cli/ask.ts`: question-answering entry point.
 - `src/apps/cli/testConnections.ts`: Neo4j and Chroma connectivity plus write/query smoke tests.
 - `src/apps/cli/testLlm.ts`: provider reachability and graph extraction smoke test.
-- `test/testParser.ts`: local custom extraction and graph normalization smoke test.
 - `test/`: `npm test` suite (`node:test`): the web API and MCP tools over in-memory stores (`test/helpers/`), plus checks that only `GraphWriteService` calls store write methods (`writeGate.test.ts`) and that no file imports a layer it must not (`layers.test.ts`). `contracts.typecheck.ts` is checked by `npm run typecheck` only: every adapter fits its contract.
 - `src/bootstrap/createMindMesh.ts`: composition root. `createMindMesh(config, overrides)` builds the stores and services once for the web server, the MCP server, and the CLIs (tests pass in-memory stores and a scripted LLM as overrides).
 - `src/core/contracts/`: what the adapters implement. Store and provider interfaces with their optional capabilities (`stores.ts`, `providers.ts`), the record types (`records.ts`), and the scope rules every store follows (`scope.ts`).
 - `src/core/capabilities.ts`: which optional store features are present; MCP, the API and the admin panel offer only those (a missing one answers 501).
 - `src/core/llm/llmRequests.ts`: builds the extraction and answer requests and parses the model's records; the LLM providers only send and return text.
-- `src/shared/`: generic helpers that import nothing from the project (snake case, atomic file writes, optional package imports, the run-directly check).
+- `src/shared/`: generic helpers that import nothing from the project (snake case, atomic file writes, optional package imports, the run-directly check, errors carrying an HTTP status).
 - `tsconfig.json`: type checking only (`npm run typecheck`, strict); Node runs the `.ts` files directly.
 - `src/core/proposals/hitlService.ts`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
+- `src/core/proposals/proposalViews.ts`, `proposalPreview.ts`, `manualRecords.ts`: plain helpers of the HITL service: list items and filters, pending proposals merged over the approved graph for review, and form fields turned into records.
 - `src/core/graph/graphWriteService.ts`: the one gate for graph writes. Graph check, one Neo4j transaction, Chroma vector sync, and the `VECTOR_SYNC_FAILED` error.
 - `src/core/ingestion/ingestionService.ts`: retrieval-augmented extraction: graph and pending-proposal context, the extraction prompt, the LLM call, and `prepareExtraction()` (reconcile, normalize, graph check).
-- `src/core/ingestion/graphPayload.ts`: parses and normalizes LLM graph output into stable node and relationship payloads.
+- `src/core/ingestion/recordSyntax.ts`: the pipe-delimited record syntax: reads the model's records (`extractCustomGraph()`) and writes the record text stored on proposals (`formatGraphRecords()`).
+- `src/core/ingestion/graphPayload.ts`: the record types, and normalization into stable node and relationship payloads (`normalizeGraphPayload()`).
+- `src/core/graph/graphIdentity.ts`: the canonical id rules (`node:<name>`, `rel:<hash>`), node names and default labels.
 - `src/core/ingestion/reviewSignals.ts`: detects ambiguity and contradiction review signals in proposed graph records.
 - `schema/graphSchema.json`: schema registry for allowed node types, relationship types, required properties, and LLM-facing descriptions.
 - `src/core/schema/graphSchema.ts`: loads the schema registry and formats the schema catalog injected into extraction prompts.
-- `src/adapters/neo4j/neo4jGraphStore.ts`: Neo4j persistence, search, graph expansion, direct CRUD, and smoke test implementation.
+- `src/adapters/neo4j/neo4jGraphStore.ts`: Neo4j persistence, search, graph expansion, direct CRUD, and smoke test implementation. `neo4jRecords.ts` beside it turns Neo4j values into records and holds the scope filter and merge as Cypher.
 - `src/adapters/chroma/chromaVectorStore.ts`: Chroma node/relation/HITL collections, vector query, and smoke test implementation.
 - `src/adapters/embedding/geminiEmbeddingProvider.ts`: Gemini embedding adapter used to precompute Chroma vectors without downloading Hugging Face models.
 - `src/adapters/embedding/hubEmbeddingProvider.ts`: OpenAI-compatible hub embedding adapter.
 - `src/core/rag/hybridRagService.ts`: vector entry-point retrieval, Neo4j expansion, context formatting, and final answer generation.
 - `src/core/jobs/kgJobsService.ts`: graph job runner for scanner and nugget prompts.
 - `src/adapters/llm/geminiProvider.ts`, `src/adapters/llm/ollamaProvider.ts`, `src/adapters/llm/customHttpProvider.ts`, and `src/adapters/llm/hubChatProvider.ts`: LLM provider adapters with the same small interface.
-- `src/apps/api/server.ts`: Express web entry point (HTTP only: request parsing, uploads, response shapes) for ask, ingest, graph, schema, jobs, and HITL APIs. `createApp(services)` builds the app without listening; the file starts the server only when run directly.
+- `src/apps/api/server.ts`: Express web entry point (HTTP only: request parsing, uploads, response shapes) for ask, ingest, graph, schema, jobs, and HITL APIs. `createApp(services)` builds the app without listening; the file starts the server only when run directly. The graph, HITL and admin routes are in `graphRoutes.ts`, `hitlRoutes.ts` and `adminRoutes.ts` beside it, document uploads in `uploads.ts`, shared request helpers in `routeSupport.ts`.
 - `src/apps/web`: Preact UI. `app.js` (App state/handlers and routes), `components/` (one component per file: `common`, `graph`, `chat`, `entity`, `hitl`, `schema`, `jobs`), `lib/` (shared helpers, including the client-side HITL proposal parser `lib/hitlProposal.js`), `styles.css`, and the built `app.bundle.js` (gitignored build output).
-- `src/apps/mcp/server.ts`: MCP server (graph and proposal read tools, ingestion, regeneration, optional review decisions); `createMcpServer(services)` builds it without a transport, and the file connects stdio only when run directly. `test/mcpSmokeTest.ts` is its smoke test.
+- `src/apps/mcp/server.ts`: MCP server (graph and proposal read tools, ingestion, regeneration, optional review decisions); `createMcpServer(services)` builds it without a transport, and the file connects stdio only when run directly. The tools live in `src/apps/mcp/tools/` (graph reads, proposals and review decisions, ingestion and regeneration), with `toolSupport.ts`, `instructions.ts` and `resources.ts` beside the server. `test/mcpSmokeTest.ts` is its smoke test.
 - `src/core/graph/graphReadService.ts`: read-only graph views for agents: node and relation search, `getNode`, traversal, paths, read-only Cypher, and the schema overview.
 - `src/core/prompts/promptRegistry.ts`: loads prompt files and renders the extraction prompt placeholders, including the HITL reviewer revision section.
 - `src/core/rag/graphContext.ts`: formats graph context for Ask (`formatGraphContext`) and for extraction (`formatExtractionGraphContext`).
@@ -310,18 +312,18 @@ How to add or modify property descriptors:
 1. Edit `schema/graphSchema.json` and add/update entries in `nodeProperties.fields` or `relationshipProperties.fields`.
 2. Each entry requires at minimum a `name` and `description`. The `constraints` object is optional.
 3. The next ingestion run automatically includes the updated guidance in the extraction prompt.
-4. To change enforcement policy, modify the call to `validatePropertyConstraints()` in the ingestion pipeline.
+4. Constraints are guidance for the model; the pipeline does not enforce them (see below).
 
 #### Constraint Validation (Optional)
 
-`validatePropertyConstraints()` in `src/core/ingestion/graphPayload.ts` provides optional runtime validation of payload fields against schema-defined constraints. It supports:
+`validatePropertyConstraints()` in `src/core/ingestion/propertyConstraints.ts` provides optional runtime validation of payload fields against schema-defined constraints. It supports:
 
 - `pattern`: regex validation against field values
 - `maxLength`: maximum string length check
 - `allowedValues`: whitelist of acceptable values
 - `immutable`: documented as a constraint (immutability enforcement requires DB state comparison and is not implemented in the stateless validator)
 
-Validation is modular and toggleable. Callers pass `{ strict: true }` to get both violation objects and error strings, or use the default mode for warning-only violations. This allows teams to choose between document-only guidance (prompt-based) and strict enforcement (ingestion-time) without code changes.
+Validation is modular and toggleable. Callers pass `{ strict: true }` to get both violation objects and error strings, or use the default mode for warning-only violations. No ingestion, review or MCP path calls it today, so constraints act only as prompt guidance; enforcing them means calling it from the pipeline (for example in `IngestionService.prepareExtraction()`).
 
 Approved schema terms live only in the top-level `nodeTypes` and `relationshipTypes` arrays. Type suggestions (explicit `*_TYPE_SUGGESTION` records, or unknown types used in records) stay inside the HITL proposal. When the reviewer approves the proposal, `mergeSchemaTypes()` adds the suggested types directly to the approved arrays. Types are never promoted automatically.
 
@@ -546,12 +548,6 @@ Check the TypeScript types (`tsc --noEmit` with `tsconfig.json`; writes nothing)
 
 ```powershell
 npm run typecheck
-```
-
-Run parser and normalizer smoke tests without external services:
-
-```powershell
-npm run kg:test-parser
 ```
 
 Clear Chroma data:
