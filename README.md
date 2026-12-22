@@ -77,7 +77,7 @@ The code under `src/` has three layers, plus the code that wires them together a
 - `src/bootstrap/`: the composition root. `createMindMesh()` reads the config, creates the configured adapters, passes them into the core services, and returns the services; the apps call it once at startup.
 - `src/core/`: the engine: services, schema, prompts, ingestion, RAG, HITL proposals, admin, config. No database or HTTP code, and no adapter imports: services receive their stores and LLM as constructor arguments.
 - `src/adapters/`: the pluggable parts that talk to outside systems: `neo4j/`, `chroma/`, `llm/`, `embedding/`.
-- `src/shared/`: generic helpers with no MindMesh knowledge (`toSnakeCase()`, `writeFileAtomic()`, `isMainModule()`); every layer and the browser bundle may import them.
+- `src/shared/`: generic helpers with no MindMesh knowledge (`toSnakeCase()`, `writeFileAtomic()`, `isMainModule()`, `httpError()`); every layer and the browser bundle may import them.
 
 `test/layers.test.ts` enforces which layer may import which.
 
@@ -94,7 +94,7 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/core/contracts/`: what the adapters implement. Store and provider interfaces with their optional capabilities (`stores.ts`, `providers.ts`), the record types (`records.ts`), and the scope rules every store follows (`scope.ts`).
 - `src/core/capabilities.ts`: which optional store features are present; MCP, the API and the admin panel offer only those (a missing one answers 501).
 - `src/core/llm/llmRequests.ts`: builds the extraction and answer requests and parses the model's records; the LLM providers only send and return text.
-- `src/shared/`: generic helpers that import nothing from the project (snake case, atomic file writes, optional package imports, the run-directly check).
+- `src/shared/`: generic helpers that import nothing from the project (snake case, atomic file writes, optional package imports, the run-directly check, errors carrying an HTTP status).
 - `tsconfig.json`: type checking only (`npm run typecheck`, strict); Node runs the `.ts` files directly.
 - `src/core/proposals/hitlService.ts`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
 - `src/core/graph/graphWriteService.ts`: the one gate for graph writes. Graph check, one Neo4j transaction, Chroma vector sync, and the `VECTOR_SYNC_FAILED` error.

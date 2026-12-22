@@ -18,6 +18,7 @@ import { countReviewSignals, reviewReasons } from "../ingestion/reviewSignals.ts
 import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.ts";
 import { buildApprovalSchema, loadGraphSchema, mergeSchemaTypes, nodeNamePrefix, withNamePrefix } from "../schema/graphSchema.ts";
 import { matchesScope, mergeScope, normalizeScopeFilter, parseScope, scopeDimensions, scopeEnabled, scopeProblems } from "../contracts/scope.ts";
+import { httpError } from "../../shared/httpError.ts";
 
 // Human-in-the-loop: decides whether a change may enter the graph, and keeps the proposals for the ones that
 // need a reviewer. Owns the proposal lifecycle (submit, list, preview, reviewer notes, regenerate, approve,
@@ -73,10 +74,6 @@ type PreviewRelation = Partial<GraphRelation> & { id: string } & PendingFields &
 interface PreviewGraph {
 	nodes: PreviewNode[];
 	relations: PreviewRelation[];
-}
-
-function httpError(message: string, status: number): Error & { status: number } {
-	return Object.assign(new Error(message), { status });
 }
 
 function requireString(value: unknown, fieldName: string): string {

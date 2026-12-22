@@ -9,6 +9,7 @@ import type { GraphWriteService } from "../graph/graphWriteService.ts";
 import type { HitlService } from "../proposals/hitlService.ts";
 import { normalizeEditableGraphSchema, readEditableGraphSchema, saveEditableGraphSchema } from "../schema/graphSchema.ts";
 import type { GraphSchemaFile } from "../schema/graphSchema.ts";
+import { httpError } from "../../shared/httpError.ts";
 
 // Admin panel logic: overview, consistency check and repair, backup, wipes, reindex, and trial queries.
 // Access control (session; password re-entry and the confirmation word for wipes) is enforced by the routes in
@@ -22,10 +23,6 @@ export type WipeTarget = (typeof WIPE_TARGETS)[number];
 
 const SAMPLE_SIZE = 50;
 const BACKUP_NODE_LIMIT = 10000;
-
-function httpError(message: string, status: number): Error & { status: number } {
-	return Object.assign(new Error(message), { status });
-}
 
 const BACKUP_FORMAT = "mindmesh-backup";
 // Version 2 added the schema. Version 1 files (no schema) are not restorable.

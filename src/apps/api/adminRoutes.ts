@@ -5,6 +5,7 @@ import { AdminAuditLog } from "../../core/admin/auditLog.ts";
 import { CONFIRM_WORD } from "../../core/admin/adminService.ts";
 import type { AdminService } from "../../core/admin/adminService.ts";
 import type { MindMeshConfig } from "../../core/contracts/config.ts";
+import { httpError } from "../../shared/httpError.ts";
 
 // Wraps an async route so a rejected promise reaches the error handler (server.ts).
 export type AsyncRoute = (handler: (req: Request, res: Response) => Promise<unknown>) => RequestHandler;
@@ -14,10 +15,6 @@ export type AsyncRoute = (handler: (req: Request, res: Response) => Promise<unkn
 // to the audit log. The admin panel is disabled until `npm run kg:admin:password` has stored a password hash.
 
 const COOKIE_NAME = "mm_admin";
-
-function httpError(message: string, status: number): Error & { status: number } {
-	return Object.assign(new Error(message), { status });
-}
 
 function readCookie(req: Request, name: string): string {
 	for (const part of String(req.headers.cookie ?? "").split(";")) {

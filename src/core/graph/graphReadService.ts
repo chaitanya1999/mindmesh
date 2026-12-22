@@ -8,6 +8,7 @@ import type { ExpandOptions, GraphStore, QueryRows, SearchStore } from "../contr
 import { requireCapability, storeCapabilities } from "../capabilities.ts";
 import type { Capabilities } from "../capabilities.ts";
 import { nodeIdFromReference } from "./graphIdentity.ts";
+import { httpError } from "../../shared/httpError.ts";
 
 // Read-only views of the approved graph for agents (MCP). Chroma finds candidates by meaning; the records
 // returned are always read from Neo4j, the source of truth. Pending proposals are HitlService's business.
@@ -26,10 +27,6 @@ function pathSummary(path: GraphSlice): string {
 			: ` <-[${relation.relation}]- ${next?.label ?? next?.id}`;
 	});
 	return text;
-}
-
-function httpError(message: string, status: number): Error & { status: number } {
-	return Object.assign(new Error(message), { status });
 }
 
 function safeLimit(value: unknown, fallback = 10): number {

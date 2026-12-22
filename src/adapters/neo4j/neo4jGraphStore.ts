@@ -15,13 +15,10 @@ import type {
 	ReadOnlyQueryOptions,
 	TypeCount,
 } from "../../core/contracts/stores.ts";
+import { httpError } from "../../shared/httpError.ts";
 
 // Upper bound on nodes returned by one expansion.
 const EXPANSION_NODE_LIMIT = 2000;
-
-function httpError(message: string, status: number): Error & { status: number } {
-	return Object.assign(new Error(message), { status });
-}
 
 // Neo4j values as plain JSON: integers as numbers, nodes and relationships as their properties.
 function toPlainValue(value: unknown): unknown {

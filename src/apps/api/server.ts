@@ -14,6 +14,7 @@ import { registerAdminRoutes } from "./adminRoutes.ts";
 import type { AsyncRoute } from "./adminRoutes.ts";
 import { readEditableGraphSchema, saveEditableGraphSchema } from "../../core/schema/graphSchema.ts";
 import { getScopeSettings } from "../../core/contracts/scope.ts";
+import { httpError } from "../../shared/httpError.ts";
 
 // HTTP layer only: request parsing, file uploads, and response shapes. HITL decisions live in HitlService,
 // graph writes in GraphWriteService.
@@ -33,10 +34,6 @@ const port = Number(process.env.KG_WEB_PORT || process.env.PORT || 3000);
 type UploadedFile = Express.Multer.File;
 // Errors may carry an HTTP status and `expose` (show the message even for a 5xx).
 type HttpError = Error & { status?: number; expose?: boolean };
-
-function httpError(message: string, status: number): HttpError {
-	return Object.assign(new Error(message), { status });
-}
 
 // What createApp() needs: the MindMesh services, plus admin route options in tests (sessions, audit log).
 export type AppServices = MindMesh & { adminRouteOptions?: { sessions?: AdminSessions; auditLog?: AdminAuditLog } };

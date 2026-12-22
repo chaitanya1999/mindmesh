@@ -40,7 +40,7 @@ How the code under `src/` is layered and which files import which. For what each
 │  sqlite/      (planned)           ──►  SQLite: proposals, then the lite store              │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 
-src/shared  "small generic tools": toSnakeCase(), writeFileAtomic(), isMainModule(), importOptional().
+src/shared  "small generic tools": toSnakeCase(), writeFileAtomic(), isMainModule(), importOptional(), httpError().
             Every layer, including the browser bundle, may import it; it imports nothing from the project.
 ```
 
@@ -178,6 +178,7 @@ flowchart TB
     sharedFiles["files.ts"]
     sharedProc["process.ts"]
     sharedMods["modules.ts"]
+    sharedHttp["httpError.ts"]
   end
 
   %% ---------- external systems ----------
@@ -205,6 +206,8 @@ flowchart TB
   apiServer --> config
   apiServer --> hitl
   apiServer --> adminRoutes
+  apiServer --> sharedHttp
+  adminRoutes --> sharedHttp
   apiServer -.-> schema
   apiServer -.-> scope
   adminRoutes --> adminAuth
@@ -269,6 +272,7 @@ flowchart TB
   hitl --> signals
   hitl --> logger
   hitl --> sharedText
+  hitl --> sharedHttp
   hitl -.-> schema
   hitl -.-> scope
   ingSvc --> payload
@@ -291,12 +295,14 @@ flowchart TB
   ragSvc -.-> schema
   ragSvc -.-> scope
   readSvc --> sharedText
+  readSvc --> sharedHttp
   readSvc --> identity
   readSvc -.-> schema
   readSvc --> caps
   readSvc -.-> scope
   writeSvc --> resolution
   adminSvc --> config
+  adminSvc --> sharedHttp
   adminSvc --> caps
   adminSvc -.-> schema
   prompts -.-> schema
@@ -321,6 +327,7 @@ flowchart TB
   neoFactory --> sharedMods
   neoStore -.->|domain helper| scope
   neoStore ==> neo4jDb
+  neoStore --> sharedHttp
   chrFactory -->|"import()"| chrStore
   chrFactory --> sharedMods
   chrFactory --> embFactory
