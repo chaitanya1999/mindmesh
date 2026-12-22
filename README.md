@@ -99,7 +99,9 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/core/proposals/hitlService.ts`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
 - `src/core/graph/graphWriteService.ts`: the one gate for graph writes. Graph check, one Neo4j transaction, Chroma vector sync, and the `VECTOR_SYNC_FAILED` error.
 - `src/core/ingestion/ingestionService.ts`: retrieval-augmented extraction: graph and pending-proposal context, the extraction prompt, the LLM call, and `prepareExtraction()` (reconcile, normalize, graph check).
-- `src/core/ingestion/graphPayload.ts`: parses and normalizes LLM graph output into stable node and relationship payloads.
+- `src/core/ingestion/recordSyntax.ts`: the pipe-delimited record syntax: reads the model's records (`extractCustomGraph()`) and writes the record text stored on proposals (`formatGraphRecords()`).
+- `src/core/ingestion/graphPayload.ts`: the record types, and normalization into stable node and relationship payloads (`normalizeGraphPayload()`).
+- `src/core/graph/graphIdentity.ts`: the canonical id rules (`node:<name>`, `rel:<hash>`), node names and default labels.
 - `src/core/ingestion/reviewSignals.ts`: detects ambiguity and contradiction review signals in proposed graph records.
 - `schema/graphSchema.json`: schema registry for allowed node types, relationship types, required properties, and LLM-facing descriptions.
 - `src/core/schema/graphSchema.ts`: loads the schema registry and formats the schema catalog injected into extraction prompts.
@@ -309,18 +311,18 @@ How to add or modify property descriptors:
 1. Edit `schema/graphSchema.json` and add/update entries in `nodeProperties.fields` or `relationshipProperties.fields`.
 2. Each entry requires at minimum a `name` and `description`. The `constraints` object is optional.
 3. The next ingestion run automatically includes the updated guidance in the extraction prompt.
-4. To change enforcement policy, modify the call to `validatePropertyConstraints()` in the ingestion pipeline.
+4. Constraints are guidance for the model; the pipeline does not enforce them (see below).
 
 #### Constraint Validation (Optional)
 
-`validatePropertyConstraints()` in `src/core/ingestion/graphPayload.ts` provides optional runtime validation of payload fields against schema-defined constraints. It supports:
+`validatePropertyConstraints()` in `src/core/ingestion/propertyConstraints.ts` provides optional runtime validation of payload fields against schema-defined constraints. It supports:
 
 - `pattern`: regex validation against field values
 - `maxLength`: maximum string length check
 - `allowedValues`: whitelist of acceptable values
 - `immutable`: documented as a constraint (immutability enforcement requires DB state comparison and is not implemented in the stateless validator)
 
-Validation is modular and toggleable. Callers pass `{ strict: true }` to get both violation objects and error strings, or use the default mode for warning-only violations. This allows teams to choose between document-only guidance (prompt-based) and strict enforcement (ingestion-time) without code changes.
+Validation is modular and toggleable. Callers pass `{ strict: true }` to get both violation objects and error strings, or use the default mode for warning-only violations. No ingestion, review or MCP path calls it today, so constraints act only as prompt guidance; enforcing them means calling it from the pipeline (for example in `IngestionService.prepareExtraction()`).
 
 Approved schema terms live only in the top-level `nodeTypes` and `relationshipTypes` arrays. Type suggestions (explicit `*_TYPE_SUGGESTION` records, or unknown types used in records) stay inside the HITL proposal. When the reviewer approves the proposal, `mergeSchemaTypes()` adds the suggested types directly to the approved arrays. Types are never promoted automatically.
 

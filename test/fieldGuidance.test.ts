@@ -1,7 +1,9 @@
 // Schema property descriptors: field guidance in the extraction prompt, and optional constraint validation.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { extractCustomGraph, normalizeGraphPayload, validatePropertyConstraints } from "../src/core/ingestion/graphPayload.ts";
+import { normalizeGraphPayload } from "../src/core/ingestion/graphPayload.ts";
+import { validatePropertyConstraints } from "../src/core/ingestion/propertyConstraints.ts";
+import { extractCustomGraph } from "../src/core/ingestion/recordSyntax.ts";
 import { buildExtractionPrompt } from "../src/core/prompts/promptRegistry.ts";
 import { formatFieldGuidance, formatSchemaCatalog } from "../src/core/schema/graphSchema.ts";
 import { PARSER_SCHEMA as schema } from "./helpers/fakeServices.ts";

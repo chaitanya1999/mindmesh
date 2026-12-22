@@ -8,7 +8,7 @@ import type { DebugLogger, LlmProvider, TextRequest } from "../../src/core/contr
 import type { GraphNode, GraphRelation, StoredGraph } from "../../src/core/contracts/records.ts";
 import type { GraphStore, VectorStore } from "../../src/core/contracts/stores.ts";
 import type { AppliedGraph } from "../../src/core/graph/graphWriteService.ts";
-import { formatGraphRecords } from "../../src/core/ingestion/graphPayload.ts";
+import { formatGraphRecords } from "../../src/core/ingestion/recordSyntax.ts";
 import { IngestionService } from "../../src/core/ingestion/ingestionService.ts";
 import { loadPrompts, type Prompts } from "../../src/core/prompts/promptRegistry.ts";
 import { HitlService, type PendingProposal } from "../../src/core/proposals/hitlService.ts";

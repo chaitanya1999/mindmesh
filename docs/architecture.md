@@ -64,7 +64,7 @@ Notes:
 
 ## File dependencies
 
-Arrows point from the importing file to the imported one. Dotted arrows are imports of `contracts/scope.ts` and `schema/graphSchema.ts`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19.
+Arrows point from the importing file to the imported one. Dotted arrows are imports of `contracts/scope.ts` and `schema/graphSchema.ts`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19; updated 2026-12-22.
 
 ```mermaid
 flowchart TB
@@ -114,6 +114,8 @@ flowchart TB
     subgraph ING["ingestion/"]
       ingSvc["ingestionService.ts"]
       payload["graphPayload.ts"]
+      syntax["recordSyntax.ts"]
+      constraints["propertyConstraints.ts"]
       resolution["graphResolution.ts"]
       signals["reviewSignals.ts"]
     end
@@ -124,6 +126,7 @@ flowchart TB
     subgraph GRAPH["graph/"]
       readSvc["graphReadService.ts"]
       writeSvc["graphWriteService.ts"]
+      identity["graphIdentity.ts"]
     end
     subgraph ADMIN["admin/"]
       adminSvc["adminService.ts"]
@@ -260,6 +263,8 @@ flowchart TB
   %% core internals
   hitl --> writeSvc
   hitl --> payload
+  hitl --> syntax
+  hitl --> identity
   hitl --> resolution
   hitl --> signals
   hitl --> logger
@@ -267,8 +272,10 @@ flowchart TB
   hitl -.-> schema
   hitl -.-> scope
   ingSvc --> payload
+  ingSvc --> syntax
+  ingSvc --> identity
   ingSvc --> llmReq
-  llmReq --> payload
+  llmReq --> syntax
   llmReq -.-> contractTypes
   ingSvc --> resolution
   ingSvc --> logger
@@ -284,6 +291,7 @@ flowchart TB
   ragSvc -.-> schema
   ragSvc -.-> scope
   readSvc --> sharedText
+  readSvc --> identity
   readSvc -.-> schema
   readSvc --> caps
   readSvc -.-> scope
@@ -294,7 +302,14 @@ flowchart TB
   prompts -.-> schema
   prompts -.-> scope
   payload --> sharedText
+  payload --> identity
   payload -.-> scope
+  syntax -->|types| payload
+  syntax --> identity
+  syntax -.-> scope
+  constraints -.-> schema
+  identity --> sharedText
+  resolution --> identity
   resolution -.-> scope
   graphCtx -.-> scope
   schema --> sharedText
@@ -332,4 +347,5 @@ Notes on the graph:
 - Edges labelled `import()` load on demand: a factory loads only the configured provider's module (and with it the provider's npm package).
 - `apiServer --> hitl` is a single helper import (`buildTriplets`); the API uses the HITL service itself through the services from `createMindMesh()`.
 - `graphReadService.ts` and `graphSchema.ts` imported `graphPayload.ts` only for `toSnakeCase()`; since it moved to `shared/text.ts`, the record parser is used only by ingestion, proposals and the LLM adapters.
+- `ingestion/recordSyntax.ts` (the pipe text) imports only the record types from `graphPayload.ts` (normalization), so normalization never depends on the text format. `graph/graphIdentity.ts` is the one place relation ids and node names are derived. `ingestion/propertyConstraints.ts` is used only by tests so far (README Constraint Validation).
 - `ingestion/reviewSignals.ts` imports nothing from the project; `jobs/kgJobsService.ts` only `llm/llmRequests.ts`.

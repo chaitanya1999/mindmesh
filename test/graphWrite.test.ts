@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import type { GraphPayload, GraphSlice } from "../src/core/contracts/records.ts";
-import { extractCustomGraph, normalizeGraphPayload } from "../src/core/ingestion/graphPayload.ts";
+import { normalizeGraphPayload } from "../src/core/ingestion/graphPayload.ts";
+import { extractCustomGraph } from "../src/core/ingestion/recordSyntax.ts";
 import type { Prompts } from "../src/core/prompts/promptRegistry.ts";
 import { PARSER_SCHEMA, SERVICE_SCHEMA, createServicePrompts, hitlFor, ingestionWith, quietLogger, storedFrom, type HttpError } from "./helpers/fakeServices.ts";
 

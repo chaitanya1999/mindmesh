@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { GraphStore } from "../src/core/contracts/stores.ts";
-import { extractCustomGraph, formatGraphRecords, normalizeGraphPayload } from "../src/core/ingestion/graphPayload.ts";
+import { normalizeGraphPayload } from "../src/core/ingestion/graphPayload.ts";
+import { extractCustomGraph, formatGraphRecords } from "../src/core/ingestion/recordSyntax.ts";
 import { resolveGraphPayload } from "../src/core/ingestion/graphResolution.ts";
 import { countReviewSignals } from "../src/core/ingestion/reviewSignals.ts";
 import { PARSER_SCHEMA as schema } from "./helpers/fakeServices.ts";

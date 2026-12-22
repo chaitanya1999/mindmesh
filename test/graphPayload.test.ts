@@ -1,7 +1,8 @@
 // normalizeGraphPayload(): ids, duplicates, schema violations and suggestions, no fallback types.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { extractCustomGraph, normalizeGraphPayload } from "../src/core/ingestion/graphPayload.ts";
+import { normalizeGraphPayload } from "../src/core/ingestion/graphPayload.ts";
+import { extractCustomGraph } from "../src/core/ingestion/recordSyntax.ts";
 import { countReviewSignals } from "../src/core/ingestion/reviewSignals.ts";
 import { PARSER_SCHEMA as schema } from "./helpers/fakeServices.ts";
 

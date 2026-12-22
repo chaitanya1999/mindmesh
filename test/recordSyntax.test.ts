@@ -1,7 +1,8 @@
 // The pipe record syntax the model writes: parsing, escaped fields, the block markers, mutation records.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { extractCustomGraph, normalizeGraphPayload, parseGraphExtraction } from "../src/core/ingestion/graphPayload.ts";
+import { normalizeGraphPayload } from "../src/core/ingestion/graphPayload.ts";
+import { extractCustomGraph, parseGraphExtraction } from "../src/core/ingestion/recordSyntax.ts";
 
 const customGraph = [
 	"NODE|booking_screen|Booking Screen|screen|Screen that captures booking details.",

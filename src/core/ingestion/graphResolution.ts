@@ -14,6 +14,7 @@
 import type { GraphNode, GraphRelation, SchemaViolation } from "../contracts/records.ts";
 import { formatScope, matchesScope, parseScope, scopeByDimension, scopeEnabled } from "../contracts/scope.ts";
 import type { GraphStore } from "../contracts/stores.ts";
+import { graphNameFromId } from "../graph/graphIdentity.ts";
 
 // Normalized payloads (normalizeGraphPayload()) and stored proposals both pass through here; operation, review
 // signals and the name-prefix mark are optional because reviewer edits may leave them out.
@@ -36,10 +37,6 @@ export interface ResolvedPayload<Payload extends ResolvablePayload> {
 		schemaViolations: SchemaViolation[];
 		schemaWarnings: string[];
 	};
-}
-
-function graphNameFromId(value: unknown): string {
-	return String(value ?? "").replace(/^node:/i, "");
 }
 
 function appendSignal(metadata: string | undefined, signal: string): string {

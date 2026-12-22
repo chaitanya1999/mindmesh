@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import { GraphWriteService } from "../graph/graphWriteService.ts";
 import type { AppliedGraph } from "../graph/graphWriteService.ts";
-import { formatGraphRecords, normalizeGraphPayload, parseGraphExtraction } from "../ingestion/graphPayload.ts";
+import { normalizeGraphPayload } from "../ingestion/graphPayload.ts";
+import { formatGraphRecords, parseGraphExtraction } from "../ingestion/recordSyntax.ts";
+import { graphNameFromId, labelFromName, nodeIdFromReference, relationIdFor } from "../graph/graphIdentity.ts";
 import type { NormalizedPayload, RawGraphPayload } from "../ingestion/graphPayload.ts";
 import type { ExistingContext, IngestionService } from "../ingestion/ingestionService.ts";
 import type { LoggingConfig } from "../contracts/config.ts";
@@ -93,22 +95,6 @@ function requireUserName(value: unknown): string {
 	}
 
 	return userName;
-}
-
-function stableHash(value: string): string {
-	return crypto.createHash("sha1").update(value).digest("hex").slice(0, 12);
-}
-
-function labelFromName(name: string): string {
-	return name
-		.split("_")
-		.filter(Boolean)
-		.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-		.join(" ");
-}
-
-function graphNameFromId(id: unknown): string {
-	return String(id ?? "").replace(/^node:/, "");
 }
 
 function createHitlNoteId(): string {
@@ -231,8 +217,7 @@ function normalizeManualNode(body: RecordFormFields | null | undefined, existing
 
 // Accepts a node id ("node:booking_screen") or a bare name typed into the relation form.
 function manualNodeId(value: unknown, fieldName: string): string {
-	const text = requireString(value, fieldName);
-	return text.startsWith("node:") ? text : `node:${toSnakeCase(text)}`;
+	return nodeIdFromReference(requireString(value, fieldName));
 }
 
 function normalizeManualRelation(body: RecordFormFields | null | undefined, existingId = ""): GraphRelation {
@@ -241,7 +226,7 @@ function normalizeManualRelation(body: RecordFormFields | null | undefined, exis
 	const relation = requireString(toSnakeCase(body?.relation), "Relation type");
 
 	return {
-		id: existingId || body?.id || `rel:${stableHash(`${sourceId}:${relation}:${targetId}`)}`,
+		id: existingId || body?.id || relationIdFor(sourceId, relation, targetId),
 		sourceId,
 		targetId,
 		relation,
