@@ -90,6 +90,445 @@ export class Neo4jGraphStore implements GraphStore {
 		}
 	}
 
+	// ---------- Reads ----------
+
+	async getGraphPreview(limit = 150): Promise<GraphSlice> {
+		const session = this.driver.session(this.sessionOptions);
+		const safeLimit = Math.max(1, Math.min(Number(limit) || 150, 500));
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run(
+					`
+					MATCH (n:KnowledgeNode)
+					WITH n
+					ORDER BY coalesce(n.updatedAt, n.createdAt, "") DESC, n.label ASC
+					LIMIT $limit
+					WITH collect(n) AS nodes
+					OPTIONAL MATCH (source:KnowledgeNode)-[relationship:RELATES_TO]->(target:KnowledgeNode)
+					WHERE source IN nodes AND target IN nodes
+					RETURN nodes, collect(DISTINCT relationship) AS relationships
+					`,
+					{ limit: neo4j.int(safeLimit) },
+				),
+			);
+
+			if (result.records.length === 0) {
+				return { nodes: [], relations: [] };
+			}
+
+			const record = result.records[0];
+			const nodes = (record.get("nodes") ?? []).filter(Boolean).map(formatNode);
+			const relations = (record.get("relationships") ?? []).filter(Boolean).map(formatRelationship);
+
+			return { nodes, relations };
+		} finally {
+			await session.close();
+		}
+	}
+
+	async getGraphSnapshot(limit = 5000): Promise<GraphSlice> {
+		const session = this.driver.session(this.sessionOptions);
+		const safeLimit = Math.max(1, Math.min(Number(limit) || 5000, 10000));
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run(
+					`
+					MATCH (n:KnowledgeNode)
+					WITH n
+					ORDER BY coalesce(n.updatedAt, n.createdAt, "") DESC, n.label ASC
+					LIMIT $limit
+					WITH collect(n) AS nodes
+					OPTIONAL MATCH (source:KnowledgeNode)-[relationship:RELATES_TO]->(target:KnowledgeNode)
+					WHERE source IN nodes AND target IN nodes
+					RETURN nodes, collect(DISTINCT relationship) AS relationships
+					`,
+					{ limit: neo4j.int(safeLimit) },
+				),
+			);
+
+			if (result.records.length === 0) {
+				return { nodes: [], relations: [] };
+			}
+
+			const record = result.records[0];
+			const nodes = (record.get("nodes") ?? []).filter(Boolean).map(formatNode);
+			const relations = (record.get("relationships") ?? []).filter(Boolean).map(formatRelationship);
+
+			return { nodes, relations };
+		} finally {
+			await session.close();
+		}
+	}
+
+	async getRandomNode(): Promise<GraphNode | null> {
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run(
+					`
+					MATCH (n:KnowledgeNode)
+					RETURN n
+					ORDER BY rand()
+					LIMIT 1
+					`,
+				),
+			);
+
+			return result.records[0] ? formatNode(result.records[0].get("n")) : null;
+		} finally {
+			await session.close();
+		}
+	}
+
+	async getNode(nodeId: string): Promise<GraphNode | null> {
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run("MATCH (n:KnowledgeNode {id: $nodeId}) RETURN n", { nodeId }),
+			);
+
+			return result.records[0] ? formatNode(result.records[0].get("n")) : null;
+		} finally {
+			await session.close();
+		}
+	}
+
+	async getExistingNodeIds(nodeIds: string[]): Promise<string[]> {
+		const ids = [...new Set((nodeIds ?? []).filter(Boolean))];
+		if (ids.length === 0) {
+			return [];
+		}
+
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run("MATCH (n:KnowledgeNode) WHERE n.id IN $ids RETURN n.id AS id", { ids }),
+			);
+
+			return result.records.map((record) => record.get("id"));
+		} finally {
+			await session.close();
+		}
+	}
+
+	async getNodesByIds(nodeIds: string[]): Promise<GraphNode[]> {
+		const ids = [...new Set((nodeIds ?? []).filter(Boolean))];
+		if (ids.length === 0) {
+			return [];
+		}
+
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run("MATCH (n:KnowledgeNode) WHERE n.id IN $ids RETURN n", { ids }),
+			);
+
+			return result.records.map((record) => formatNode(record.get("n")));
+		} finally {
+			await session.close();
+		}
+	}
+
+	async getRelationsByIds(relationIds: string[]): Promise<GraphRelation[]> {
+		const ids = [...new Set((relationIds ?? []).filter(Boolean))];
+		if (ids.length === 0) {
+			return [];
+		}
+
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run(
+					`
+					MATCH (source:KnowledgeNode)-[relationship:RELATES_TO]->(target:KnowledgeNode)
+					WHERE relationship.id IN $ids
+					RETURN relationship, source.id AS sourceId, target.id AS targetId
+					`,
+					{ ids },
+				),
+			);
+
+			return result.records.map((record) => formatRelationshipWithEndpoints(record.get("relationship"), record.get("sourceId"), record.get("targetId")));
+		} finally {
+			await session.close();
+		}
+	}
+
+	async getRelation(relationId: string): Promise<GraphRelation | null> {
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run(
+					`
+					MATCH (source:KnowledgeNode)-[relationship:RELATES_TO {id: $relationId}]->(target:KnowledgeNode)
+					RETURN relationship, source.id AS sourceId, target.id AS targetId
+					`,
+					{ relationId },
+				),
+			);
+
+			if (result.records.length === 0) {
+				return null;
+			}
+
+			const record = result.records[0]!;
+			return formatRelationshipWithEndpoints(record.get("relationship"), record.get("sourceId"), record.get("targetId"));
+		} finally {
+			await session.close();
+		}
+	}
+
+	async getNodeNeighborhood(nodeId: string, depth = 1): Promise<ExpandedGraph> {
+		return this.expandFromNodes([nodeId], depth);
+	}
+
+	async getRelationsForNode(nodeId: string): Promise<GraphRelation[]> {
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run(
+					`
+					MATCH (source:KnowledgeNode)-[relationship:RELATES_TO]->(target:KnowledgeNode)
+					WHERE source.id = $nodeId OR target.id = $nodeId
+					RETURN relationship, source.id AS sourceId, target.id AS targetId
+					ORDER BY relationship.relation ASC
+					`,
+					{ nodeId },
+				),
+			);
+
+			return result.records.map((record) => formatRelationshipWithEndpoints(
+				record.get("relationship"),
+				record.get("sourceId"),
+				record.get("targetId"),
+			));
+		} finally {
+			await session.close();
+		}
+	}
+
+	// Breadth-first expansion: one query per hop, so the cost follows the size of the neighbourhood instead of
+	// the number of paths (a variable-length path query explodes on dense graphs). Returns the start nodes,
+	// every node within `depth` hops (each with its hop `distance`), and every relation traversed.
+	// Options (explore_graph): direction "both" | "out" | "in", relationTypes, nodeTypes, limit (max nodes),
+	// scope (a scope filter: neighbours and relations that fail it are not followed).
+	async expandFromNodes(nodeIds: string[], depth: number, { direction = "both", relationTypes = [], nodeTypes = [], limit = EXPANSION_NODE_LIMIT, scope = "" }: ExpandOptions = {}): Promise<ExpandedGraph> {
+		const safeDepth = Math.max(0, Math.min(Number(depth) || 0, 8));
+		const ids = [...new Set((nodeIds ?? []).filter(Boolean))];
+		const pattern = direction === "out"
+			? "(n)-[r:RELATES_TO]->(m:KnowledgeNode)"
+			: direction === "in"
+				? "(n)<-[r:RELATES_TO]-(m:KnowledgeNode)"
+				: "(n)-[r:RELATES_TO]-(m:KnowledgeNode)";
+		const session = this.driver.session(this.sessionOptions);
+		const nodes = new Map<string, GraphNode & { distance: number }>();
+		const relations = new Map<string, GraphRelation>();
+		let truncated = false;
+
+		try {
+			const startResult = await session.executeRead((tx) =>
+				tx.run("MATCH (n:KnowledgeNode) WHERE n.id IN $ids RETURN n", { ids }),
+			);
+			for (const record of startResult.records) {
+				const node = formatNode(record.get("n"));
+				nodes.set(node.id, { ...node, distance: 0 });
+			}
+
+			let frontier = [...nodes.keys()];
+			for (let hop = 1; hop <= safeDepth && frontier.length > 0; hop += 1) {
+				const hopResult = await session.executeRead((tx) =>
+					tx.run(
+						`
+						MATCH (n:KnowledgeNode)
+						WHERE n.id IN $frontier
+						MATCH ${pattern}
+						WHERE (size($relationTypes) = 0 OR r.relation IN $relationTypes)
+							AND (size($nodeTypes) = 0 OR m.type IN $nodeTypes)
+							AND ${scopeCondition("m")}
+							AND ${scopeCondition("r", "relationScopeFilter")}
+						RETURN r, startNode(r).id AS sourceId, endNode(r).id AS targetId, m
+						`,
+						{ frontier, relationTypes, nodeTypes, nodeScopeFilter: scopeFilterEntries(scope, "node"), relationScopeFilter: scopeFilterEntries(scope, "relation") },
+					),
+				);
+				const next: string[] = [];
+				for (const record of hopResult.records) {
+					const neighbour = formatNode(record.get("m"));
+					if (!nodes.has(neighbour.id)) {
+						if (nodes.size >= limit) {
+							truncated = true;
+							continue;
+						}
+						nodes.set(neighbour.id, { ...neighbour, distance: hop });
+						next.push(neighbour.id);
+					}
+					const relation = formatRelationshipWithEndpoints(record.get("r"), record.get("sourceId"), record.get("targetId"));
+					relations.set(relation.id, relation);
+				}
+				frontier = next;
+			}
+
+			return { nodes: [...nodes.values()], relations: [...relations.values()], truncated };
+		} finally {
+			await session.close();
+		}
+	}
+
+	// ---------- Search and queries ----------
+
+	// Case-insensitive substring match on id, label, name, type, and description; exact label/name matches first.
+	async searchNodes(query: string, limit = 20, { type = "", scope = "" }: { type?: string; scope?: ScopeInput } = {}): Promise<GraphNode[]> {
+		const session = this.driver.session(this.sessionOptions);
+		const text = compactString(query).toLowerCase();
+		const safeLimit = Math.max(1, Math.min(Number(limit) || 20, 100));
+
+		if (!text) {
+			return [];
+		}
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run(
+					`
+					MATCH (n:KnowledgeNode)
+					WHERE ($type = "" OR n.type = $type)
+						AND ${scopeCondition("n")}
+						AND (toLower(coalesce(n.id, "")) CONTAINS $query
+						OR toLower(coalesce(n.label, "")) CONTAINS $query
+						OR toLower(coalesce(n.name, "")) CONTAINS $query
+						OR toLower(coalesce(n.type, "")) CONTAINS $query
+						OR toLower(coalesce(n.description, "")) CONTAINS $query)
+					RETURN n
+					ORDER BY
+						CASE
+							WHEN toLower(coalesce(n.label, "")) = $query THEN 0
+							WHEN toLower(coalesce(n.name, "")) = $query THEN 1
+							WHEN toLower(coalesce(n.label, "")) STARTS WITH $query THEN 2
+							WHEN toLower(coalesce(n.name, "")) STARTS WITH $query THEN 3
+							ELSE 4
+						END,
+						n.label ASC
+					LIMIT $limit
+					`,
+					{ query: text, type: compactString(type), nodeScopeFilter: scopeFilterEntries(scope, "node"), limit: neo4j.int(safeLimit) },
+				),
+			);
+
+			return result.records.map((record) => formatNode(record.get("n")));
+		} finally {
+			await session.close();
+		}
+	}
+
+	// Shortest paths between two nodes, in either direction, up to maxDepth (1..6) relations.
+	async findPaths(fromId: string, toId: string, { maxDepth = 4, relationTypes = [], limit = 5 }: PathOptions = {}): Promise<GraphSlice[]> {
+		const depth = Math.max(1, Math.min(Number(maxDepth) || 4, 6));
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run(
+					`
+					MATCH (a:KnowledgeNode {id: $fromId}), (b:KnowledgeNode {id: $toId})
+					MATCH p = allShortestPaths((a)-[:RELATES_TO*..${depth}]-(b))
+					WHERE size($relationTypes) = 0 OR all(r IN relationships(p) WHERE r.relation IN $relationTypes)
+					RETURN nodes(p) AS pathNodes,
+						[r IN relationships(p) | {relationship: r, sourceId: startNode(r).id, targetId: endNode(r).id}] AS pathRelations
+					LIMIT $limit
+					`,
+					{ fromId, toId, relationTypes, limit: neo4j.int(Math.max(1, Math.min(Number(limit) || 5, 20))) },
+				),
+			);
+
+			return result.records.map((record) => ({
+				nodes: (record.get("pathNodes") as Node[]).map(formatNode),
+				relations: (record.get("pathRelations") as { relationship: Relationship; sourceId: string; targetId: string }[])
+					.map((item) => formatRelationshipWithEndpoints(item.relationship, item.sourceId, item.targetId)),
+			}));
+		} finally {
+			await session.close();
+		}
+	}
+
+	// Runs an agent's Cypher only if Neo4j itself reports it as read-only (EXPLAIN query type "r"), in a read
+	// transaction with a timeout, returning at most `limit` rows as plain JSON values.
+	async runReadOnlyQuery(cypher: string, params: Record<string, unknown> = {}, { limit = 100, timeoutMs = 10000 }: ReadOnlyQueryOptions = {}): Promise<QueryRows> {
+		const text = String(cypher ?? "").trim();
+		if (!text) {
+			throw httpError("A Cypher query is required.", 400);
+		}
+		if (/\bLOAD\s+CSV\b/i.test(text) || /\b(dbms|apoc)\s*\./i.test(text)) {
+			throw httpError("LOAD CSV, dbms.* and apoc.* are not allowed in query_cypher.", 400);
+		}
+		// SHOW SETTINGS, SHOW TRANSACTIONS and similar reveal server configuration or other sessions, not graph knowledge.
+		if (/^\s*SHOW\b/i.test(text) && !/^\s*SHOW\s+(?:\w+\s+)?(?:INDEX|INDEXES|CONSTRAINT|CONSTRAINTS)\b/i.test(text)) {
+			throw httpError("Only SHOW INDEXES and SHOW CONSTRAINTS are allowed in query_cypher.", 400);
+		}
+
+		const session = this.driver.session({ ...this.sessionOptions, defaultAccessMode: neo4j.session.READ });
+		try {
+			let plan: QueryResult;
+			try {
+				plan = await session.run(`EXPLAIN ${text}`, params);
+			} catch (error) {
+				throw httpError(`Invalid Cypher: ${(error as Error).message}`, 400);
+			}
+			const queryType = plan.summary.queryType;
+			if (queryType !== "r") {
+				throw httpError(`query_cypher runs read-only queries only; Neo4j reports this query as "${queryType}" (r = read, rw/w = write, s = schema).`, 400);
+			}
+
+			return await session.executeRead(async (tx) => {
+				const result = tx.run(text, params);
+				const rows: Record<string, unknown>[] = [];
+				let truncated = false;
+				for await (const record of result) {
+					if (rows.length >= limit) {
+						truncated = true;
+						break;
+					}
+					rows.push(Object.fromEntries(record.keys.map((key) => [key, toPlainValue(record.get(key))])));
+				}
+				return { columns: rows[0] ? Object.keys(rows[0]) : [], rows, truncated };
+			}, { timeout: timeoutMs });
+		} finally {
+			await session.close();
+		}
+	}
+
+	// How many nodes use each node type and how many relations use each relation type.
+	async countByType(): Promise<{ nodeTypes: TypeCount[]; relationTypes: TypeCount[] }> {
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const nodeResult = await session.executeRead((tx) =>
+				tx.run("MATCH (n:KnowledgeNode) RETURN n.type AS type, count(n) AS count ORDER BY count DESC, type ASC"),
+			);
+			const relationResult = await session.executeRead((tx) =>
+				tx.run("MATCH ()-[r:RELATES_TO]->() RETURN r.relation AS type, count(r) AS count ORDER BY count DESC, type ASC"),
+			);
+			const rows = (result: QueryResult): TypeCount[] => result.records.map((record) => ({
+				type: record.get("type") ?? "",
+				count: neo4j.integer.toNumber(record.get("count")),
+			}));
+
+			return { nodeTypes: rows(nodeResult), relationTypes: rows(relationResult) };
+		} finally {
+			await session.close();
+		}
+	}
+
+	// ---------- Writes ----------
+
 	// Applies a whole payload in ONE transaction: relation deletes, node deletes, node upserts, relation
 	// upserts. Either everything is committed or nothing is. Deletes of items that are already gone are
 	// no-ops, so applying the same payload again is safe. Returns what Neo4j actually stored, so vector
@@ -198,573 +637,6 @@ export class Neo4jGraphStore implements GraphStore {
 				deletedNodeIds: [...deletedNodeIds],
 				deletedRelationIds: [...deletedRelationIds],
 			};
-		} finally {
-			await session.close();
-		}
-	}
-
-	// Breadth-first expansion: one query per hop, so the cost follows the size of the neighbourhood instead of
-	// the number of paths (a variable-length path query explodes on dense graphs). Returns the start nodes,
-	// every node within `depth` hops (each with its hop `distance`), and every relation traversed.
-	// Options (explore_graph): direction "both" | "out" | "in", relationTypes, nodeTypes, limit (max nodes),
-	// scope (a scope filter: neighbours and relations that fail it are not followed).
-	async expandFromNodes(nodeIds: string[], depth: number, { direction = "both", relationTypes = [], nodeTypes = [], limit = EXPANSION_NODE_LIMIT, scope = "" }: ExpandOptions = {}): Promise<ExpandedGraph> {
-		const safeDepth = Math.max(0, Math.min(Number(depth) || 0, 8));
-		const ids = [...new Set((nodeIds ?? []).filter(Boolean))];
-		const pattern = direction === "out"
-			? "(n)-[r:RELATES_TO]->(m:KnowledgeNode)"
-			: direction === "in"
-				? "(n)<-[r:RELATES_TO]-(m:KnowledgeNode)"
-				: "(n)-[r:RELATES_TO]-(m:KnowledgeNode)";
-		const session = this.driver.session(this.sessionOptions);
-		const nodes = new Map<string, GraphNode & { distance: number }>();
-		const relations = new Map<string, GraphRelation>();
-		let truncated = false;
-
-		try {
-			const startResult = await session.executeRead((tx) =>
-				tx.run("MATCH (n:KnowledgeNode) WHERE n.id IN $ids RETURN n", { ids }),
-			);
-			for (const record of startResult.records) {
-				const node = formatNode(record.get("n"));
-				nodes.set(node.id, { ...node, distance: 0 });
-			}
-
-			let frontier = [...nodes.keys()];
-			for (let hop = 1; hop <= safeDepth && frontier.length > 0; hop += 1) {
-				const hopResult = await session.executeRead((tx) =>
-					tx.run(
-						`
-						MATCH (n:KnowledgeNode)
-						WHERE n.id IN $frontier
-						MATCH ${pattern}
-						WHERE (size($relationTypes) = 0 OR r.relation IN $relationTypes)
-							AND (size($nodeTypes) = 0 OR m.type IN $nodeTypes)
-							AND ${scopeCondition("m")}
-							AND ${scopeCondition("r", "relationScopeFilter")}
-						RETURN r, startNode(r).id AS sourceId, endNode(r).id AS targetId, m
-						`,
-						{ frontier, relationTypes, nodeTypes, nodeScopeFilter: scopeFilterEntries(scope, "node"), relationScopeFilter: scopeFilterEntries(scope, "relation") },
-					),
-				);
-				const next: string[] = [];
-				for (const record of hopResult.records) {
-					const neighbour = formatNode(record.get("m"));
-					if (!nodes.has(neighbour.id)) {
-						if (nodes.size >= limit) {
-							truncated = true;
-							continue;
-						}
-						nodes.set(neighbour.id, { ...neighbour, distance: hop });
-						next.push(neighbour.id);
-					}
-					const relation = formatRelationshipWithEndpoints(record.get("r"), record.get("sourceId"), record.get("targetId"));
-					relations.set(relation.id, relation);
-				}
-				frontier = next;
-			}
-
-			return { nodes: [...nodes.values()], relations: [...relations.values()], truncated };
-		} finally {
-			await session.close();
-		}
-	}
-
-	// Shortest paths between two nodes, in either direction, up to maxDepth (1..6) relations.
-	async findPaths(fromId: string, toId: string, { maxDepth = 4, relationTypes = [], limit = 5 }: PathOptions = {}): Promise<GraphSlice[]> {
-		const depth = Math.max(1, Math.min(Number(maxDepth) || 4, 6));
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const result = await session.executeRead((tx) =>
-				tx.run(
-					`
-					MATCH (a:KnowledgeNode {id: $fromId}), (b:KnowledgeNode {id: $toId})
-					MATCH p = allShortestPaths((a)-[:RELATES_TO*..${depth}]-(b))
-					WHERE size($relationTypes) = 0 OR all(r IN relationships(p) WHERE r.relation IN $relationTypes)
-					RETURN nodes(p) AS pathNodes,
-						[r IN relationships(p) | {relationship: r, sourceId: startNode(r).id, targetId: endNode(r).id}] AS pathRelations
-					LIMIT $limit
-					`,
-					{ fromId, toId, relationTypes, limit: neo4j.int(Math.max(1, Math.min(Number(limit) || 5, 20))) },
-				),
-			);
-
-			return result.records.map((record) => ({
-				nodes: (record.get("pathNodes") as Node[]).map(formatNode),
-				relations: (record.get("pathRelations") as { relationship: Relationship; sourceId: string; targetId: string }[])
-					.map((item) => formatRelationshipWithEndpoints(item.relationship, item.sourceId, item.targetId)),
-			}));
-		} finally {
-			await session.close();
-		}
-	}
-
-	// Runs an agent's Cypher only if Neo4j itself reports it as read-only (EXPLAIN query type "r"), in a read
-	// transaction with a timeout, returning at most `limit` rows as plain JSON values.
-	async runReadOnlyQuery(cypher: string, params: Record<string, unknown> = {}, { limit = 100, timeoutMs = 10000 }: ReadOnlyQueryOptions = {}): Promise<QueryRows> {
-		const text = String(cypher ?? "").trim();
-		if (!text) {
-			throw httpError("A Cypher query is required.", 400);
-		}
-		if (/\bLOAD\s+CSV\b/i.test(text) || /\b(dbms|apoc)\s*\./i.test(text)) {
-			throw httpError("LOAD CSV, dbms.* and apoc.* are not allowed in query_cypher.", 400);
-		}
-		// SHOW SETTINGS, SHOW TRANSACTIONS and similar reveal server configuration or other sessions, not graph knowledge.
-		if (/^\s*SHOW\b/i.test(text) && !/^\s*SHOW\s+(?:\w+\s+)?(?:INDEX|INDEXES|CONSTRAINT|CONSTRAINTS)\b/i.test(text)) {
-			throw httpError("Only SHOW INDEXES and SHOW CONSTRAINTS are allowed in query_cypher.", 400);
-		}
-
-		const session = this.driver.session({ ...this.sessionOptions, defaultAccessMode: neo4j.session.READ });
-		try {
-			let plan: QueryResult;
-			try {
-				plan = await session.run(`EXPLAIN ${text}`, params);
-			} catch (error) {
-				throw httpError(`Invalid Cypher: ${(error as Error).message}`, 400);
-			}
-			const queryType = plan.summary.queryType;
-			if (queryType !== "r") {
-				throw httpError(`query_cypher runs read-only queries only; Neo4j reports this query as "${queryType}" (r = read, rw/w = write, s = schema).`, 400);
-			}
-
-			return await session.executeRead(async (tx) => {
-				const result = tx.run(text, params);
-				const rows: Record<string, unknown>[] = [];
-				let truncated = false;
-				for await (const record of result) {
-					if (rows.length >= limit) {
-						truncated = true;
-						break;
-					}
-					rows.push(Object.fromEntries(record.keys.map((key) => [key, toPlainValue(record.get(key))])));
-				}
-				return { columns: rows[0] ? Object.keys(rows[0]) : [], rows, truncated };
-			}, { timeout: timeoutMs });
-		} finally {
-			await session.close();
-		}
-	}
-
-	async getGraphPreview(limit = 150): Promise<GraphSlice> {
-		const session = this.driver.session(this.sessionOptions);
-		const safeLimit = Math.max(1, Math.min(Number(limit) || 150, 500));
-
-		try {
-			const result = await session.executeRead((tx) =>
-				tx.run(
-					`
-					MATCH (n:KnowledgeNode)
-					WITH n
-					ORDER BY coalesce(n.updatedAt, n.createdAt, "") DESC, n.label ASC
-					LIMIT $limit
-					WITH collect(n) AS nodes
-					OPTIONAL MATCH (source:KnowledgeNode)-[relationship:RELATES_TO]->(target:KnowledgeNode)
-					WHERE source IN nodes AND target IN nodes
-					RETURN nodes, collect(DISTINCT relationship) AS relationships
-					`,
-					{ limit: neo4j.int(safeLimit) },
-				),
-			);
-
-			if (result.records.length === 0) {
-				return { nodes: [], relations: [] };
-			}
-
-			const record = result.records[0];
-			const nodes = (record.get("nodes") ?? []).filter(Boolean).map(formatNode);
-			const relations = (record.get("relationships") ?? []).filter(Boolean).map(formatRelationship);
-
-			return { nodes, relations };
-		} finally {
-			await session.close();
-		}
-	}
-
-	async getGraphSnapshot(limit = 5000): Promise<GraphSlice> {
-		const session = this.driver.session(this.sessionOptions);
-		const safeLimit = Math.max(1, Math.min(Number(limit) || 5000, 10000));
-
-		try {
-			const result = await session.executeRead((tx) =>
-				tx.run(
-					`
-					MATCH (n:KnowledgeNode)
-					WITH n
-					ORDER BY coalesce(n.updatedAt, n.createdAt, "") DESC, n.label ASC
-					LIMIT $limit
-					WITH collect(n) AS nodes
-					OPTIONAL MATCH (source:KnowledgeNode)-[relationship:RELATES_TO]->(target:KnowledgeNode)
-					WHERE source IN nodes AND target IN nodes
-					RETURN nodes, collect(DISTINCT relationship) AS relationships
-					`,
-					{ limit: neo4j.int(safeLimit) },
-				),
-			);
-
-			if (result.records.length === 0) {
-				return { nodes: [], relations: [] };
-			}
-
-			const record = result.records[0];
-			const nodes = (record.get("nodes") ?? []).filter(Boolean).map(formatNode);
-			const relations = (record.get("relationships") ?? []).filter(Boolean).map(formatRelationship);
-
-			return { nodes, relations };
-		} finally {
-			await session.close();
-		}
-	}
-
-	async getRandomNode(): Promise<GraphNode | null> {
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const result = await session.executeRead((tx) =>
-				tx.run(
-					`
-					MATCH (n:KnowledgeNode)
-					RETURN n
-					ORDER BY rand()
-					LIMIT 1
-					`,
-				),
-			);
-
-			return result.records[0] ? formatNode(result.records[0].get("n")) : null;
-		} finally {
-			await session.close();
-		}
-	}
-
-	// Case-insensitive substring match on id, label, name, type, and description; exact label/name matches first.
-	async searchNodes(query: string, limit = 20, { type = "", scope = "" }: { type?: string; scope?: ScopeInput } = {}): Promise<GraphNode[]> {
-		const session = this.driver.session(this.sessionOptions);
-		const text = compactString(query).toLowerCase();
-		const safeLimit = Math.max(1, Math.min(Number(limit) || 20, 100));
-
-		if (!text) {
-			return [];
-		}
-
-		try {
-			const result = await session.executeRead((tx) =>
-				tx.run(
-					`
-					MATCH (n:KnowledgeNode)
-					WHERE ($type = "" OR n.type = $type)
-						AND ${scopeCondition("n")}
-						AND (toLower(coalesce(n.id, "")) CONTAINS $query
-						OR toLower(coalesce(n.label, "")) CONTAINS $query
-						OR toLower(coalesce(n.name, "")) CONTAINS $query
-						OR toLower(coalesce(n.type, "")) CONTAINS $query
-						OR toLower(coalesce(n.description, "")) CONTAINS $query)
-					RETURN n
-					ORDER BY
-						CASE
-							WHEN toLower(coalesce(n.label, "")) = $query THEN 0
-							WHEN toLower(coalesce(n.name, "")) = $query THEN 1
-							WHEN toLower(coalesce(n.label, "")) STARTS WITH $query THEN 2
-							WHEN toLower(coalesce(n.name, "")) STARTS WITH $query THEN 3
-							ELSE 4
-						END,
-						n.label ASC
-					LIMIT $limit
-					`,
-					{ query: text, type: compactString(type), nodeScopeFilter: scopeFilterEntries(scope, "node"), limit: neo4j.int(safeLimit) },
-				),
-			);
-
-			return result.records.map((record) => formatNode(record.get("n")));
-		} finally {
-			await session.close();
-		}
-	}
-
-	async getNodesByIds(nodeIds: string[]): Promise<GraphNode[]> {
-		const ids = [...new Set((nodeIds ?? []).filter(Boolean))];
-		if (ids.length === 0) {
-			return [];
-		}
-
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const result = await session.executeRead((tx) =>
-				tx.run("MATCH (n:KnowledgeNode) WHERE n.id IN $ids RETURN n", { ids }),
-			);
-
-			return result.records.map((record) => formatNode(record.get("n")));
-		} finally {
-			await session.close();
-		}
-	}
-
-	async getRelationsByIds(relationIds: string[]): Promise<GraphRelation[]> {
-		const ids = [...new Set((relationIds ?? []).filter(Boolean))];
-		if (ids.length === 0) {
-			return [];
-		}
-
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const result = await session.executeRead((tx) =>
-				tx.run(
-					`
-					MATCH (source:KnowledgeNode)-[relationship:RELATES_TO]->(target:KnowledgeNode)
-					WHERE relationship.id IN $ids
-					RETURN relationship, source.id AS sourceId, target.id AS targetId
-					`,
-					{ ids },
-				),
-			);
-
-			return result.records.map((record) => formatRelationshipWithEndpoints(record.get("relationship"), record.get("sourceId"), record.get("targetId")));
-		} finally {
-			await session.close();
-		}
-	}
-
-	// How many nodes use each node type and how many relations use each relation type.
-	async countByType(): Promise<{ nodeTypes: TypeCount[]; relationTypes: TypeCount[] }> {
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const nodeResult = await session.executeRead((tx) =>
-				tx.run("MATCH (n:KnowledgeNode) RETURN n.type AS type, count(n) AS count ORDER BY count DESC, type ASC"),
-			);
-			const relationResult = await session.executeRead((tx) =>
-				tx.run("MATCH ()-[r:RELATES_TO]->() RETURN r.relation AS type, count(r) AS count ORDER BY count DESC, type ASC"),
-			);
-			const rows = (result: QueryResult): TypeCount[] => result.records.map((record) => ({
-				type: record.get("type") ?? "",
-				count: neo4j.integer.toNumber(record.get("count")),
-			}));
-
-			return { nodeTypes: rows(nodeResult), relationTypes: rows(relationResult) };
-		} finally {
-			await session.close();
-		}
-	}
-
-	// Admin wipe: deletes every KnowledgeNode and its relations (MindMesh's data only; other labels in the
-	// same database are left alone), in batches so a large graph does not need one huge transaction.
-	async deleteAllKnowledge(): Promise<{ deletedNodes: number; deletedRelations: number }> {
-		await this.ensureConstraints();
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const before = await session.run(`
-				MATCH (n:KnowledgeNode)
-				OPTIONAL MATCH (n)-[r:RELATES_TO]->()
-				RETURN count(DISTINCT n) AS nodes, count(r) AS relations
-			`);
-			await session.run("MATCH (n:KnowledgeNode) CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 1000 ROWS");
-			const record = before.records[0];
-			return {
-				deletedNodes: record ? neo4j.integer.toNumber(record.get("nodes")) : 0,
-				deletedRelations: record ? neo4j.integer.toNumber(record.get("relations")) : 0,
-			};
-		} finally {
-			await session.close();
-		}
-	}
-
-	// Admin restore into an emptied graph: writes nodes and relations exactly as backed up, timestamps included,
-	// in one transaction, so a failed restore leaves the graph empty instead of half written.
-	async restoreGraph({ nodes = [], relations = [] }: { nodes?: GraphNode[]; relations?: GraphRelation[] }): Promise<GraphSlice> {
-		await this.ensureConstraints();
-		const session = this.driver.session(this.sessionOptions);
-		const nodeRows = nodes.map((node) => ({
-			id: node.id,
-			label: compactString(node.label),
-			name: compactString(node.name),
-			type: compactString(node.type),
-			description: compactString(node.description),
-			scope: parseScope(node.scope),
-			createdAt: node.createdAt ?? null,
-			updatedAt: node.updatedAt ?? null,
-		}));
-		const relationRows = relations.map((relation) => ({
-			id: relation.id,
-			sourceId: relation.sourceId,
-			targetId: relation.targetId,
-			relation: compactString(relation.relation),
-			information: compactString(relation.information),
-			description: compactString(relation.description),
-			scope: parseScope(relation.scope),
-			createdAt: relation.createdAt ?? null,
-			updatedAt: relation.updatedAt ?? null,
-		}));
-
-		try {
-			const stored = await session.executeWrite(async (tx) => {
-				const nodeResult = await tx.run(
-					`
-					UNWIND $rows AS row
-					CREATE (n:KnowledgeNode {
-						id: row.id, label: row.label, name: row.name, type: row.type, description: row.description,
-						scope: CASE WHEN size(row.scope) = 0 THEN null ELSE row.scope END,
-						createdAt: coalesce(row.createdAt, $now), updatedAt: coalesce(row.updatedAt, row.createdAt, $now)
-					})
-					RETURN n
-					`,
-					{ rows: nodeRows, now: new Date().toISOString() },
-				);
-				const relationResult = await tx.run(
-					`
-					UNWIND $rows AS row
-					MATCH (source:KnowledgeNode {id: row.sourceId})
-					MATCH (target:KnowledgeNode {id: row.targetId})
-					CREATE (source)-[r:RELATES_TO {
-						id: row.id, sourceId: row.sourceId, targetId: row.targetId, relation: row.relation,
-						information: row.information, description: row.description,
-						scope: CASE WHEN size(row.scope) = 0 THEN null ELSE row.scope END,
-						createdAt: coalesce(row.createdAt, $now), updatedAt: coalesce(row.updatedAt, row.createdAt, $now)
-					}]->(target)
-					RETURN r
-					`,
-					{ rows: relationRows, now: new Date().toISOString() },
-				);
-				if (relationResult.records.length !== relationRows.length) {
-					throw httpError(`Only ${relationResult.records.length} of ${relationRows.length} relations found their endpoints; nothing was restored.`, 409);
-				}
-				return {
-					nodes: nodeResult.records.map((record) => formatNode(record.get("n"))),
-					relations: relationResult.records.map((record) => formatRelationship(record.get("r"))),
-				};
-			});
-			return stored;
-		} finally {
-			await session.close();
-		}
-	}
-
-	// Every node and relation id, for the admin consistency check against the vector index.
-	async listIds(): Promise<{ nodeIds: string[]; relationIds: string[] }> {
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const nodes = await session.executeRead((tx) => tx.run("MATCH (n:KnowledgeNode) RETURN n.id AS id"));
-			const relations = await session.executeRead((tx) => tx.run("MATCH ()-[r:RELATES_TO]->() RETURN r.id AS id"));
-			return {
-				nodeIds: nodes.records.map((record) => record.get("id")),
-				relationIds: relations.records.map((record) => record.get("id")),
-			};
-		} finally {
-			await session.close();
-		}
-	}
-
-	// Version, edition, database, data outside MindMesh, constraints, and indexes, for the admin overview.
-	async getDatabaseInfo(): Promise<DatabaseInfo> {
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const component = (await session.run("CALL dbms.components() YIELD name, versions, edition RETURN name, versions[0] AS version, edition")).records[0];
-			const other = (await session.run("MATCH (n) WHERE NOT n:KnowledgeNode RETURN count(n) AS count")).records[0];
-			const constraints = await session.run("SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties RETURN name, type, entityType, labelsOrTypes, properties");
-			const indexes = await session.run("SHOW INDEXES YIELD name, type, state, entityType, labelsOrTypes, properties RETURN name, type, state, entityType, labelsOrTypes, properties");
-			const rows = plainRows;
-
-			return {
-				name: component?.get("name") ?? "",
-				version: component?.get("version") ?? "",
-				edition: component?.get("edition") ?? "",
-				database: this.config.database || "(default)",
-				nodesOutsideMindMesh: other ? neo4j.integer.toNumber(other.get("count")) : 0,
-				constraints: rows(constraints),
-				indexes: rows(indexes),
-			};
-		} finally {
-			await session.close();
-		}
-	}
-
-	async getNode(nodeId: string): Promise<GraphNode | null> {
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const result = await session.executeRead((tx) =>
-				tx.run("MATCH (n:KnowledgeNode {id: $nodeId}) RETURN n", { nodeId }),
-			);
-
-			return result.records[0] ? formatNode(result.records[0].get("n")) : null;
-		} finally {
-			await session.close();
-		}
-	}
-
-	async getExistingNodeIds(nodeIds: string[]): Promise<string[]> {
-		const ids = [...new Set((nodeIds ?? []).filter(Boolean))];
-		if (ids.length === 0) {
-			return [];
-		}
-
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const result = await session.executeRead((tx) =>
-				tx.run("MATCH (n:KnowledgeNode) WHERE n.id IN $ids RETURN n.id AS id", { ids }),
-			);
-
-			return result.records.map((record) => record.get("id"));
-		} finally {
-			await session.close();
-		}
-	}
-
-	async getNodeNeighborhood(nodeId: string, depth = 1): Promise<ExpandedGraph> {
-		return this.expandFromNodes([nodeId], depth);
-	}
-
-	async getRelationsForNode(nodeId: string): Promise<GraphRelation[]> {
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const result = await session.executeRead((tx) =>
-				tx.run(
-					`
-					MATCH (source:KnowledgeNode)-[relationship:RELATES_TO]->(target:KnowledgeNode)
-					WHERE source.id = $nodeId OR target.id = $nodeId
-					RETURN relationship, source.id AS sourceId, target.id AS targetId
-					ORDER BY relationship.relation ASC
-					`,
-					{ nodeId },
-				),
-			);
-
-			return result.records.map((record) => formatRelationshipWithEndpoints(
-				record.get("relationship"),
-				record.get("sourceId"),
-				record.get("targetId"),
-			));
-		} finally {
-			await session.close();
-		}
-	}
-
-	async getRelation(relationId: string): Promise<GraphRelation | null> {
-		const session = this.driver.session(this.sessionOptions);
-
-		try {
-			const result = await session.executeRead((tx) =>
-				tx.run(
-					`
-					MATCH (source:KnowledgeNode)-[relationship:RELATES_TO {id: $relationId}]->(target:KnowledgeNode)
-					RETURN relationship, source.id AS sourceId, target.id AS targetId
-					`,
-					{ relationId },
-				),
-			);
-
-			if (result.records.length === 0) {
-				return null;
-			}
-
-			const record = result.records[0]!;
-			return formatRelationshipWithEndpoints(record.get("relationship"), record.get("sourceId"), record.get("targetId"));
 		} finally {
 			await session.close();
 		}
@@ -917,6 +789,142 @@ export class Neo4jGraphStore implements GraphStore {
 		}
 	}
 
+	// ---------- Admin ----------
+
+	// Admin wipe: deletes every KnowledgeNode and its relations (MindMesh's data only; other labels in the
+	// same database are left alone), in batches so a large graph does not need one huge transaction.
+	async deleteAllKnowledge(): Promise<{ deletedNodes: number; deletedRelations: number }> {
+		await this.ensureConstraints();
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const before = await session.run(`
+				MATCH (n:KnowledgeNode)
+				OPTIONAL MATCH (n)-[r:RELATES_TO]->()
+				RETURN count(DISTINCT n) AS nodes, count(r) AS relations
+			`);
+			await session.run("MATCH (n:KnowledgeNode) CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 1000 ROWS");
+			const record = before.records[0];
+			return {
+				deletedNodes: record ? neo4j.integer.toNumber(record.get("nodes")) : 0,
+				deletedRelations: record ? neo4j.integer.toNumber(record.get("relations")) : 0,
+			};
+		} finally {
+			await session.close();
+		}
+	}
+
+	// Admin restore into an emptied graph: writes nodes and relations exactly as backed up, timestamps included,
+	// in one transaction, so a failed restore leaves the graph empty instead of half written.
+	async restoreGraph({ nodes = [], relations = [] }: { nodes?: GraphNode[]; relations?: GraphRelation[] }): Promise<GraphSlice> {
+		await this.ensureConstraints();
+		const session = this.driver.session(this.sessionOptions);
+		const nodeRows = nodes.map((node) => ({
+			id: node.id,
+			label: compactString(node.label),
+			name: compactString(node.name),
+			type: compactString(node.type),
+			description: compactString(node.description),
+			scope: parseScope(node.scope),
+			createdAt: node.createdAt ?? null,
+			updatedAt: node.updatedAt ?? null,
+		}));
+		const relationRows = relations.map((relation) => ({
+			id: relation.id,
+			sourceId: relation.sourceId,
+			targetId: relation.targetId,
+			relation: compactString(relation.relation),
+			information: compactString(relation.information),
+			description: compactString(relation.description),
+			scope: parseScope(relation.scope),
+			createdAt: relation.createdAt ?? null,
+			updatedAt: relation.updatedAt ?? null,
+		}));
+
+		try {
+			const stored = await session.executeWrite(async (tx) => {
+				const nodeResult = await tx.run(
+					`
+					UNWIND $rows AS row
+					CREATE (n:KnowledgeNode {
+						id: row.id, label: row.label, name: row.name, type: row.type, description: row.description,
+						scope: CASE WHEN size(row.scope) = 0 THEN null ELSE row.scope END,
+						createdAt: coalesce(row.createdAt, $now), updatedAt: coalesce(row.updatedAt, row.createdAt, $now)
+					})
+					RETURN n
+					`,
+					{ rows: nodeRows, now: new Date().toISOString() },
+				);
+				const relationResult = await tx.run(
+					`
+					UNWIND $rows AS row
+					MATCH (source:KnowledgeNode {id: row.sourceId})
+					MATCH (target:KnowledgeNode {id: row.targetId})
+					CREATE (source)-[r:RELATES_TO {
+						id: row.id, sourceId: row.sourceId, targetId: row.targetId, relation: row.relation,
+						information: row.information, description: row.description,
+						scope: CASE WHEN size(row.scope) = 0 THEN null ELSE row.scope END,
+						createdAt: coalesce(row.createdAt, $now), updatedAt: coalesce(row.updatedAt, row.createdAt, $now)
+					}]->(target)
+					RETURN r
+					`,
+					{ rows: relationRows, now: new Date().toISOString() },
+				);
+				if (relationResult.records.length !== relationRows.length) {
+					throw httpError(`Only ${relationResult.records.length} of ${relationRows.length} relations found their endpoints; nothing was restored.`, 409);
+				}
+				return {
+					nodes: nodeResult.records.map((record) => formatNode(record.get("n"))),
+					relations: relationResult.records.map((record) => formatRelationship(record.get("r"))),
+				};
+			});
+			return stored;
+		} finally {
+			await session.close();
+		}
+	}
+
+	// Every node and relation id, for the admin consistency check against the vector index.
+	async listIds(): Promise<{ nodeIds: string[]; relationIds: string[] }> {
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const nodes = await session.executeRead((tx) => tx.run("MATCH (n:KnowledgeNode) RETURN n.id AS id"));
+			const relations = await session.executeRead((tx) => tx.run("MATCH ()-[r:RELATES_TO]->() RETURN r.id AS id"));
+			return {
+				nodeIds: nodes.records.map((record) => record.get("id")),
+				relationIds: relations.records.map((record) => record.get("id")),
+			};
+		} finally {
+			await session.close();
+		}
+	}
+
+	// Version, edition, database, data outside MindMesh, constraints, and indexes, for the admin overview.
+	async getDatabaseInfo(): Promise<DatabaseInfo> {
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const component = (await session.run("CALL dbms.components() YIELD name, versions, edition RETURN name, versions[0] AS version, edition")).records[0];
+			const other = (await session.run("MATCH (n) WHERE NOT n:KnowledgeNode RETURN count(n) AS count")).records[0];
+			const constraints = await session.run("SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties RETURN name, type, entityType, labelsOrTypes, properties");
+			const indexes = await session.run("SHOW INDEXES YIELD name, type, state, entityType, labelsOrTypes, properties RETURN name, type, state, entityType, labelsOrTypes, properties");
+			const rows = plainRows;
+
+			return {
+				name: component?.get("name") ?? "",
+				version: component?.get("version") ?? "",
+				edition: component?.get("edition") ?? "",
+				database: this.config.database || "(default)",
+				nodesOutsideMindMesh: other ? neo4j.integer.toNumber(other.get("count")) : 0,
+				constraints: rows(constraints),
+				indexes: rows(indexes),
+			};
+		} finally {
+			await session.close();
+		}
+	}
+
 	async smokeTest(): Promise<void> {
 		const session = this.driver.session(this.sessionOptions);
 		const id = `node:kg_poc_smoke_${Date.now()}`;
@@ -954,6 +962,8 @@ export class Neo4jGraphStore implements GraphStore {
 			await session.close();
 		}
 	}
+
+	// ---------- Shutdown ----------
 
 	async close(): Promise<void> {
 		await this.driver.close();
