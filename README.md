@@ -89,7 +89,6 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/apps/cli/ask.ts`: question-answering entry point.
 - `src/apps/cli/testConnections.ts`: Neo4j and Chroma connectivity plus write/query smoke tests.
 - `src/apps/cli/testLlm.ts`: provider reachability and graph extraction smoke test.
-- `test/testParser.ts`: local custom extraction and graph normalization smoke test.
 - `test/`: `npm test` suite (`node:test`): the web API and MCP tools over in-memory stores (`test/helpers/`), plus checks that only `GraphWriteService` calls store write methods (`writeGate.test.ts`) and that no file imports a layer it must not (`layers.test.ts`). `contracts.typecheck.ts` is checked by `npm run typecheck` only: every adapter fits its contract.
 - `src/bootstrap/createMindMesh.ts`: composition root. `createMindMesh(config, overrides)` builds the stores and services once for the web server, the MCP server, and the CLIs (tests pass in-memory stores and a scripted LLM as overrides).
 - `src/core/contracts/`: what the adapters implement. Store and provider interfaces with their optional capabilities (`stores.ts`, `providers.ts`), the record types (`records.ts`), and the scope rules every store follows (`scope.ts`).
@@ -546,12 +545,6 @@ Check the TypeScript types (`tsc --noEmit` with `tsconfig.json`; writes nothing)
 
 ```powershell
 npm run typecheck
-```
-
-Run parser and normalizer smoke tests without external services:
-
-```powershell
-npm run kg:test-parser
 ```
 
 Clear Chroma data:

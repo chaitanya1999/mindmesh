@@ -17,6 +17,16 @@ import { createMindMesh } from "../../src/bootstrap/createMindMesh.ts";
 import { MemoryGraphStore, createMemoryVectorStore } from "./memoryStores.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const prompt = (name: string): string => path.join(ROOT, "prompts", name);
+
+// The repository's prompt files, so no test depends on the local config.json.
+export const TEST_PROMPT_PATHS = {
+	extractionCustomSystemPath: prompt("extraction-system-custom.md"),
+	answerSystemPath: prompt("answer-system.md"),
+	contextFormatPath: prompt("context-format.md"),
+	jobScannerSystemPath: prompt("job-scanner-system.md"),
+	jobNuggetSystemPath: prompt("job-nugget-system.md"),
+};
 
 export const TEST_SCHEMA = {
 	nodeTypes: [
@@ -67,17 +77,10 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 } = {}) {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), "mindmesh-test-"));
 	const schemaPath = path.join(directory, "graphSchema.json");
-	const prompt = (name: string): string => path.join(ROOT, "prompts", name);
 	// Only what the services read: the stores and the LLM are passed in.
 	const config = {
 		schema: { path: schemaPath },
-		prompts: {
-			extractionCustomSystemPath: prompt("extraction-system-custom.md"),
-			answerSystemPath: prompt("answer-system.md"),
-			contextFormatPath: prompt("context-format.md"),
-			jobScannerSystemPath: prompt("job-scanner-system.md"),
-			jobNuggetSystemPath: prompt("job-nugget-system.md"),
-		},
+		prompts: TEST_PROMPT_PATHS,
 		ingestion: { mode, hitlDefaultUserName: "test-user", contextEnabled: true, contextTopK: 5, contextDepth: 1 },
 		rag: { topK: 5, depth: 1, memory: { enabled: false, maxMessages: 12, maxMessageChars: 2000 } },
 		logging: { enabled: false, directory },

@@ -8,13 +8,13 @@ Where things live in the code. One entry per recurring pathway: entry points, ca
 - Contracts: `src/core/contracts/` (`stores.ts` `GraphStore` / `SearchStore` / `ProposalStore`, `providers.ts` `LlmProvider` / `EmbeddingProvider`, `records.ts` node, relation, payload and proposal types, `scope.ts` scope rules). Every adapter class and the in-memory graph store declare `implements`; `test/contracts.typecheck.ts` (compile time only) also checks that each fits its contract, signatures included.
 - Capabilities: stores declare optional features in `capabilities` (`GraphStoreCapabilities`, `SearchStoreCapabilities` in `stores.ts`); `src/core/capabilities.ts` `storeCapabilities()` (declared and methods present) and `requireCapability()` (501). Used by `createMindMesh()` (`services.capabilities`), `GraphReadService` (`searchRelations`, `findPaths`, `queryCypher`), `AdminService` (`overview`, `vectorMatch`), `createMcpServer()` (registers `search_relations`, `find_paths`, `query_cypher` and builds the instructions' tool list), and the admin UI (`AdminQueryConsole`, `AdminOverview` read `overview.capabilities`). Tests: `test/capabilities.test.ts`.
 - Generic helpers: `src/shared/` (`text.ts` `toSnakeCase()`, also used by the browser bundle; `files.ts` `writeFileAtomic()`; `process.ts` `isMainModule()`; `modules.ts` `importOptional()`). No imports from the project.
-- Tests: `test/*.test.ts` (`npm test`). `test/helpers/testServices.ts` builds services over `test/helpers/memoryStores.ts` (in-memory graph store; real `ChromaVectorStore` on a fake Chroma client with `failNext()`), a scripted LLM, and a temp schema. `test/writeGate.test.ts` enforces the write gate.
+- Tests: `test/*.test.ts` (`npm test`). `test/helpers/testServices.ts` builds services over `test/helpers/memoryStores.ts` (in-memory graph store; real `ChromaVectorStore` on a fake Chroma client with `failNext()`), a scripted LLM, and a temp schema. `test/helpers/fakeServices.ts` builds single services over hand-written fake stores (`ingestionWith()`, `hitlFor()`, `asTextLlm()`, `createServicePrompts()`), for tests of one service path. Both load the repository's `prompts/` files (`TEST_PROMPT_PATHS`), never the local `config.json`. `test/writeGate.test.ts` enforces the write gate.
 
 ## Ingestion
 
 README: Graph Extraction Contract, Ingestion Context Flow.
 
-Entry points: `src/apps/cli/ingest.ts`, `POST /api/ingest` in `src/apps/api/server.ts` (text and PDF/DOCX/DOC uploads; `extractUploadedText()` loads `pdf-parse` / `mammoth` / `word-extractor` on first use; test `test/webUpload.test.ts`), MCP `get_ingest_prompt` + `submit_ingest` in `src/apps/mcp/server.ts`. CLI input for ingest and ask (`--file`, text arguments, `--interactive`, `--scope`, `--provider`): `src/apps/cli/readInput.ts`. `word-extractor` has no published types; `src/apps/api/word-extractor.d.ts` declares the one call. Tests: `test/webIngest.test.ts`, `test/contextFallback.test.ts` (`ingestion.contextTopK` / `contextDepth` fall back to `rag.topK` / `rag.depth`), `test/noLlm.test.ts` (extraction, Ask and jobs answer 501 without an LLM provider).
+Entry points: `src/apps/cli/ingest.ts`, `POST /api/ingest` in `src/apps/api/server.ts` (text and PDF/DOCX/DOC uploads; `extractUploadedText()` loads `pdf-parse` / `mammoth` / `word-extractor` on first use; test `test/webUpload.test.ts`), MCP `get_ingest_prompt` + `submit_ingest` in `src/apps/mcp/server.ts`. CLI input for ingest and ask (`--file`, text arguments, `--interactive`, `--scope`, `--provider`): `src/apps/cli/readInput.ts`. `word-extractor` has no published types; `src/apps/api/word-extractor.d.ts` declares the one call. Tests: `test/webIngest.test.ts`, `test/contextFallback.test.ts` (`ingestion.contextTopK` / `contextDepth` fall back to `rag.topK` / `rag.depth`), `test/noLlm.test.ts` (extraction, Ask and jobs answer 501 without an LLM provider), `test/ingestion.test.ts` (prompt, graph and pending-proposal context, HITL mode, reconcile with pending proposals, debug log on failure), `test/autoMode.test.ts` (what forces review).
 
 ```text
 HitlService.ingestText()                           src/core/proposals/hitlService.ts
@@ -34,7 +34,7 @@ HitlService.ingestText()                           src/core/proposals/hitlServic
 MCP submit_ingest -> HitlService.submitRecords() -> prepareExtraction() -> submit()
 ```
 
-Also: `src/core/ingestion/reviewSignals.ts` (signal counts, `reviewReasons()`), `formatGraphRecords()` in `graphPayload.ts` (payload -> stored proposal text), `src/core/rag/graphContext.ts::formatExtractionGraphContext()`, `prompts/extraction-system-custom.md`.
+Also: `src/core/ingestion/reviewSignals.ts` (signal counts, `reviewReasons()`), `formatGraphRecords()` in `graphPayload.ts` (payload -> stored proposal text), `src/core/rag/graphContext.ts::formatExtractionGraphContext()`, `prompts/extraction-system-custom.md`. Tests: `test/recordSyntax.test.ts` (pipe records, escapes, block markers), `test/graphPayload.test.ts` (normalization), `test/graphResolution.test.ts` (checks against the graph).
 
 ## HITL Review
 
@@ -98,7 +98,7 @@ Prompts: `prompts/answer-system.md`, `prompts/context-format.md`.
 README: Graph Schema.
 
 - Load and format: `src/core/schema/graphSchema.ts` (`loadGraphSchema`, `formatSchemaCatalog` -> `{{GRAPH_SCHEMA}}`, `formatFieldGuidance` -> `{{FIELD_GUIDANCE}}`, `formatProjectGuidance` -> `{{PROJECT_GUIDANCE}}` (extraction and answer prompts), `mergeSchemaTypes`, `saveEditableGraphSchema`). Writes: `writeFileAtomic()` (temp file + rename, retried on Windows lock errors) for all three writers; stale-save check `schemaContentHash()` in `readEditableGraphSchema` / `saveEditableGraphSchema({ expectedHash })`, sent by `SchemaPanel` through `PUT /api/schema` (required there: 428 without it, 409 when stale; `SchemaPanel` disables Save when the load had no hash).
-- Validation: `normalizeGraphPayload()` and optional `validatePropertyConstraints()` in `src/core/ingestion/graphPayload.ts`.
+- Validation: `normalizeGraphPayload()` and optional `validatePropertyConstraints()` in `src/core/ingestion/graphPayload.ts`. Tests: `test/fieldGuidance.test.ts` (field guidance and constraints).
 - Name prefixes (`nodeTypes[].namePrefix`): kept and validated by `normalizeEntry()` / `normalizeTypeEntries()`, rendered by `formatTypeList()`, helpers `nodeNamePrefix()` / `withNamePrefix()` (all `graphSchema.ts`); marked by `normalizeGraphPayload()` (`missingNamePrefix`, from `buildSchemaRules().namePrefixes`), enforced for new nodes by `resolveGraphPayload()` (`graphResolution.ts`); derived names in `normalizeManualNode()` (`hitlService.ts`) and `NodeForm.js` (`nodeTypePrefixes` prop from `app.js`); editor column in `components/schema/SchemaEntryList.js` (`showNamePrefix`). Tests: `test/namePrefix.test.ts`.
 - Editor: `GET`/`PUT /api/schema`, `components/schema/`. Tests: `test/schemaWrite.test.ts` (atomic writes, stale-save 409), `test/projectGuidance.test.ts`.
 - File: `schema/graphSchema.json` (gitignored; template `schema/graphSchema.example.json`).
@@ -121,7 +121,7 @@ README: Graph Schema (Scope).
 
 README: Neo4j Schema (Identity and uniqueness, Write behavior), Commands (reindex).
 
-- Write gate: `src/core/graph/graphWriteService.ts` is the only caller of store write methods (`applyPayload`, `writeNode`, `deleteNode`, `writeRelation`, `deleteRelation`, and the maintenance methods `wipeGraph`, `clearGraphVectors`, `reindexVectors`, `repairVectorIndex`, `restoreGraph`); `test/writeGate.test.ts` lists the allowed exceptions.
+- Write gate: `src/core/graph/graphWriteService.ts` is the only caller of store write methods (`applyPayload`, `writeNode`, `deleteNode`, `writeRelation`, `deleteRelation`, and the maintenance methods `wipeGraph`, `clearGraphVectors`, `reindexVectors`, `repairVectorIndex`, `restoreGraph`); `test/writeGate.test.ts` lists the allowed exceptions. Tests: `test/graphWrite.test.ts` (one graph call for deletes and upserts, vector sync, `VECTOR_SYNC_FAILED`, endpoint check before writing).
 - Ids: built in `src/core/ingestion/graphPayload.ts` (normalization) and `normalizeManualNode()` / `normalizeManualRelation()` in `src/core/proposals/hitlService.ts` (manual and reviewer edits).
 - Constraints: `Neo4jGraphStore.ensureConstraints()` in `src/adapters/neo4j/neo4jGraphStore.ts`, called by `applyGraph`, `upsertNode`, `upsertRelation`.
 - Rename guard: `normalizeManualNode()` (HitlService) and `isNameLocked` in `components/entity/NodeForm.js`.
@@ -134,9 +134,9 @@ README: Neo4j Schema (Identity and uniqueness, Write behavior), Commands (reinde
 README: Provider Interfaces, Commands (provider configs).
 
 - Factories (async; each `import()`s only the configured provider): `src/adapters/llm/providerFactory.ts`, `src/adapters/embedding/providerFactory.ts`, `src/adapters/neo4j/providerFactory.ts`, `src/adapters/chroma/providerFactory.ts`. Providers that need an optional npm package (`neo4j-driver`, `chromadb`, `@google/genai`) load through `importOptional()` in `src/shared/modules.ts` (missing package -> install hint). Test: `test/lazyDrivers.test.ts` (child process with those packages blocked).
-- LLM: `src/adapters/llm/geminiProvider.ts`, `ollamaProvider.ts`, `customHttpProvider.ts` (relay bridge), `hubChatProvider.ts`.
+- LLM: `src/adapters/llm/geminiProvider.ts`, `ollamaProvider.ts`, `customHttpProvider.ts` (relay bridge), `hubChatProvider.ts`. Test: `test/llmProviders.test.ts` (hub and Ollama message building).
 - Embedding: `src/adapters/embedding/geminiEmbeddingProvider.ts`, `hubEmbeddingProvider.ts`; `chroma` uses Chroma's default embedder.
-- Stores: `src/adapters/neo4j/neo4jGraphStore.ts`, `src/adapters/chroma/chromaVectorStore.ts`.
+- Stores: `src/adapters/neo4j/neo4jGraphStore.ts`, `src/adapters/chroma/chromaVectorStore.ts`. Test: `test/chromaProposals.test.ts` (proposal listing order over a fake collection).
 - Requests and parsing for every LLM provider: `src/core/llm/llmRequests.ts` (`extractGraph()`, `generateAnswer()`); test `test/llmRequests.test.ts`.
 - Connection checks: `src/apps/cli/testConnections.ts` (`npm run kg:test-db`), `src/apps/cli/testLlm.ts` (`npm run kg:test-llm`); both call the provider factories directly.
 
@@ -144,7 +144,7 @@ README: Provider Interfaces, Commands (provider configs).
 
 README: Configuration, Debug Logging.
 
-- `src/core/config.ts` (`getConfig`, `describeRuntime`; `applyPlaceholders` replaces `{{KEY}}` in parsed values, `readReplacementsFile`), local `config.json` / `config.replacements.json`, templates `config.example.json` / `config.replacements.example.json`.
+- `src/core/config.ts` (`getConfig`, `describeRuntime`; `applyPlaceholders` replaces `{{KEY}}` in parsed values, `readReplacementsFile`), local `config.json` / `config.replacements.json`, templates `config.example.json` / `config.replacements.example.json`. Test: `test/config.test.ts`.
 - `src/core/logging/debugLogger.ts`: `createDebugLogger({ name, scope })`; `scope` is matched against `logging.scopes`.
 
 ## Web UI
@@ -196,7 +196,6 @@ README: Admin Panel.
 ```powershell
 npm test                 # no external services: web API + MCP over in-memory stores (test/)
 npm run typecheck        # no external services: tsc, strict, writes nothing
-npm run kg:test-parser   # no external services
 npm run kg:test-db       # Neo4j + Chroma
 npm run kg:test-llm      # configured LLM
 npm run kg:web:build     # frontend bundle
