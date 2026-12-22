@@ -97,6 +97,7 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/shared/`: generic helpers that import nothing from the project (snake case, atomic file writes, optional package imports, the run-directly check, errors carrying an HTTP status).
 - `tsconfig.json`: type checking only (`npm run typecheck`, strict); Node runs the `.ts` files directly.
 - `src/core/proposals/hitlService.ts`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
+- `src/core/proposals/proposalViews.ts`, `proposalPreview.ts`, `manualRecords.ts`: plain helpers of the HITL service: list items and filters, pending proposals merged over the approved graph for review, and form fields turned into records.
 - `src/core/graph/graphWriteService.ts`: the one gate for graph writes. Graph check, one Neo4j transaction, Chroma vector sync, and the `VECTOR_SYNC_FAILED` error.
 - `src/core/ingestion/ingestionService.ts`: retrieval-augmented extraction: graph and pending-proposal context, the extraction prompt, the LLM call, and `prepareExtraction()` (reconcile, normalize, graph check).
 - `src/core/ingestion/recordSyntax.ts`: the pipe-delimited record syntax: reads the model's records (`extractCustomGraph()`) and writes the record text stored on proposals (`formatGraphRecords()`).

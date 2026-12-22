@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import multer from "multer";
 import { getConfig, describeRuntime } from "../../core/config.ts";
-import { buildTriplets } from "../../core/proposals/hitlService.ts";
+import { buildTriplets } from "../../core/proposals/proposalPreview.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
 import type { MindMesh } from "../../bootstrap/createMindMesh.ts";
 import type { AdminSessions } from "../../core/admin/adminAuth.ts";

@@ -11,7 +11,7 @@ import { createDebugLogger } from "../../core/logging/debugLogger.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
 import type { MindMesh } from "../../bootstrap/createMindMesh.ts";
 import type { ExistingContext } from "../../core/ingestion/ingestionService.ts";
-import type { ProposalListItem } from "../../core/proposals/hitlService.ts";
+import type { ProposalListItem } from "../../core/proposals/proposalViews.ts";
 import type { Proposal } from "../../core/contracts/records.ts";
 import type { ScopeDimension, ScopeInput } from "../../core/contracts/scope.ts";
 import { isMainModule } from "../../shared/process.ts";
