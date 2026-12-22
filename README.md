@@ -544,6 +544,12 @@ Run the test suite without external services (`node:test`; web API and MCP tools
 npm test
 ```
 
+The same suite with a coverage report per file (Node's built-in coverage; line, branch and function percentages and the uncovered lines, test files left out). Only files the tests load are listed, so the Neo4j store, the CLIs and the Gemini providers do not appear:
+
+```powershell
+npm run test:coverage
+```
+
 Check the TypeScript types (`tsc --noEmit` with `tsconfig.json`; writes nothing):
 
 ```powershell
