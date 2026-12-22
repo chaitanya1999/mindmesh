@@ -166,6 +166,7 @@ flowchart TB
     subgraph NEO["neo4j/"]
       neoFactory["providerFactory.ts"]
       neoStore["neo4jGraphStore.ts"]
+      neoRecords["neo4jRecords.ts"]
     end
     subgraph CHR["chroma/"]
       chrFactory["providerFactory.ts"]
@@ -370,6 +371,8 @@ flowchart TB
   neoFactory -->|"import()"| neoStore
   neoFactory --> sharedMods
   neoStore -.->|domain helper| scope
+  neoStore --> neoRecords
+  neoRecords -.-> scope
   neoStore ==> neo4jDb
   neoStore --> sharedHttp
   chrFactory -->|"import()"| chrStore

@@ -2,7 +2,7 @@ import neo4j from "neo4j-driver";
 import type { Driver, Node, QueryResult, Relationship, SessionConfig } from "neo4j-driver";
 import type { Neo4jConfig } from "../../core/contracts/config.ts";
 import type { GraphNode, GraphPayload, GraphRelation, GraphSlice, StoredGraph } from "../../core/contracts/records.ts";
-import { parseScope, scopeByDimension, scopeFilterEntries } from "../../core/contracts/scope.ts";
+import { parseScope, scopeFilterEntries } from "../../core/contracts/scope.ts";
 import type { ScopeInput } from "../../core/contracts/scope.ts";
 import type {
 	DatabaseInfo,
@@ -16,95 +16,13 @@ import type {
 	TypeCount,
 } from "../../core/contracts/stores.ts";
 import { httpError } from "../../shared/httpError.ts";
+import { formatNode, formatRelationship, formatRelationshipWithEndpoints, mergedScope, plainRows, scopeCondition, scopeParameters, toPlainValue } from "./neo4jRecords.ts";
 
 // Upper bound on nodes returned by one expansion.
 const EXPANSION_NODE_LIMIT = 2000;
 
-// Neo4j values as plain JSON: integers as numbers, nodes and relationships as their properties.
-function toPlainValue(value: unknown): unknown {
-	if (neo4j.isInt(value)) {
-		return neo4j.integer.inSafeRange(value) ? neo4j.integer.toNumber(value) : neo4j.integer.toString(value);
-	}
-	if (neo4j.isNode(value)) {
-		return { labels: value.labels, ...(toPlainValue(value.properties) as Record<string, unknown>) };
-	}
-	if (neo4j.isRelationship(value)) {
-		return { type: value.type, ...(toPlainValue(value.properties) as Record<string, unknown>) };
-	}
-	if (neo4j.isPath(value)) {
-		return {
-			nodes: [value.start, ...value.segments.map((segment) => segment.end)].map(toPlainValue),
-			relationships: value.segments.map((segment) => toPlainValue(segment.relationship)),
-		};
-	}
-	if (Array.isArray(value)) {
-		return value.map(toPlainValue);
-	}
-	if (value && typeof value === "object") {
-		// Temporal and spatial values print as their Cypher literal.
-		if (value.constructor && value.constructor !== Object) {
-			return String(value);
-		}
-		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toPlainValue(item)]));
-	}
-	return value;
-}
-
-function formatNode(node: Node): GraphNode {
-	return {
-		id: node.properties.id,
-		label: node.properties.label,
-		name: node.properties.name,
-		type: node.properties.type,
-		description: node.properties.description ?? "",
-		scope: parseScope(node.properties.scope),
-		createdAt: node.properties.createdAt,
-		updatedAt: node.properties.updatedAt,
-	};
-}
-
-function formatRelationship(relationship: Relationship): GraphRelation {
-	return {
-		id: relationship.properties.id,
-		sourceId: relationship.properties.sourceId,
-		targetId: relationship.properties.targetId,
-		relation: relationship.properties.relation,
-		information: relationship.properties.information ?? "",
-		description: relationship.properties.description ?? "",
-		scope: parseScope(relationship.properties.scope),
-		createdAt: relationship.properties.createdAt,
-		updatedAt: relationship.properties.updatedAt,
-	};
-}
-
-function formatRelationshipWithEndpoints(relationship: Relationship, sourceId: string, targetId: string): GraphRelation {
-	return {
-		...formatRelationship(relationship),
-		sourceId,
-		targetId,
-	};
-}
-
 function compactString(value: unknown): string {
 	return String(value ?? "").trim();
-}
-
-// Cypher condition for the scope filter on the node or relation bound to `variable`. `parameter` holds
-// scopeFilterEntries() for that kind ("dimension:value", one per dimension; an empty list disables the filter).
-// Each filtered dimension matches when the item states no value for it or states the filtered one.
-function scopeCondition(variable: string, parameter = "nodeScopeFilter"): string {
-	return `all(f IN $${parameter} WHERE f IN coalesce(${variable}.scope, []) OR none(s IN coalesce(${variable}.scope, []) WHERE split(s, ":")[0] = split(f, ":")[0]))`;
-}
-
-// Cypher expression for a payload apply: the dimensions `$scope` states replace the stored ones, the others are
-// kept (`$scopeDimensions` lists the stated dimensions).
-function mergedScope(variable: string): string {
-	return `CASE WHEN size($scope) = 0 THEN ${variable}.scope ELSE [s IN coalesce(${variable}.scope, []) WHERE NOT split(s, ":")[0] IN $scopeDimensions] + $scope END`;
-}
-
-function scopeParameters(scope: ScopeInput): { scope: string[]; scopeDimensions: string[] } {
-	const entries = parseScope(scope);
-	return { scope: entries, scopeDimensions: [...scopeByDimension(entries).keys()] };
 }
 
 function sessionOptions(config: Neo4jConfig): SessionConfig {
@@ -115,11 +33,6 @@ function sessionOptions(config: Neo4jConfig): SessionConfig {
 	}
 
 	return { database: config.database };
-}
-
-// Rows of plain values (SHOW CONSTRAINTS, SHOW INDEXES).
-function plainRows(result: QueryResult): Record<string, unknown>[] {
-	return result.records.map((record) => Object.fromEntries(record.keys.map((key) => [key, toPlainValue(record.get(key))])));
 }
 
 export class Neo4jGraphStore implements GraphStore {

@@ -106,7 +106,7 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/core/ingestion/reviewSignals.ts`: detects ambiguity and contradiction review signals in proposed graph records.
 - `schema/graphSchema.json`: schema registry for allowed node types, relationship types, required properties, and LLM-facing descriptions.
 - `src/core/schema/graphSchema.ts`: loads the schema registry and formats the schema catalog injected into extraction prompts.
-- `src/adapters/neo4j/neo4jGraphStore.ts`: Neo4j persistence, search, graph expansion, direct CRUD, and smoke test implementation.
+- `src/adapters/neo4j/neo4jGraphStore.ts`: Neo4j persistence, search, graph expansion, direct CRUD, and smoke test implementation. `neo4jRecords.ts` beside it turns Neo4j values into records and holds the scope filter and merge as Cypher.
 - `src/adapters/chroma/chromaVectorStore.ts`: Chroma node/relation/HITL collections, vector query, and smoke test implementation.
 - `src/adapters/embedding/geminiEmbeddingProvider.ts`: Gemini embedding adapter used to precompute Chroma vectors without downloading Hugging Face models.
 - `src/adapters/embedding/hubEmbeddingProvider.ts`: OpenAI-compatible hub embedding adapter.
