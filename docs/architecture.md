@@ -83,6 +83,10 @@ flowchart TB
     end
     subgraph API["api/ (Express)"]
       apiServer["server.ts"]
+      apiSupport["routeSupport.ts"]
+      apiGraphRoutes["graphRoutes.ts"]
+      apiHitlRoutes["hitlRoutes.ts"]
+      apiUploads["uploads.ts"]
       adminRoutes["adminRoutes.ts"]
     end
     subgraph MCP["mcp/"]
@@ -215,10 +219,21 @@ flowchart TB
   apiServer --> config
   apiServer --> preview
   apiServer --> adminRoutes
+  apiServer --> apiGraphRoutes
+  apiServer --> apiHitlRoutes
+  apiServer --> apiUploads
+  apiServer --> apiSupport
   apiServer --> sharedHttp
+  apiGraphRoutes --> apiSupport
+  apiHitlRoutes --> apiSupport
+  apiHitlRoutes --> preview
+  apiUploads --> apiSupport
+  apiUploads --> sharedHttp
+  apiSupport --> sharedHttp
+  apiSupport -.-> scope
+  adminRoutes --> apiSupport
   adminRoutes --> sharedHttp
   apiServer -.-> schema
-  apiServer -.-> scope
   adminRoutes --> adminAuth
   adminRoutes --> auditLog
   adminRoutes --> adminSvc
@@ -381,7 +396,7 @@ flowchart TB
 Notes on the graph:
 
 - Edges labelled `import()` load on demand: a factory loads only the configured provider's module (and with it the provider's npm package).
-- `apiServer --> preview` is a single helper import (`buildTriplets`); the API uses the HITL service itself through the services from `createMindMesh()`.
+- `apiServer --> preview` and `apiHitlRoutes --> preview` are a single helper import (`buildTriplets`); the API uses the HITL service itself through the services from `createMindMesh()`. `routeSupport.ts` imports only the `MindMesh` type from bootstrap (not drawn).
 - `graphReadService.ts` and `graphSchema.ts` imported `graphPayload.ts` only for `toSnakeCase()`; since it moved to `shared/text.ts`, the record parser is used only by ingestion, proposals and the LLM adapters.
 - `ingestion/recordSyntax.ts` (the pipe text) imports only the record types from `graphPayload.ts` (normalization), so normalization never depends on the text format. `graph/graphIdentity.ts` is the one place relation ids and node names are derived. `ingestion/propertyConstraints.ts` is used only by tests so far (README Constraint Validation).
 - `ingestion/reviewSignals.ts` imports nothing from the project; `jobs/kgJobsService.ts` only `llm/llmRequests.ts`.

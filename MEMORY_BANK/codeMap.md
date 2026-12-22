@@ -14,7 +14,7 @@ Where things live in the code. One entry per recurring pathway: entry points, ca
 
 README: Graph Extraction Contract, Ingestion Context Flow.
 
-Entry points: `src/apps/cli/ingest.ts`, `POST /api/ingest` in `src/apps/api/server.ts` (text and PDF/DOCX/DOC uploads; `extractUploadedText()` loads `pdf-parse` / `mammoth` / `word-extractor` on first use; test `test/webUpload.test.ts`), MCP `get_ingest_prompt` + `submit_ingest` in `src/apps/mcp/tools/ingestTools.ts`. CLI input for ingest and ask (`--file`, text arguments, `--interactive`, `--scope`, `--provider`): `src/apps/cli/readInput.ts`. `word-extractor` has no published types; `src/apps/api/word-extractor.d.ts` declares the one call. Tests: `test/webIngest.test.ts`, `test/contextFallback.test.ts` (`ingestion.contextTopK` / `contextDepth` fall back to `rag.topK` / `rag.depth`), `test/noLlm.test.ts` (extraction, Ask and jobs answer 501 without an LLM provider), `test/ingestion.test.ts` (prompt, graph and pending-proposal context, HITL mode, reconcile with pending proposals, debug log on failure), `test/autoMode.test.ts` (what forces review).
+Entry points: `src/apps/cli/ingest.ts`, `POST /api/ingest` in `src/apps/api/server.ts` (text and PDF/DOCX/DOC uploads through `src/apps/api/uploads.ts`: `ingestUpload` (multer limits and file filter), `buildIngestText()`; `extractUploadedText()` loads `pdf-parse` / `mammoth` / `word-extractor` on first use; test `test/webUpload.test.ts`), MCP `get_ingest_prompt` + `submit_ingest` in `src/apps/mcp/tools/ingestTools.ts`. CLI input for ingest and ask (`--file`, text arguments, `--interactive`, `--scope`, `--provider`): `src/apps/cli/readInput.ts`. `word-extractor` has no published types; `src/apps/api/word-extractor.d.ts` declares the one call. Tests: `test/webIngest.test.ts`, `test/contextFallback.test.ts` (`ingestion.contextTopK` / `contextDepth` fall back to `rag.topK` / `rag.depth`), `test/noLlm.test.ts` (extraction, Ask and jobs answer 501 without an LLM provider), `test/ingestion.test.ts` (prompt, graph and pending-proposal context, HITL mode, reconcile with pending proposals, debug log on failure), `test/autoMode.test.ts` (what forces review).
 
 ```text
 HitlService.ingestText()                           src/core/proposals/hitlService.ts
@@ -40,7 +40,7 @@ Also: `src/core/ingestion/reviewSignals.ts` (signal counts, `reviewReasons()`), 
 
 README: Web UI (HITL workspace), Chroma Schema (HITL notes).
 
-Entry points: `/hitl` UI, `/api/hitl/*` and `/api/nodes|relations` in `src/apps/api/server.ts` (HTTP only); logic in `src/core/proposals/hitlService.ts`, with plain helpers beside it: `proposalViews.ts` (list items and summaries, `matchesProposalFilter()`, `changesTouchingNode()`, `nodeFields()` / `relationFields()`), `proposalPreview.ts` (`mergeHitlPayloadIntoGraph()`, `buildTriplets()`), `manualRecords.ts` (form fields -> records: `normalizeManualNode()` / `normalizeManualRelation()`, `requireString()`).
+Entry points: `/hitl` UI, `/api/hitl/*` in `src/apps/api/hitlRoutes.ts` and `/api/nodes|relations` in `src/apps/api/graphRoutes.ts` (HTTP only); logic in `src/core/proposals/hitlService.ts`, with plain helpers beside it: `proposalViews.ts` (list items and summaries, `matchesProposalFilter()`, `changesTouchingNode()`, `nodeFields()` / `relationFields()`), `proposalPreview.ts` (`mergeHitlPayloadIntoGraph()`, `buildTriplets()`), `manualRecords.ts` (form fields -> records: `normalizeManualNode()` / `normalizeManualRelation()`, `requireString()`).
 
 ```text
 GET /api/hitl/notes, /api/hitl/notes/:id           HitlService.listProposals() / getProposal() + noteDetail() (pipe text + records)
@@ -151,7 +151,7 @@ README: Configuration, Debug Logging.
 
 README: Web UI.
 
-- Server: `src/apps/api/server.ts` (HTTP only: routes, uploads, static files; `createApp(services)`; port from `KG_WEB_PORT` / `PORT`). Tests: `test/webIngest.test.ts`, `test/webHitl.test.ts`.
+- Server: `src/apps/api/server.ts` (HTTP only: `createApp(services)` registers the route files in order, plus ask, jobs, schema, ingest, the page routes and the error handler; port from `KG_WEB_PORT` / `PORT`). Route files: `graphRoutes.ts` (`/api/graph`, `/api/nodes*`, `/api/relations*`), `hitlRoutes.ts` (`/api/hitl/*`), `adminRoutes.ts` (`/api/admin/*`); `uploads.ts` (ingest uploads); `routeSupport.ts` (`asyncRoute()`, limit and depth parsers, `requireText()`, `graphResponses()`: `withGraphSchema()` / `withApprovedGraph()` / `hitlGraph()`). Tests: `test/webIngest.test.ts`, `test/webHitl.test.ts`.
 - Frontend (`src/apps/web`): `app.js` (App state, handlers, routes; `/admin` renders `AdminApp` instead); `components/common`, `graph` (`NeoVisGraphPreview`, `GraphPanelHeader`, `graphStyle.js`), `chat`, `entity`, `hitl`, `schema`, `jobs`, `admin`; `lib/` (`api.js`, `graphData.js`, `utils.js`, `hitlProposal.js`); `styles.css`.
 - Build: `npm run kg:web:build` -> `app.bundle.js` (gitignored; `npm run kg:web` builds it on start).
 
