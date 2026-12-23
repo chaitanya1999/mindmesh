@@ -37,7 +37,7 @@ How the code under `src/` is layered and which files import which. For what each
 │  chroma/      vector store        ──►  ChromaDB     (vectors + HITL proposals today)       │
 │  embedding/   embedding provider  ──►  Gemini / OpenAI-compatible embedding endpoint       │
 │  llm/         LLM provider        ──►  Gemini / Ollama / OpenAI-compatible endpoint        │
-│  sqlite/      (planned)           ──►  SQLite: proposals, then the lite store              │
+│  sqlite/      (planned)           ──►  SQLite: app data, then the lite store               │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 
 src/shared  "small generic tools": toSnakeCase(), writeFileAtomic(), isMainModule(), importOptional(), httpError().

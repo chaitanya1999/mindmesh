@@ -15,7 +15,21 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-None. Next on the roadmap: Split `App()` into hooks and pages (only if Preact stays), or Phase 2.
+App data store (SQLite), starting with proposals (roadmap Phase 2, item 5). Decided by the owner 2026-12-23.
+
+- Goal: proposals live in a new `AppDataStore` (SQLite through `node:sqlite`), the store for app data; the vector store keeps only their embeddings (derived, rebuildable). Same behavior as today otherwise.
+- Decisions (owner, 2026-12-23): the proposal body stays the pipe text (structured records come later in the item); approved and rejected proposals are still deleted; no migration of existing proposals (the app is not in use; the store starts empty); one `data/` folder, gitignored, with `data/appdata/mindmesh.db` and `data/chroma/`; SQLite is the only implementation; the name is `AppDataStore`.
+- Design: contract `src/core/contracts/appData.ts`: `AppDataStore { proposals, close() }`, one small interface per area (`ProposalRepository`: save, get, getMany, list, delete, clear). Adapter `src/adapters/sqlite/`: `providerFactory.ts`, `sqliteAppDataStore.ts` (one connection, WAL and busy timeout because the web server and the MCP server open the same file, runs migrations, builds the areas), `migrations.ts` (numbered steps, `PRAGMA user_version`), `proposals.ts` (SQL and row <-> proposal). Core `src/core/proposals/proposalStorage.ts`: `ProposalStorage`, the one gate for proposals (like `GraphWriteService` for the graph): writes SQLite, then the proposal embedding in the vector store; search = vector hits -> records from SQLite (ids missing in SQLite are dropped, so stale Chroma entries never show). `proposalDocument()` (the embedded text, today's Chroma document format) moves to core. The vector store's `ProposalStore` methods become a proposal index (upsert, delete, query -> ids and distances, clear); the Chroma collection `hitlCollection` holds it.
+- Plan (one commit each, on branch `feature/app-data-store`):
+  1. This plan, with the roadmap edits of 2026-12-22.
+  2. `ProposalStorage` as the single entry for every proposal read and write (`HitlService`, `IngestionService`, `HybridRagService`, `AdminService`, MCP resources), still backed by Chroma; `proposalDocument()` in core. Pure refactor: tests unchanged.
+  3. `AppDataStore` contract, the SQLite adapter, config type and `config.example.json` (`appData.provider`, `appData.sqlite.path`), and `test/appDataStore.test.ts` on `:memory:` (migrations, order and paging, filters, getMany, delete, clear, reopen a file). Not wired yet.
+  4. Switch: `ProposalStorage` on `AppDataStore` + the proposal index; `createMindMesh()` creates the store; `createTestServices()` uses SQLite `:memory:`; the Chroma proposal parser and `ProposalStore` contract removed; `kg:reindex-vectors` and the admin reindex rebuild the proposal index; admin wipe and overview; write-gate test: only `ProposalStorage` writes proposals.
+  5. `data/` folder: `.gitignore`, `chroma:start` -> `./data/chroma`.
+  6. Docs: README (Configuration, Chroma Schema, admin, Important Files, commands), codeMap, core.md (proposals rule, write gate), `docs/architecture.md`.
+- Files: the above, plus `src/core/contracts/stores.ts`, `src/core/contracts/config.ts`, `src/adapters/chroma/chromaVectorStore.ts`, `src/bootstrap/createMindMesh.ts`, `test/helpers/*`, `test/chromaProposals.test.ts`, `test/writeGate.test.ts`, `package.json`.
+- Checks: typecheck and `npm test` after every step; bundle; both servers import; API and MCP snapshots (expected change: `hitlNote.collection` leaves the ingest response); at the end, with the owner's `config.json` given an `appData` section: port-3100 server check and live `node test/mcpSmokeTest.ts` with counts unchanged.
+- Done when: proposals are stored only in SQLite, their embeddings only in the vector store and rebuildable, all checks pass, docs updated.
 
 ## Last Completed (2026-12-22, branch `refactor/modularize`, merged into `master`)
 
