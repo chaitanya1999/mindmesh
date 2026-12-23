@@ -10,6 +10,8 @@ import { loadGraphSchema } from "../schema/graphSchema.ts";
 import { normalizeScopeFilter } from "../contracts/scope.ts";
 import { buildAnswerSystemPrompt } from "../prompts/promptRegistry.ts";
 import { generateAnswer } from "../llm/llmRequests.ts";
+import { proposalDocument } from "../proposals/proposalDocument.ts";
+import { ProposalStorage } from "../proposals/proposalStorage.ts";
 
 export interface MemoryMessage {
 	role: "user" | "assistant";
@@ -88,9 +90,8 @@ function formatUnverifiedKnowledgeContext(notes: ProposalHit[] = []): string {
 	}
 	
 	return notes.map((note, index) => {
-		const metadata: Record<string, unknown> = note.metadata ?? {};
-		const suggestedBy = metadata.userName || "unknown";
-		const status = metadata.status || "pending";
+		const suggestedBy = note.userName || "unknown";
+		const status = note.status || "pending";
 		
 		return [
 			`Unverified note ${index + 1}:`,
@@ -98,7 +99,7 @@ function formatUnverifiedKnowledgeContext(notes: ProposalHit[] = []): string {
 			`Status: ${status} verification`,
 			`Note id: ${note.id}`,
 			"",
-			String(note.document),
+			proposalDocument(note),
 		].join("\n");
 	}).join("\n\n");
 }
@@ -159,6 +160,7 @@ export class HybridRagService {
 	llmProvider: LlmProvider | null;
 	graphStore: GraphStore;
 	vectorStore: VectorStore;
+	proposals: ProposalStorage;
 	prompts: Prompts;
 	topK: number;
 	depth: number;
@@ -172,6 +174,7 @@ export class HybridRagService {
 		llmProvider,
 		graphStore,
 		vectorStore,
+		proposals = null,
 		prompts,
 		topK = 5,
 		depth = 1,
@@ -183,6 +186,8 @@ export class HybridRagService {
 		llmProvider: LlmProvider | null;
 		graphStore: GraphStore;
 		vectorStore: VectorStore;
+		// Built from the vector store when not given (tests with fake stores).
+		proposals?: ProposalStorage | null;
 		prompts: Prompts;
 		topK?: number;
 		depth?: number;
@@ -194,6 +199,7 @@ export class HybridRagService {
 		this.llmProvider = llmProvider;
 		this.graphStore = graphStore;
 		this.vectorStore = vectorStore;
+		this.proposals = proposals ?? new ProposalStorage({ store: vectorStore });
 		this.prompts = prompts;
 		this.topK = topK;
 		this.depth = depth;
@@ -248,8 +254,8 @@ export class HybridRagService {
 		const nodeIds = [...new Set(entryNodes.map((node) => node.id).filter(Boolean))];
 		
 		let unverifiedNotes: ProposalHit[] = [];
-		if (includeUnverifiedKnowledge && typeof this.vectorStore.queryHitlNotes === "function") {
-			unverifiedNotes = await this.vectorStore.queryHitlNotes(retrievalQuery, this.topK, { scope });
+		if (includeUnverifiedKnowledge) {
+			unverifiedNotes = await this.proposals.search(retrievalQuery, this.topK, { scope });
 		}
 		
 		const graph: RetrievedGraph = nodeIds.length > 0
@@ -334,14 +340,10 @@ export class HybridRagService {
 			
 			let unverifiedNotes: ProposalHit[] = [];
 			if (includeUnverifiedKnowledge) {
-				if (typeof this.vectorStore.queryHitlNotes === "function") {
-					logAsk(debugLogger, "[ask] Querying pending HITL notes for unverified knowledge...");
-					unverifiedNotes = await this.vectorStore.queryHitlNotes(retrievalQuery, this.topK, { scope });
-					debugLogger.json("Unverified HITL Notes", unverifiedNotes);
-					logAsk(debugLogger, `[ask] Unverified knowledge search returned ${unverifiedNotes.length} pending note(s).`);
-				} else {
-					logAsk(debugLogger, "[ask] Vector store does not support pending HITL note search; skipping unverified knowledge.");
-				}
+				logAsk(debugLogger, "[ask] Querying pending HITL notes for unverified knowledge...");
+				unverifiedNotes = await this.proposals.search(retrievalQuery, this.topK, { scope });
+				debugLogger.json("Unverified HITL Notes", unverifiedNotes);
+				logAsk(debugLogger, `[ask] Unverified knowledge search returned ${unverifiedNotes.length} pending note(s).`);
 			}
 			
 			logAsk(debugLogger, nodeIds.length > 0

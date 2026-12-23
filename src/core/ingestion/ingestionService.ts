@@ -1,6 +1,6 @@
 import { normalizeGraphPayload } from "./graphPayload.ts";
 import { formatGraphRecords, parseGraphExtraction } from "./recordSyntax.ts";
-import { graphNameFromId, normalizeNodeName } from "../graph/graphIdentity.ts";
+import { normalizeNodeName } from "../graph/graphIdentity.ts";
 import type { NormalizedPayload, PayloadNode, PayloadNodeDelete, PayloadRelation, PayloadRelationDelete, RawGraphPayload } from "./graphPayload.ts";
 import type { IngestionConfig, LoggingConfig } from "../contracts/config.ts";
 import type { DebugLogger, LlmProvider } from "../contracts/providers.ts";
@@ -16,6 +16,7 @@ import { buildExtractionPrompt } from "../prompts/promptRegistry.ts";
 import { formatExtractionGraphContext } from "../rag/graphContext.ts";
 import { loadGraphSchema } from "../schema/graphSchema.ts";
 import { formatScope, normalizeScopeFilter } from "../contracts/scope.ts";
+import { ProposalStorage } from "../proposals/proposalStorage.ts";
 
 // Records of pending proposals, each tagged with the proposal it came from.
 type Pending<Record> = Record & { hitlNoteId: string };
@@ -101,8 +102,7 @@ function addUniqueById<Item extends { id: string }>(targetMap: Map<string, Item>
 }
 
 function pendingNoteLlmResponse(note: Proposal): string {
-	return compact(note?.llmResponse)
-		|| String(note?.document ?? "").split("LLM proposed graph mutations:").slice(1).join("LLM proposed graph mutations:").trim();
+	return compact(note?.llmResponse);
 }
 
 function formatPendingHitlContext({ notes, graph, nodeDeletes, relationDeletes }: Omit<PendingHitlContext, "context" | "warnings">): string {
@@ -201,23 +201,20 @@ function reconcileExtractionWithPendingHitl(extractedGraph: RawGraphPayload, pen
 	};
 }
 
-async function retrievePendingHitlNotes(vectorStore: VectorStore, text: string, topK: number, excludeNoteIds: string[] = []): Promise<Proposal[]> {
+// The proposals closest in meaning, plus the most recent ones (a fresh proposal may not rank yet).
+async function retrievePendingHitlNotes(proposals: ProposalStorage, text: string, topK: number, excludeNoteIds: string[] = []): Promise<Proposal[]> {
 	const excluded = new Set(excludeNoteIds);
 	const byId = new Map<string, Proposal>();
-	if (typeof vectorStore.queryHitlNotes === "function") {
-		for (const note of await vectorStore.queryHitlNotes(text, topK)) {
-			if (note?.id) {
-				byId.set(note.id, note);
-			}
+	for (const note of await proposals.search(text, topK)) {
+		if (note?.id) {
+			byId.set(note.id, note);
 		}
 	}
 
-	if (typeof vectorStore.listHitlNotes === "function") {
-		const recentLimit = Math.max(topK * 5, 20);
-		for (const note of await vectorStore.listHitlNotes({ status: "pending", limit: recentLimit, order: "newest" })) {
-			if (note?.id && !byId.has(note.id)) {
-				byId.set(note.id, note);
-			}
+	const recentLimit = Math.max(topK * 5, 20);
+	for (const note of await proposals.listNotes({ status: "pending", limit: recentLimit, order: "newest" })) {
+		if (note?.id && !byId.has(note.id)) {
+			byId.set(note.id, note);
 		}
 	}
 
@@ -228,14 +225,17 @@ export class IngestionService {
 	llmProvider: LlmProvider | null;
 	graphStore: GraphStore;
 	vectorStore: VectorStore;
+	proposals: ProposalStorage;
 	prompts: Prompts;
 	logging: LoggingConfig | null;
 	ingestion: { mode: "auto" | "hitl"; hitlDefaultUserName: string; contextEnabled: boolean; contextTopK: number; contextDepth: number };
 
-	constructor({ llmProvider, graphStore, vectorStore, prompts, logging = null, ingestion = {} }: {
+	constructor({ llmProvider, graphStore, vectorStore, proposals = null, prompts, logging = null, ingestion = {} }: {
 		llmProvider: LlmProvider | null;
 		graphStore: GraphStore;
 		vectorStore: VectorStore;
+		// Built from the vector store when not given (tests with fake stores).
+		proposals?: ProposalStorage | null;
 		prompts: Prompts;
 		logging?: LoggingConfig | null;
 		ingestion?: IngestionConfig;
@@ -243,6 +243,7 @@ export class IngestionService {
 		this.llmProvider = llmProvider;
 		this.graphStore = graphStore;
 		this.vectorStore = vectorStore;
+		this.proposals = proposals ?? new ProposalStorage({ store: vectorStore });
 		this.prompts = prompts;
 		this.logging = logging;
 		this.ingestion = {
@@ -255,11 +256,10 @@ export class IngestionService {
 	}
 
 	async retrievePendingHitlContext({ text, graphSchema, excludeNoteIds = [] }: { text: string; graphSchema: GraphSchema; excludeNoteIds?: string[] }): Promise<PendingHitlContext> {
-		if (typeof this.vectorStore.queryHitlNotes !== "function" && typeof this.vectorStore.listHitlNotes !== "function") {
+		const notes = await retrievePendingHitlNotes(this.proposals, text, this.ingestion.contextTopK, excludeNoteIds);
+		if (notes.length === 0) {
 			return emptyPendingHitl();
 		}
-
-		const notes = await retrievePendingHitlNotes(this.vectorStore, text, this.ingestion.contextTopK, excludeNoteIds);
 		const nodeMap = new Map<string, Pending<PayloadNode>>();
 		const relationMap = new Map<string, Pending<PayloadRelation>>();
 		const nodeDeleteMap = new Map<string, Pending<PayloadNodeDelete>>();

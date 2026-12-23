@@ -21,6 +21,7 @@ import type { GraphSchema, SchemaSource } from "../schema/graphSchema.ts";
 import { normalizeManualNode, normalizeManualRelation, requireString, requireUserName } from "./manualRecords.ts";
 import type { FormRecords, RecordFormFields } from "./manualRecords.ts";
 import { buildTriplets, mergeHitlPayloadIntoGraph } from "./proposalPreview.ts";
+import type { ProposalStorage } from "./proposalStorage.ts";
 import type { PreviewGraph } from "./proposalPreview.ts";
 import { changesTouchingNode, countSchemaSuggestions, matchesProposalFilter, nodeFields, proposalRecords, relationFields } from "./proposalViews.ts";
 import type { ProposalFilter, ProposalListItem, ProposalRecords, ProposalSummary } from "./proposalViews.ts";
@@ -66,15 +67,18 @@ export class HitlService {
 	ingestionService: IngestionService;
 	graphStore: GraphStore;
 	vectorStore: VectorStore;
+	proposals: ProposalStorage;
 	graphWriter: GraphWriteService;
 	schemaConfig: SchemaSource;
 	logging: LoggingConfig | null;
 
 	// `schemaConfig` locates the schema file (a config with `schema.path`, or `{ schema: { path } }`).
-	constructor({ ingestionService, graphStore, vectorStore, graphWriter = null, schemaConfig, logging = null }: {
+	constructor({ ingestionService, graphStore, vectorStore, proposals = null, graphWriter = null, schemaConfig, logging = null }: {
 		ingestionService: IngestionService;
 		graphStore: GraphStore;
 		vectorStore: VectorStore;
+		// Defaults to the ingestion service's proposal storage.
+		proposals?: ProposalStorage | null;
 		graphWriter?: GraphWriteService | null;
 		schemaConfig: SchemaSource;
 		logging?: LoggingConfig | null;
@@ -82,6 +86,7 @@ export class HitlService {
 		this.ingestionService = ingestionService;
 		this.graphStore = graphStore;
 		this.vectorStore = vectorStore;
+		this.proposals = proposals ?? ingestionService.proposals;
 		this.graphWriter = graphWriter ?? new GraphWriteService({ graphStore, vectorStore });
 		this.schemaConfig = schemaConfig;
 		this.logging = logging;
@@ -97,16 +102,6 @@ export class HitlService {
 
 	currentSchema(): GraphSchema {
 		return loadGraphSchema(this.schemaConfig);
-	}
-
-	requireProposalStore(): void {
-		if (
-			typeof this.vectorStore.listHitlNotes !== "function"
-			|| typeof this.vectorStore.getHitlNote !== "function"
-			|| typeof this.vectorStore.deleteHitlNotes !== "function"
-		) {
-			throw httpError("The configured vector store does not support HITL notes.", 501);
-		}
 	}
 
 	requireDirectEditSupport(): void {
@@ -202,8 +197,8 @@ export class HitlService {
 	// ---------------------------------------------------------------------------------------------------
 
 	async getProposal(noteId: string): Promise<Proposal> {
-		this.requireProposalStore();
-		const note = await this.vectorStore.getHitlNote(noteId);
+		this.proposals.requireStore();
+		const note = await this.proposals.get(noteId);
 		if (!note) {
 			throw httpError(`HITL note not found: ${noteId}`, 404);
 		}
@@ -223,7 +218,7 @@ export class HitlService {
 			throw httpError("A HITL reference needs at least 4 characters, for example #d964db.", 400);
 		}
 
-		const notes = await this.vectorStore.listHitlNotes({ status: "pending", limit: 0 });
+		const notes = await this.proposals.listNotes({ status: "pending", limit: 0 });
 		const matches = notes.filter((note) => (String(note.id).split(":").pop() ?? "").startsWith(suffix));
 		const [match] = matches;
 		if (matches.length !== 1 || !match) {
@@ -243,14 +238,14 @@ export class HitlService {
 	// Oldest first. llmResponse lets the review list show per-operation counts parsed exactly like the detail view.
 	// Filters (signal, operation, author, source) apply to every pending proposal before the page is cut.
 	async listProposals({ limit, filter: requestedFilter = {} }: { limit: number; filter?: ProposalFilter }): Promise<{ notes: ProposalListItem[]; total: number }> {
-		this.requireProposalStore();
+		this.proposals.requireStore();
 		const filter: ProposalFilter = { ...requestedFilter, scope: normalizeScopeFilter(requestedFilter.scope, this.currentSchema()) };
 		if (!Object.values(filter).some(Boolean)) {
-			const { notes, total } = await this.vectorStore.listHitlNotePage({ status: "pending", limit });
+			const { notes, total } = await this.proposals.list({ status: "pending", limit });
 			return { notes: notes.map((note) => this.listItem(note)), total };
 		}
 
-		const all = await this.vectorStore.listHitlNotes({ status: "pending", limit: 0 });
+		const all = await this.proposals.listNotes({ status: "pending", limit: 0 });
 		const matching = all.map((note) => this.listItem(note)).filter((item) => matchesProposalFilter(item, filter));
 		return { notes: matching.slice(0, limit), total: matching.length };
 	}
@@ -259,8 +254,8 @@ export class HitlService {
 
 	// Every pending proposal with its stored fields, for the admin backup (proposals cannot be rebuilt).
 	async exportProposals(): Promise<Proposal[]> {
-		this.requireProposalStore();
-		const notes = await this.vectorStore.listHitlNotes({ status: "pending", limit: 0 });
+		this.proposals.requireStore();
+		const notes = await this.proposals.listNotes({ status: "pending", limit: 0 });
 		return notes.map((note) => ({
 			id: note.id,
 			status: note.status,
@@ -281,9 +276,6 @@ export class HitlService {
 	// Admin restore: writes backed-up proposals with their ids, authors and review history. The list counts are
 	// recomputed from the text against the current (restored) schema; text that no longer parses keeps zeros.
 	async importProposals(proposals: Proposal[] = []): Promise<{ restoredProposals: number }> {
-		if (typeof this.vectorStore.upsertHitlNote !== "function") {
-			throw new Error("The configured vector store does not support HITL notes.");
-		}
 		for (const proposal of proposals) {
 			let counts: Partial<Proposal> = {};
 			try {
@@ -301,29 +293,27 @@ export class HitlService {
 			} catch {
 				// unparseable text is still restored; the reviewer sees the parse error when opening it
 			}
-			await this.vectorStore.upsertHitlNote({ ...proposal, status: "pending", ...counts });
+			await this.proposals.save({ ...proposal, status: "pending", ...counts });
 		}
 		return { restoredProposals: proposals.length };
 	}
 
 	// Drops the whole proposal collection (admin wipe).
 	async clearAllProposals(): Promise<{ deletedProposals: number; clearedCollections: string[] }> {
-		const count = (await this.vectorStore.listHitlNotePage({ status: "", limit: 1 })).total;
-		const clearedCollections = await this.vectorStore.clearHitlCollection();
-		return { deletedProposals: count, clearedCollections };
+		return this.proposals.clear();
 	}
 
 	// Pending proposals ranked by meaning (vector search over the proposal collection). Always unverified.
 	async searchProposals({ query, limit = 10 }: { query: string; limit?: number }) {
-		this.requireProposalStore();
-		const notes = await this.vectorStore.queryHitlNotes(query, limit);
+		this.proposals.requireStore();
+		const notes = await this.proposals.search(query, limit);
 		return notes.map((note) => ({ ...this.listItem(note), distance: note.distance, verified: false }));
 	}
 
 	// Pending changes that would touch one node: its own records and relations that use it.
 	async proposalsTouchingNode(nodeId: string) {
-		this.requireProposalStore();
-		const notes = await this.vectorStore.listHitlNotes({ status: "pending", limit: PREVIEW_NOTE_LIMIT });
+		this.proposals.requireStore();
+		const notes = await this.proposals.listNotes({ status: "pending", limit: PREVIEW_NOTE_LIMIT });
 		const touching: { id: string; author: string; createdAt: string; verified: false; changes: ReturnType<typeof changesTouchingNode> }[] = [];
 		for (const note of notes) {
 			let graphPayload: NormalizedPayload;
@@ -430,9 +420,9 @@ export class HitlService {
 
 	// Every pending proposal merged over the approved graph preview.
 	async previewAll(limit: number) {
-		this.requireProposalStore();
+		this.proposals.requireStore();
 		const approvedGraph = await this.graphStore.getGraphPreview(limit);
-		const notes = await this.vectorStore.listHitlNotes({ status: "pending", limit: PREVIEW_NOTE_LIMIT });
+		const notes = await this.proposals.listNotes({ status: "pending", limit: PREVIEW_NOTE_LIMIT });
 		let previewGraph: PreviewGraph = {
 			nodes: approvedGraph.nodes ?? [],
 			relations: approvedGraph.relations ?? [],
@@ -550,9 +540,6 @@ export class HitlService {
 		graphPayload: NormalizedPayload;
 		debugLogger?: DebugLogger | null;
 	}): Promise<PendingProposal> {
-		if (typeof this.vectorStore.upsertHitlNote !== "function") {
-			throw new Error("The configured vector store does not support HITL notes.");
-		}
 
 		const reviewSignals = countReviewSignals(graphPayload);
 		const counts = {
@@ -564,7 +551,7 @@ export class HitlService {
 			ambiguityCount: reviewSignals.ambiguityCount,
 			contradictionCount: reviewSignals.contradictionCount,
 		};
-		const hitlNote = await this.vectorStore.upsertHitlNote({
+		const hitlNote = await this.proposals.save({
 			id: createHitlNoteId(),
 			status: "pending",
 			userName: userName || this.defaultUserName,
@@ -607,7 +594,7 @@ export class HitlService {
 
 	async saveReviewerNotes({ noteId, reviewerNotes }: { noteId: string; reviewerNotes?: string }): Promise<Proposal> {
 		const note = await this.getProposal(noteId);
-		await this.vectorStore.upsertHitlNote({
+		await this.proposals.save({
 			...note,
 			reviewerNotes: String(reviewerNotes ?? "").trim(),
 		});
@@ -633,14 +620,14 @@ export class HitlService {
 		// Also checks relation endpoints against the graph.
 		const storedGraph = await this.graphWriter.applyPayload(graphPayload);
 		mergeSchemaTypes(baseSchema, extractedGraph.schemaSuggestions);
-		await this.vectorStore.deleteHitlNotes([note.id]);
+		await this.proposals.delete([note.id]);
 
 		return { note, storedGraph, graphPayload };
 	}
 
 	async reject({ noteId }: { noteId: string }): Promise<Proposal> {
 		const note = await this.getProposal(noteId);
-		await this.vectorStore.deleteHitlNotes([note.id]);
+		await this.proposals.delete([note.id]);
 		return note;
 	}
 
@@ -737,7 +724,7 @@ export class HitlService {
 		});
 		const reviewSignals = countReviewSignals(graphPayload);
 
-		await this.vectorStore.upsertHitlNote({
+		await this.proposals.save({
 			...note,
 			llmResponse: proposalText,
 			nodeCount: graphPayload.nodes.length,
@@ -766,7 +753,7 @@ export class HitlService {
 
 	// Stores hand-made records as a proposal, checked against the graph like any extraction.
 	async proposeRecords({ records, userInput, userName }: { records: FormRecords; userInput: string; userName: string }) {
-		this.requireProposalStore();
+		this.proposals.requireStore();
 		const requestedText = formatGraphRecords(records);
 		const { graphPayload: parsedPayload } = this.parseRecords(requestedText);
 		const { graphPayload, changed } = await resolveGraphPayload(parsedPayload, this.graphStore);

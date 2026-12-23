@@ -167,7 +167,7 @@ export class AdminService {
 			this.graphReadService.getSchemaOverview(),
 			// The capability check guarantees the method.
 			this.capabilities.vectorInspection ? this.vectorStore.listCollectionsWithCounts!() : [],
-			this.vectorStore.listHitlNotePage({ status: "pending", limit: 1 }),
+			this.hitlService.proposals.list({ status: "pending", limit: 1 }),
 		]);
 		const chroma: Partial<ChromaConfig> = this.config.vector?.chroma ?? {};
 

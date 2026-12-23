@@ -3,6 +3,7 @@ import { GraphReadService } from "../core/graph/graphReadService.ts";
 import { GraphWriteService } from "../core/graph/graphWriteService.ts";
 import { createGraphStore } from "../adapters/neo4j/providerFactory.ts";
 import { HitlService } from "../core/proposals/hitlService.ts";
+import { ProposalStorage } from "../core/proposals/proposalStorage.ts";
 import { IngestionService } from "../core/ingestion/ingestionService.ts";
 import { KgJobsService } from "../core/jobs/kgJobsService.ts";
 import { createLlmProvider } from "../adapters/llm/providerFactory.ts";
@@ -45,12 +46,14 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 	const graphStore = overrides.graphStore ?? await createGraphStore(config);
 	const vectorStore = overrides.vectorStore ?? await createVectorStore(config);
 	const graphWriteService = new GraphWriteService({ graphStore, vectorStore });
+	const proposalStorage = new ProposalStorage({ store: vectorStore });
 	const graphReadService = new GraphReadService({ graphStore, vectorStore, schemaConfig: config });
 
 	const ingestionService = new IngestionService({
 		llmProvider,
 		graphStore,
 		vectorStore,
+		proposals: proposalStorage,
 		prompts,
 		logging: config.logging,
 		// Ingestion context settings that are not configured fall back to the Ask (rag) settings.
@@ -64,6 +67,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 		ingestionService,
 		graphStore,
 		vectorStore,
+		proposals: proposalStorage,
 		graphWriter: graphWriteService,
 		schemaConfig: config,
 		logging: config.logging,
@@ -73,6 +77,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 		llmProvider,
 		graphStore,
 		vectorStore,
+		proposals: proposalStorage,
 		prompts,
 		topK: config.rag?.topK,
 		depth: config.rag?.depth,
@@ -97,6 +102,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 		capabilities: storeCapabilities(graphStore, vectorStore),
 		graphReadService,
 		graphWriteService,
+		proposalStorage,
 		ingestionService,
 		hitlService,
 		adminService,

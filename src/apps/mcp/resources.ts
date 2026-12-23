@@ -10,7 +10,7 @@ import { readEditableGraphSchema } from "../../core/schema/graphSchema.ts";
 const DEFAULT_GRAPH_LIMIT = 150;
 const DEFAULT_HITL_LIMIT = 100;
 
-export function registerResources(server: McpServer, { config, graphStore, vectorStore }: MindMesh): void {
+export function registerResources(server: McpServer, { config, graphStore, vectorStore, proposalStorage }: MindMesh): void {
 	function handleResourceError(error: unknown): never {
 		if (error instanceof McpError) {
 			throw error;
@@ -68,10 +68,7 @@ export function registerResources(server: McpServer, { config, graphStore, vecto
 		},
 		async (uri) => {
 			try {
-				if (typeof vectorStore.listHitlNotes !== "function") {
-					throw new McpError(ErrorCode.InternalError, "The configured vector store does not support HITL notes.");
-				}
-				const notes = await vectorStore.listHitlNotes({ status: "pending", limit: DEFAULT_HITL_LIMIT });
+				const notes = await proposalStorage.listNotes({ status: "pending", limit: DEFAULT_HITL_LIMIT });
 				return {
 					contents: [{ uri: uri.toString(), mimeType: "application/json", text: JSON.stringify(notes, null, 2) }],
 				};
