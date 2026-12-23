@@ -73,6 +73,32 @@ describe("GET /api/hitl/notes", () => {
 	});
 });
 
+describe("Proposal index failures", () => {
+	it("store the proposal once with a warning, and approve still succeeds", async () => {
+		const warn = console.warn;
+		console.warn = () => {};
+		try {
+			services.vectorStore.failNext("test_hitl", "upsert", "embeddings down");
+			services.llmProvider.nextResponse = records("NODE_CREATE|a_screen|A|screen|||");
+			const ingest = await http.post("/api/ingest", { text: "A screen", userName: "author" });
+			services.vectorStore.clearFailures();
+
+			assert.equal(ingest.status, 200);
+			assert.equal(ingest.body.status, "pending_hitl");
+			assert.match(ingest.body.hitlNote.indexWarning, /embeddings down/);
+			assert.equal((await http.get("/api/hitl/notes")).body.total, 1, "stored once, so there is nothing to retry");
+
+			services.vectorStore.failNext("test_hitl", "delete", "chroma down");
+			const approved = await approve(ingest.body.hitlNote.id);
+			services.vectorStore.clearFailures();
+			assert.equal(approved.status, 200, JSON.stringify(approved.body));
+			assert.equal((await http.get("/api/hitl/notes")).body.total, 0);
+		} finally {
+			console.warn = warn;
+		}
+	});
+});
+
 describe("Ask with unverified knowledge", () => {
 	it("adds pending proposals to the answer prompt only when asked to", async () => {
 		const id = await propose("NODE_CREATE|crew_screen|Crew Screen|screen|Where crews are assigned||");

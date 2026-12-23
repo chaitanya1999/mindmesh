@@ -13,6 +13,7 @@ import { setScopeSettings } from "../core/contracts/scope.ts";
 import { storeCapabilities } from "../core/capabilities.ts";
 import { createVectorStore } from "../adapters/chroma/providerFactory.ts";
 import { createAppDataStore } from "../adapters/sqlite/providerFactory.ts";
+import { PROJECT_ROOT } from "../core/config.ts";
 import type { AppDataStore } from "../core/contracts/appData.ts";
 import type { MindMeshConfig } from "../core/contracts/config.ts";
 import type { LlmProvider } from "../core/contracts/providers.ts";
@@ -49,7 +50,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 	const graphStore = overrides.graphStore ?? await createGraphStore(config);
 	const vectorStore = overrides.vectorStore ?? await createVectorStore(config);
 	const graphWriteService = new GraphWriteService({ graphStore, vectorStore });
-	const appDataStore = overrides.appDataStore ?? await createAppDataStore(config);
+	const appDataStore = overrides.appDataStore ?? await createAppDataStore(config, { baseDir: PROJECT_ROOT });
 	const proposalStorage = new ProposalStorage({ appData: appDataStore, index: vectorStore });
 	const graphReadService = new GraphReadService({ graphStore, vectorStore, schemaConfig: config });
 

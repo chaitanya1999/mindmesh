@@ -171,11 +171,24 @@ describe("app data store: the file", () => {
 
 	it("is created from the config, which must name a provider and a path", async () => {
 		const config = (appData: unknown) => ({ appData }) as MindMeshConfig;
-		const store = await createAppDataStore(config({ provider: "sqlite", sqlite: { path: ":memory:" } }));
+		const options = { baseDir: os.tmpdir() };
+		const store = await createAppDataStore(config({ provider: "sqlite", sqlite: { path: ":memory:" } }), options);
 		assert.equal((await store.proposals.list()).total, 0);
 		await store.close();
-		await assert.rejects(createAppDataStore(config(undefined)), /Missing appData settings/);
-		await assert.rejects(createAppDataStore(config({ provider: "postgres" })), /Unsupported app data provider: postgres/);
-		await assert.rejects(createAppDataStore(config({ provider: "sqlite" })), /Missing appData.sqlite.path/);
+		await assert.rejects(createAppDataStore(config(undefined), options), /Missing appData settings/);
+		await assert.rejects(createAppDataStore(config({ provider: "postgres" }), options), /Unsupported app data provider: postgres/);
+		await assert.rejects(createAppDataStore(config({ provider: "sqlite" }), options), /Missing appData.sqlite.path/);
+	});
+
+	it("resolves a relative path against the base folder, not the working directory", async () => {
+		const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), "mindmesh-base-"));
+		try {
+			const store = await createAppDataStore({ appData: { provider: "sqlite", sqlite: { path: "data/appdata/test.db" } } } as MindMeshConfig, { baseDir });
+			await store.close();
+			assert.ok(fs.existsSync(path.join(baseDir, "data", "appdata", "test.db")), "created under the base folder");
+			assert.ok(!fs.existsSync(path.join(process.cwd(), "data", "appdata", "test.db")), "not under the working directory");
+		} finally {
+			fs.rmSync(baseDir, { recursive: true, force: true });
+		}
 	});
 });

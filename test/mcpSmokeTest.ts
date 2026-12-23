@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { getConfig } from "../src/core/config.ts";
+import { PROJECT_ROOT, getConfig } from "../src/core/config.ts";
 import { createGraphStore } from "../src/adapters/neo4j/providerFactory.ts";
 import { createVectorStore } from "../src/adapters/chroma/providerFactory.ts";
 import { createAppDataStore } from "../src/adapters/sqlite/providerFactory.ts";
@@ -174,7 +174,7 @@ async function cleanUp() {
 	const config = getConfig();
 	const graphStore = await createGraphStore(config);
 	const vectorStore = await createVectorStore(config);
-	const appDataStore = await createAppDataStore(config);
+	const appDataStore = await createAppDataStore(config, { baseDir: PROJECT_ROOT });
 
 	try {
 		if (createdHitlNoteId) {

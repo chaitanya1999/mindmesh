@@ -155,7 +155,7 @@ pages/
 
 **What a real store enables (decide which to build with it).**
 
-- **Provenance**: approved proposals are kept, and nodes and relations record the proposal ids that created or changed them, so "which ingestion produced this node" can be answered (owner's note, 2026-12-11).
+- **Provenance** (agreed direction, owner 2026-12-11 and 2026-12-24): approving a proposal keeps it in the app data store (status `approved`, with the reviewer and time; rejected ones possibly kept with the reason) instead of deleting it, and every node and relation it created or changed records that proposal's id, so the app data store holds where each fact came from and "which ingestion produced this node" can be answered. Needs: a link table in the app data store (proposal id <-> node / relation id, the operation), the lists and search filtering on `pending`, the proposal index keeping only pending ones, backup and restore carrying approved proposals, and a decision on what a graph delete does to the links. The first version still deletes approved and rejected proposals (owner, 2026-12-23).
 - Regeneration history (original + latest variant was discussed) and the reject reason kept (MCP `reject_proposal` logs it to stderr only).
 - **Batches**: a source document and topic label per submission, grouped in review.
 - **Seeding modes** on MCP `submit_ingest`: `nodes` / `relations` / `full`, rejecting records that do not match. A skill can ask for nodes only, but the tool must enforce it. Supports nodes-first seeding: first what exists, later how it connects.
@@ -166,11 +166,20 @@ pages/
 
 ## Store contract tests and test revamp: **Planned**
 
-**Why.** `npm test` (243 tests) runs the whole app on an in-memory graph store, and nothing checks that it behaves like Neo4j; if the two drift apart, the tests pass while the real app is wrong. The Neo4j store itself (`neo4jGraphStore.ts`, `neo4jRecords.ts`, about 1,070 lines) is never loaded by `npm test`; only the live checks (`kg:test-db`, `node test/mcpSmokeTest.ts`) touch it. Coverage on 2026-12-22 (`npm run test:coverage`): 87.8% of lines in the files the tests load, about 75% of the backend.
+**Why.** `npm test` (269 tests on 2026-12-24) runs the whole app on an in-memory graph store, and nothing checks that it behaves like Neo4j; if the two drift apart, the tests pass while the real app is wrong. The Neo4j store itself (`neo4jGraphStore.ts`, `neo4jRecords.ts`, about 1,070 lines) is never loaded by `npm test`; only the live checks (`kg:test-db`, `node test/mcpSmokeTest.ts`) touch it. Coverage on 2026-12-22 (`npm run test:coverage`): 87.8% of lines in the files the tests load, about 75% of the backend.
 
 **Direction.** Contract tests: one set of tests written once against a store contract and run against every implementation of it (`graphStoreContract(name, createStore)`), calling store methods directly: deleting a node deletes its relations, a scope filter matches a node that does not state the dimension, exact matches first in `searchNodes`, a payload apply replaces only the stated scope dimensions, ids stay unique, and so on (roughly 30-50 tests). Runs in `npm test` against the in-memory store (proving the fake the other tests rely on), and as an opt-in command (`npm run test:neo4j`) against a throwaway Neo4j, for example a Docker container, never the owner's data; skipped when no Neo4j is running. Later stores (the SQLite graph store of SQLite lite store) run the same tests. Not a copy of the existing tests: those test MindMesh's logic and stay on the in-memory store. Mocking the Neo4j driver was considered and rejected: a fake session accepts any Cypher, so it would not catch a broken query.
 
-**Also.** Unit tests for `neo4jRecords.ts` (pure functions, driver value types, no connection); the weak spots in coverage (`kgJobsService.ts` 35%, the hub and custom HTTP providers 31-53%, MCP `resources.ts` 57%); optional CI (GitHub Actions running `npm test` and `npm run typecheck`; the repo has none).
+**Also.** Unit tests for `neo4jRecords.ts` (pure functions, driver value types, no connection); optional CI (GitHub Actions running `npm test` and `npm run typecheck`; the repo has none).
+
+**Features that work but have no tests** (coverage 2026-12-24, `npm run test:coverage`: 88% of lines in the files the tests load). Each can be tested with the existing helpers unless noted:
+
+- Graph jobs (`src/core/jobs/kgJobsService.ts`, 35%): only the no-LLM 501 is tested. Untested: choosing the selected or random neighborhood, the scanner and nugget prompts, the result.
+- MCP resources (`src/apps/mcp/resources.ts`, 59% of lines, 14% of functions): reading `mindmesh://schema`, `mindmesh://graph`, `mindmesh://hitl/notes`, `mindmesh://nodes/{nodeId}`, `mindmesh://relations/{relationId}` (the live smoke test reads only the schema).
+- Graph read routes (`src/apps/api/graphRoutes.ts`, 73%): `GET /api/graph`, `/api/nodes/search`, `/api/nodes/:id/neighborhood`, `/api/nodes/:id/relations`.
+- HITL preview (`src/core/proposals/proposalPreview.ts`, 79%): the overlay when a proposal's relation points at a node that exists only in that proposal (`ensurePendingEndpointNode()`).
+- LLM and embedding providers (31-61%): hub embeddings, the custom HTTP relay, parts of hub chat and Ollama; needs a fake HTTP server (a local `node:http` listener in the test).
+- Not loaded by `npm test` at all: the Neo4j store (the contract tests above) and the CLIs (thin wrappers; a test per CLI only if one grows logic).
 
 **Open.** Whether Docker is available on the owner's machine.
 

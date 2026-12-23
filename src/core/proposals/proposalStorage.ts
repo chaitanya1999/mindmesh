@@ -5,30 +5,40 @@ import type { ScopeInput } from "../contracts/scope.ts";
 import type { SearchStore } from "../contracts/stores.ts";
 import { proposalDocument } from "./proposalDocument.ts";
 
-// What a stored proposal reports back: the API's `hitlNote` and the debug log show it.
+// What a stored proposal reports back: the API's `hitlNote` and the debug log show it. `indexWarning` is set when
+// the proposal was saved but the proposal index could not be updated.
 export interface ProposalReceipt {
 	id: string;
 	document: string;
 	metadata: Record<string, unknown>;
+	indexWarning?: string;
 }
+
+// Index entries written per call when the index is rebuilt; a failure part way keeps the batches before it.
+const REBUILD_BATCH_SIZE = 100;
+// Search asks the index for this many times `topK` ids, because some are dropped afterwards: entries with no
+// proposal behind them, and proposals outside the scope filter.
+const SEARCH_OVERFETCH = 4;
 
 // The proposal index methods of the search store; the rest of it is not used here.
 export type ProposalIndex = Pick<SearchStore, "upsertProposalIndex" | "deleteProposalIndex" | "queryProposalIndex" | "clearProposalIndex">;
 
-// The search index is behind the app data store. `expose` lets the web error handler show this message instead of
-// the generic server error: the proposal change was saved, only search by meaning is missing it.
-export function proposalIndexError(cause: unknown): Error & { status: number; code: string; expose: boolean } {
+function indexProblem(cause: unknown): string {
 	const reason = cause instanceof Error ? cause.message : String(cause);
-	return Object.assign(new Error(
-		`The proposal change was saved, but the proposal search index could not be updated (${reason}). `
-		+ "Run `npm run kg:reindex-vectors` to rebuild it.",
-		{ cause },
-	), { status: 503, code: "PROPOSAL_INDEX_SYNC_FAILED", expose: true });
+	return `The proposal search index could not be updated (${reason}). Run \`npm run kg:reindex-vectors\` to rebuild it.`;
+}
+
+// An index operation that was the request itself failed (admin wipe of the proposal index). `expose` lets the web
+// error handler show this message instead of the generic server error.
+export function proposalIndexError(cause: unknown): Error & { status: number; code: string; expose: boolean } {
+	return Object.assign(new Error(indexProblem(cause), { cause }), { status: 503, code: "PROPOSAL_INDEX_SYNC_FAILED", expose: true });
 }
 
 // The one place proposals are read and written. They live in the app data store; the search store keeps only an
 // embedding of each (the proposal index), written after the proposal is saved and rebuildable from it, like the
-// graph vectors from Neo4j. HitlService decides what becomes a proposal and what happens to it; IngestionService
+// graph vectors from Neo4j. A proposal change always wins: when only the index step fails, the change is kept and
+// the problem is a warning (stderr, and `indexWarning` on a save), so a retry never stores a proposal twice.
+// Search skips and removes index entries with no proposal behind them. HitlService decides what becomes a proposal and what happens to it; IngestionService
 // and HybridRagService read pending proposals as context.
 export class ProposalStorage {
 	appData: AppDataStore;
@@ -39,11 +49,15 @@ export class ProposalStorage {
 		this.index = index;
 	}
 
-	async syncIndex<Result>(sync: () => Promise<Result>): Promise<Result> {
+	// Runs an index step after the proposal change; returns the warning when it fails.
+	async syncIndexOrWarn(sync: () => Promise<unknown>): Promise<string | undefined> {
 		try {
-			return await sync();
+			await sync();
+			return undefined;
 		} catch (error) {
-			throw proposalIndexError(error);
+			const warning = indexProblem(error);
+			console.warn(`[proposals] ${warning}`);
+			return warning;
 		}
 	}
 
@@ -55,11 +69,12 @@ export class ProposalStorage {
 		};
 		await this.appData.proposals.save(stored);
 		const document = proposalDocument(stored);
-		await this.syncIndex(() => this.index.upsertProposalIndex([{ id: stored.id, document, scope: stored.scope ?? "" }]));
+		const indexWarning = await this.syncIndexOrWarn(() => this.index.upsertProposalIndex([{ id: stored.id, document, scope: stored.scope ?? "" }]));
 
 		return {
 			id: stored.id,
 			document,
+			...(indexWarning ? { indexWarning } : {}),
 			metadata: {
 				status: stored.status,
 				userName: stored.userName || "unknown",
@@ -86,40 +101,57 @@ export class ProposalStorage {
 
 	async delete(ids: string[]): Promise<void> {
 		await this.appData.proposals.delete(ids);
-		await this.syncIndex(() => this.index.deleteProposalIndex(ids));
+		await this.syncIndexOrWarn(() => this.index.deleteProposalIndex(ids));
 	}
 
 	// Deletes every proposal and the proposal index (admin wipe).
 	async clear(): Promise<{ deletedProposals: number; clearedCollections: string[] }> {
 		const deletedProposals = await this.appData.proposals.clear();
-		const clearedCollections = await this.syncIndex(() => this.index.clearProposalIndex());
+		let clearedCollections: string[] = [];
+		await this.syncIndexOrWarn(async () => {
+			clearedCollections = await this.index.clearProposalIndex();
+		});
 		return { deletedProposals, clearedCollections };
 	}
 
 	// Drops the proposal index and keeps the proposals (admin wipe of vectors); rebuildIndex() restores it.
 	async clearIndex(): Promise<string[]> {
-		return this.syncIndex(() => this.index.clearProposalIndex());
+		try {
+			return await this.index.clearProposalIndex();
+		} catch (error) {
+			throw proposalIndexError(error);
+		}
 	}
 
-	// Pending proposals ranked by meaning. The index finds ids; the proposals are read from the app data store, so
-	// an index entry with no proposal behind it is dropped. `scope` keeps proposals whose ingest scope matches it
-	// (a dimension the proposal does not name matches); it over-fetches to keep up to `topK` results.
+	// Pending proposals ranked by meaning, up to `topK`. The index finds ids; the proposals are read from the app
+	// data store. Index entries with no proposal behind them (left by an index delete that failed, or from before
+	// the app data store) are skipped and deleted from the index. `scope` keeps proposals whose ingest scope
+	// matches it (a dimension the proposal does not name matches).
 	async search(query: string, topK: number, { scope = "" }: { scope?: ScopeInput } = {}): Promise<ProposalHit[]> {
-		const filtered = scopeFilterEntries(scope).length > 0;
-		const hits = await this.index.queryProposalIndex(query, filtered ? topK * 4 : topK);
+		const hits = await this.index.queryProposalIndex(query, topK * SEARCH_OVERFETCH);
 		const distanceById = new Map(hits.map((hit) => [hit.id, hit.distance ?? null]));
 		const proposals = await this.appData.proposals.getMany(hits.map((hit) => hit.id));
-		const found: ProposalHit[] = proposals
-			.filter((proposal) => proposal.status === "pending")
+		const stored = new Set(proposals.map((proposal) => proposal.id));
+		const orphans = hits.map((hit) => hit.id).filter((id) => !stored.has(id));
+		if (orphans.length > 0) {
+			await this.syncIndexOrWarn(() => this.index.deleteProposalIndex(orphans));
+		}
+		const filtered = scopeFilterEntries(scope).length > 0;
+		return proposals
+			.filter((proposal) => proposal.status === "pending" && (!filtered || matchesScope(proposal.scope, scope)))
+			.slice(0, topK)
 			.map((proposal) => ({ ...proposal, distance: distanceById.get(proposal.id) ?? null }));
-		return filtered ? found.filter((proposal) => matchesScope(proposal.scope, scope)).slice(0, topK) : found;
 	}
 
-	// Rebuilds the proposal index from the app data store (kg:reindex-vectors, admin reindex).
-	async rebuildIndex(): Promise<{ clearedCollections: string[]; proposals: number }> {
+	// Rebuilds the proposal index from the app data store (kg:reindex-vectors, admin reindex). `fresh` empties it
+	// first, so entries with no proposal behind them disappear too; without it, entries are only written.
+	async rebuildIndex({ fresh = true }: { fresh?: boolean } = {}): Promise<{ clearedCollections: string[]; proposals: number }> {
 		const pending = await this.listNotes({ status: "pending", limit: 0 });
-		const clearedCollections = await this.index.clearProposalIndex();
-		await this.index.upsertProposalIndex(pending.map((proposal) => ({ id: proposal.id, document: proposalDocument(proposal), scope: proposal.scope ?? "" })));
+		const clearedCollections = fresh ? await this.index.clearProposalIndex() : [];
+		for (let start = 0; start < pending.length; start += REBUILD_BATCH_SIZE) {
+			const batch = pending.slice(start, start + REBUILD_BATCH_SIZE);
+			await this.index.upsertProposalIndex(batch.map((proposal) => ({ id: proposal.id, document: proposalDocument(proposal), scope: proposal.scope ?? "" })));
+		}
 		return { clearedCollections, proposals: pending.length };
 	}
 }

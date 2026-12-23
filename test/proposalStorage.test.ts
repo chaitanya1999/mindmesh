@@ -24,6 +24,17 @@ function proposal(id: string, extra: Partial<Proposal> = {}): Proposal {
 	};
 }
 
+// Runs `work` with console.warn silenced (the index warnings are expected) and returns its result.
+async function quietly<Result>(work: () => Promise<Result>): Promise<Result> {
+	const warn = console.warn;
+	console.warn = () => {};
+	try {
+		return await work();
+	} finally {
+		console.warn = warn;
+	}
+}
+
 describe("ProposalStorage", () => {
 	let index: MemoryVectorStore;
 	let appData: SqliteAppDataStore;
@@ -46,15 +57,20 @@ describe("ProposalStorage", () => {
 		assert.equal(receipt.metadata.status, "pending");
 	});
 
-	it("search reads the proposals from the app data store and drops index entries with nothing behind them", async () => {
-		await index.upsertProposalIndex([{ id: "hitl:stale", document: "left over from the old Chroma proposal store" }]);
+	it("search reads the proposals from the app data store, skips index entries with nothing behind them and deletes them", async () => {
+		await index.upsertProposalIndex([
+			{ id: "hitl:stale1", document: "left over from the old Chroma proposal store" },
+			{ id: "hitl:stale2", document: "left over from a failed index delete" },
+		]);
 		await storage.save(proposal("hitl:a"));
 
-		const hits = await storage.search("anything", 5);
+		// topK 1: the two stale entries come first in the index, so search must ask for more than topK.
+		const hits = await storage.search("anything", 1);
 
 		assert.deepEqual(hits.map((hit) => hit.id), ["hitl:a"]);
 		assert.equal(hits[0]?.userInput, "input of hitl:a", "the fields come from SQLite");
 		assert.equal(hits[0]?.distance, 0);
+		assert.deepEqual(index.ids(INDEX), ["hitl:a"], "the stale entries are gone from the index");
 	});
 
 	it("a scope filter over-fetches so a matching proposal behind other units' proposals is still found", async () => {
@@ -68,18 +84,44 @@ describe("ProposalStorage", () => {
 		assert.deepEqual(hits.map((hit) => hit.id), ["hitl:north"]);
 	});
 
-	it("an index failure keeps the saved proposal and reports a 503 that names the reindex command", async () => {
+	it("an index failure on save keeps the proposal and returns a warning that names the reindex command", async () => {
 		index.failNext(INDEX, "upsert", "chroma down");
 
-		await assert.rejects(storage.save(proposal("hitl:a")), (error: Error & { status?: number; code?: string; expose?: boolean }) => {
+		const receipt = await quietly(() => storage.save(proposal("hitl:a")));
+
+		assert.match(receipt.indexWarning ?? "", /chroma down/);
+		assert.match(receipt.indexWarning ?? "", /kg:reindex-vectors/);
+		assert.ok(await appData.proposals.get("hitl:a"), "the proposal was saved once; a retry is not needed");
+		index.clearFailures();
+		const rebuilt = await storage.rebuildIndex();
+		assert.equal(rebuilt.proposals, 1);
+		assert.deepEqual(index.ids(INDEX), ["hitl:a"], "reindex adds the missing entry");
+	});
+
+	it("an index failure on delete still deletes the proposal; search later removes the entry", async () => {
+		await storage.save(proposal("hitl:a"));
+		index.failNext(INDEX, "delete", "chroma down");
+
+		await quietly(() => storage.delete(["hitl:a"]));
+
+		assert.equal(await storage.get("hitl:a"), null, "the review decision is kept");
+		assert.deepEqual(index.ids(INDEX), ["hitl:a"], "the entry is left behind");
+		index.clearFailures();
+		assert.deepEqual(await storage.search("anything", 5), []);
+		assert.deepEqual(index.ids(INDEX), [], "search deleted it");
+	});
+
+	it("clearIndex (admin wipe of the proposal index) reports an index failure as PROPOSAL_INDEX_SYNC_FAILED", async () => {
+		index.clearProposalIndex = async () => {
+			throw new Error("chroma down");
+		};
+		await assert.rejects(storage.clearIndex(), (error: Error & { status?: number; code?: string; expose?: boolean }) => {
 			assert.equal(error.status, 503);
 			assert.equal(error.code, "PROPOSAL_INDEX_SYNC_FAILED");
 			assert.equal(error.expose, true);
 			assert.match(error.message, /chroma down/);
-			assert.match(error.message, /kg:reindex-vectors/);
 			return true;
 		});
-		assert.ok(await appData.proposals.get("hitl:a"), "the proposal itself was saved");
 	});
 
 	it("delete and clear remove proposals from both places", async () => {
@@ -95,6 +137,32 @@ describe("ProposalStorage", () => {
 		assert.deepEqual(cleared.clearedCollections, [INDEX]);
 		assert.equal((await storage.list({ limit: 0 })).total, 0);
 		assert.deepEqual(index.ids(INDEX), []);
+	});
+
+	it("rebuildIndex writes the index in batches of 100", async () => {
+		for (let number = 0; number < 250; number += 1) {
+			await appData.proposals.save(proposal(`hitl:p${String(number).padStart(3, "0")}`));
+		}
+		const batchSizes: number[] = [];
+		const upsert = index.upsertProposalIndex.bind(index);
+		index.upsertProposalIndex = async (entries) => {
+			batchSizes.push(entries.length);
+			await upsert(entries);
+		};
+
+		assert.equal((await storage.rebuildIndex()).proposals, 250);
+		assert.deepEqual(batchSizes, [100, 100, 50]);
+		assert.equal(index.ids(INDEX).length, 250);
+	});
+
+	it("rebuildIndex without fresh keeps the index and only writes", async () => {
+		await appData.proposals.save(proposal("hitl:a"));
+		await index.upsertProposalIndex([{ id: "hitl:stale", document: "stale" }]);
+
+		const result = await storage.rebuildIndex({ fresh: false });
+
+		assert.deepEqual(result.clearedCollections, []);
+		assert.deepEqual(index.ids(INDEX).sort(), ["hitl:a", "hitl:stale"]);
 	});
 
 	it("rebuildIndex re-creates the index from the pending proposals alone", async () => {

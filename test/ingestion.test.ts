@@ -183,7 +183,7 @@ describe("ingestion context", () => {
 		});
 		await hitlFor(pendingContextService).ingestText({ text: "Sales Journey Flow contains apple stage", source: "test" });
 		assert.equal(queries[0]?.query, "Sales Journey Flow contains apple stage", "Pending HITL context should query with input text.");
-		assert.equal(queries[0]?.topK, 2, "Pending HITL context should reuse ingestion context topK.");
+		assert.equal(queries[0]?.topK, 2 * 4, "Pending HITL context should reuse ingestion context topK (the index is asked for four times as many, to skip stale entries).");
 		assert.ok(pendingContextExtractionRequest?.systemPrompt.includes("Pending HITL context"), "Ingestion prompt should include pending HITL context.");
 		assert.ok(pendingContextExtractionRequest?.systemPrompt.includes("[node:sales_journey_flow] Sales Journey Flow"), "Pending HITL context should expose pending node IDs for reuse.");
 	});

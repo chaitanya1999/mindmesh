@@ -69,13 +69,15 @@ README: Proposal Storage, Configuration (`appData`).
 HitlService / IngestionService / HybridRagService / AdminService / MCP resources
   -> ProposalStorage                               src/core/proposals/proposalStorage.ts (the one gate for proposals)
        save() / delete() / clear()                 AppDataStore.proposals first, then the proposal index; index failure ->
-                                                   proposalIndexError() (503 PROPOSAL_INDEX_SYNC_FAILED, expose)
+                                                   syncIndexOrWarn(): stderr warning, receipt.indexWarning (never an error)
        get() / list() / listNotes()                AppDataStore.proposals
-       search(query, topK, { scope })              SearchStore.queryProposalIndex() ids -> proposals.getMany(), pending only,
-                                                   matchesScope()
-       clearIndex() / rebuildIndex()               admin wipe of vectors / admin reindex and kg:reindex-vectors
+       search(query, topK, { scope })              SearchStore.queryProposalIndex(topK x 4) ids -> proposals.getMany(); ids
+                                                   with no row deleted from the index; pending only, matchesScope()
+       clearIndex() / rebuildIndex({ fresh })      admin wipe of vectors (proposalIndexError(), 503) / admin reindex and
+                                                   kg:reindex-vectors (batches of 100)
        document text                               proposalDocument() in src/core/proposals/proposalDocument.ts
-  -> SqliteAppDataStore                            src/adapters/sqlite/sqliteAppDataStore.ts (WAL, busy timeout, migrate on open)
+  -> createAppDataStore(config, { baseDir })       src/adapters/sqlite/providerFactory.ts (relative path against PROJECT_ROOT)
+  -> SqliteAppDataStore                            src/adapters/sqlite/sqliteAppDataStore.ts (busy timeout, WAL, migrate on open)
        migrate(db, MIGRATIONS)                     src/adapters/sqlite/migrations.ts (PRAGMA user_version, BEGIN IMMEDIATE)
        SqliteProposals                             src/adapters/sqlite/proposals.ts (proposals table, row <-> Proposal)
   -> ChromaVectorStore upsert/delete/query/clearProposalIndex()   the hitlCollection
