@@ -149,7 +149,7 @@ Neo4j database: neo4j   (set graph.neo4j.database for a named database)
 Chroma: http://localhost:8000
 ```
 
-`npm run chroma:start` starts a local Chroma server with data in `./data/chroma` (requires the Python `chroma` CLI). Local data lives under the gitignored `data/` folder: `data/chroma` for Chroma and `data/appdata/mindmesh.db` for the app data store (created on first start; set by `appData.sqlite.path`). If you used Chroma's old `./chroma_data` folder, move its content to `./data/chroma`, or start empty and run `npm run kg:reindex-vectors`.
+Start a local Chroma server with the Python CLI (`pip install chromadb`) from the repository root: `chroma run` keeps its data in `./chroma` (gitignored; `--path <folder>` picks another folder). There is no npm script for it: inside npm scripts, `chroma` resolves to the CLI of the `chromadb` npm package, which on Windows runs only on ARM64. The app data store keeps its SQLite file in the gitignored `data/` folder, `data/appdata/mindmesh.db` by default (created on first start; set by `appData.sqlite.path`).
 
 Create a local POC config and graph schema if needed (`config.json`, `config.replacements.json`, and `schema/graphSchema.json` are gitignored, so a fresh clone only has the examples):
 

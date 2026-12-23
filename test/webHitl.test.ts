@@ -73,6 +73,27 @@ describe("GET /api/hitl/notes", () => {
 	});
 });
 
+describe("Ask with unverified knowledge", () => {
+	it("adds pending proposals to the answer prompt only when asked to", async () => {
+		const id = await propose("NODE_CREATE|crew_screen|Crew Screen|screen|Where crews are assigned||");
+		const askPrompt = async (body: object): Promise<string> => {
+			services.llmProvider.requests.length = 0;
+			services.llmProvider.nextResponse = "answer";
+			assert.equal((await http.post("/api/ask", { text: "Where are crews assigned?", ...body })).status, 200);
+			return services.llmProvider.requests.map((request) => `${request.systemPrompt}\n${request.prompt}`).join("\n");
+		};
+
+		const verifiedOnly = await askPrompt({});
+		const withProposals = await askPrompt({ includeUnverifiedKnowledge: true });
+
+		assert.ok(!verifiedOnly.includes("Unverified knowledge context"), "off by default");
+		assert.ok(withProposals.includes("Unverified knowledge context"));
+		assert.ok(withProposals.includes(`Note id: ${id}`), "the proposal found through the index and read from the app data store");
+		assert.ok(withProposals.includes("NODE_CREATE|crew_screen|Crew Screen|screen|Where crews are assigned||"), "its records");
+		assert.ok(withProposals.includes("Suggested by: author"));
+	});
+});
+
 describe("POST /api/hitl/notes/:id/approve", () => {
 	it("applies the proposal, indexes vectors, and removes the note", async () => {
 		const id = await propose("NODE_CREATE|a_screen|A Screen|screen|||", "NODE_CREATE|b_api|B API|api|||", "RELATION_CREATE|a_screen|b_api|uses||||");
