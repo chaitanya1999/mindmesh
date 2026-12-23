@@ -4,11 +4,11 @@ Where things live in the code. One entry per recurring pathway: entry points, ca
 
 ## Composition Root and Tests
 
-- `src/bootstrap/createMindMesh.ts` (composition root): `createMindMesh(config, overrides)` (async) creates the configured adapters (`src/adapters/*/providerFactory.ts`), builds `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once and passes the stores into them. Core never imports adapters (`test/layers.test.ts`; diagram in `docs/architecture.md`). Used by `src/apps/api/server.ts` (`createApp(services)`), `src/apps/mcp/server.ts` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask/reindex CLIs. `isMainModule()` (`src/shared/process.ts`) starts a module only when run directly.
-- Contracts: `src/core/contracts/` (`stores.ts` `GraphStore` / `SearchStore` / `ProposalStore`, `providers.ts` `LlmProvider` / `EmbeddingProvider`, `records.ts` node, relation, payload and proposal types, `scope.ts` scope rules). Every adapter class and the in-memory graph store declare `implements`; `test/contracts.typecheck.ts` (compile time only) also checks that each fits its contract, signatures included.
+- `src/bootstrap/createMindMesh.ts` (composition root): `createMindMesh(config, overrides)` (async) creates the configured adapters (`src/adapters/*/providerFactory.ts`), creates the app data store (override `appDataStore`) and one `ProposalStorage` over it and the vector store, builds `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once and passes the stores into them; `close()` closes the graph and app data stores. Core never imports adapters (`test/layers.test.ts`; diagram in `docs/architecture.md`). Used by `src/apps/api/server.ts` (`createApp(services)`), `src/apps/mcp/server.ts` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask/reindex CLIs. `isMainModule()` (`src/shared/process.ts`) starts a module only when run directly.
+- Contracts: `src/core/contracts/` (`stores.ts` `GraphStore` / `SearchStore` (= `VectorStore`; graph index and proposal index), `appData.ts` `AppDataStore` / `ProposalRepository`, `providers.ts` `LlmProvider` / `EmbeddingProvider`, `records.ts` node, relation, payload and proposal types, `scope.ts` scope rules). Every adapter class and the in-memory graph store declare `implements`; `test/contracts.typecheck.ts` (compile time only) also checks that each fits its contract, signatures included.
 - Capabilities: stores declare optional features in `capabilities` (`GraphStoreCapabilities`, `SearchStoreCapabilities` in `stores.ts`); `src/core/capabilities.ts` `storeCapabilities()` (declared and methods present) and `requireCapability()` (501). Used by `createMindMesh()` (`services.capabilities`), `GraphReadService` (`searchRelations`, `findPaths`, `queryCypher`), `AdminService` (`overview`, `vectorMatch`), `createMcpServer()` (registers `search_relations`, `find_paths`, `query_cypher` and builds the instructions' tool list), and the admin UI (`AdminQueryConsole`, `AdminOverview` read `overview.capabilities`). Tests: `test/capabilities.test.ts`.
-- Generic helpers: `src/shared/` (`text.ts` `toSnakeCase()`, also used by the browser bundle; `files.ts` `writeFileAtomic()`; `process.ts` `isMainModule()`; `modules.ts` `importOptional()`; `httpError.ts` `httpError()`, an error with the HTTP status the API answers with). No imports from the project.
-- Tests: `test/*.test.ts` (`npm test`). `test/helpers/testServices.ts` builds services over `test/helpers/memoryStores.ts` (in-memory graph store; real `ChromaVectorStore` on a fake Chroma client with `failNext()`), a scripted LLM, and a temp schema. `test/helpers/fakeServices.ts` builds single services over hand-written fake stores (`ingestionWith()`, `hitlFor()`, `asTextLlm()`, `createServicePrompts()`), for tests of one service path. Both load the repository's `prompts/` files (`TEST_PROMPT_PATHS`), never the local `config.json`. `test/writeGate.test.ts` enforces the write gate.
+- Generic helpers: `src/shared/` (`text.ts` `toSnakeCase()`, also used by the browser bundle, and `previewText()`; `files.ts` `writeFileAtomic()`; `process.ts` `isMainModule()`; `modules.ts` `importOptional()`; `httpError.ts` `httpError()`, an error with the HTTP status the API answers with). No imports from the project.
+- Tests: `test/*.test.ts` (`npm test`). `test/helpers/testServices.ts` builds services over `test/helpers/memoryStores.ts` (in-memory graph store; real `ChromaVectorStore` on a fake Chroma client with `failNext()`), the real `SqliteAppDataStore` on `:memory:` (`reset()` empties it), a scripted LLM, and a temp schema. `test/helpers/fakeServices.ts` builds single services over hand-written fake stores (`ingestionWith()`, `hitlFor()`, `asTextLlm()`, `createServicePrompts()`, `memoryProposals()` (SQLite `:memory:` over `quietProposalIndex()`)), for tests of one service path. Both load the repository's `prompts/` files (`TEST_PROMPT_PATHS`), never the local `config.json`. `test/writeGate.test.ts` enforces both write gates (graph and proposals).
 
 ## Ingestion
 
@@ -20,14 +20,14 @@ Entry points: `src/apps/cli/ingest.ts`, `POST /api/ingest` in `src/apps/api/serv
 HitlService.ingestText()                           src/core/proposals/hitlService.ts
   -> IngestionService.ingestText({ submit })       src/core/ingestion/ingestionService.ts
        -> retrieveExistingContext()                Chroma queryNodes + Neo4j expandFromNodes
-            -> retrievePendingHitlContext()        pending notes, parsed as unverified context
+            -> retrievePendingHitlContext()        ProposalStorage.search() + recent listNotes(), parsed as unverified context
        -> buildExtractionPrompt()                  src/core/prompts/promptRegistry.ts
        -> extractGraphWithRawResponse()            extractGraph() (src/core/llm/llmRequests.ts): LlmProvider.generateText()
                                                    (src/adapters/llm/*Provider.js), then parseGraphExtraction()
        -> prepareExtraction()                      reconcileExtractionWithPendingHitl() + normalizeGraphPayload()
                                                    + resolveGraphPayload() (src/core/ingestion/graphResolution.ts)
   -> HitlService.submit()                          reviewReasons() gate
-       -> storeProposal()                          ChromaVectorStore.upsertHitlNote()
+       -> storeProposal()                          ProposalStorage.save()
           or GraphWriteService.applyPayload()      src/core/graph/graphWriteService.ts: resolveGraphPayload() again,
                                                    Neo4jGraphStore.applyGraph() (one transaction), vector sync;
                                                    a sync failure is vectorSyncError() (503 VECTOR_SYNC_FAILED, expose)
@@ -38,7 +38,7 @@ Also: `src/core/ingestion/reviewSignals.ts` (signal counts, `reviewReasons()`), 
 
 ## HITL Review
 
-README: Web UI (HITL workspace), Chroma Schema (HITL notes).
+README: Web UI (HITL workspace), Proposal Storage.
 
 Entry points: `/hitl` UI, `/api/hitl/*` in `src/apps/api/hitlRoutes.ts` and `/api/nodes|relations` in `src/apps/api/graphRoutes.ts` (HTTP only); logic in `src/core/proposals/hitlService.ts`, with plain helpers beside it: `proposalViews.ts` (list items and summaries, `matchesProposalFilter()`, `changesTouchingNode()`, `nodeFields()` / `relationFields()`), `proposalPreview.ts` (`mergeHitlPayloadIntoGraph()`, `buildTriplets()`), `manualRecords.ts` (form fields -> records: `normalizeManualNode()` / `normalizeManualRelation()`, `requireString()`).
 
@@ -47,7 +47,7 @@ GET /api/hitl/notes, /api/hitl/notes/:id           HitlService.listProposals() /
 GET|POST /api/hitl/notes/:id/graph, /api/hitl/graph
   -> HitlService.previewProposal() / previewAll()  mergeHitlPayloadIntoGraph(): pendingHitl, pendingOperation, approved snapshot
 POST /api/hitl/notes/:id/approve                   HitlService.approve(): buildApprovalSchema() + normalizeGraphPayload()
-  -> GraphWriteService.applyPayload(), then mergeSchemaTypes() and deleteHitlNotes()
+  -> GraphWriteService.applyPayload(), then mergeSchemaTypes() and ProposalStorage.delete()
 DELETE /api/hitl/notes/:id                         HitlService.reject()
 /api/nodes, /api/relations (main page)             HitlService.propose*() -> proposeRecords() (formatGraphRecords + graph check)
 /api/hitl/nodes, /api/hitl/relations               HitlService.editNode() / editRelation() / delete*(): GraphWriteService.write*/delete*,
@@ -61,6 +61,29 @@ Frontend:
 - `lib/hitlProposal.js`: client-side proposal parser and counts. Keep it consistent with `src/core/ingestion/recordSyntax.ts` (the server now also returns `records`, so this parser can be retired).
 - Draft editing of proposal text from graph/detail edits: pipeline helpers in `src/apps/web/app.js`.
 
+## Proposal Storage (App Data Store)
+
+README: Proposal Storage, Configuration (`appData`).
+
+```text
+HitlService / IngestionService / HybridRagService / AdminService / MCP resources
+  -> ProposalStorage                               src/core/proposals/proposalStorage.ts (the one gate for proposals)
+       save() / delete() / clear()                 AppDataStore.proposals first, then the proposal index; index failure ->
+                                                   proposalIndexError() (503 PROPOSAL_INDEX_SYNC_FAILED, expose)
+       get() / list() / listNotes()                AppDataStore.proposals
+       search(query, topK, { scope })              SearchStore.queryProposalIndex() ids -> proposals.getMany(), pending only,
+                                                   matchesScope()
+       clearIndex() / rebuildIndex()               admin wipe of vectors / admin reindex and kg:reindex-vectors
+       document text                               proposalDocument() in src/core/proposals/proposalDocument.ts
+  -> SqliteAppDataStore                            src/adapters/sqlite/sqliteAppDataStore.ts (WAL, busy timeout, migrate on open)
+       migrate(db, MIGRATIONS)                     src/adapters/sqlite/migrations.ts (PRAGMA user_version, BEGIN IMMEDIATE)
+       SqliteProposals                             src/adapters/sqlite/proposals.ts (proposals table, row <-> Proposal)
+  -> ChromaVectorStore upsert/delete/query/clearProposalIndex()   the hitlCollection
+```
+
+- A new area (users, spaces): a file beside `proposals.ts`, a new step at the end of `MIGRATIONS`, a member on `AppDataStore` (`src/core/contracts/appData.ts`).
+- Tests: `test/appDataStore.test.ts` (the SQLite store and migrations), `test/proposalStorage.test.ts` (the gate over SQLite and the Chroma index), `test/writeGate.test.ts`.
+
 ## HITL Regeneration
 
 README: HITL Regeneration.
@@ -70,7 +93,7 @@ Web:  POST /api/hitl/notes/:id/regenerate  -> HitlService.regenerate()
       PUT  /api/hitl/notes/:id/reviewer-notes -> HitlService.saveReviewerNotes()
 MCP:  get_regenerate_prompt / submit_regeneration in src/apps/mcp/tools/ingestTools.ts
 Both: IngestionService.buildHitlRegenerationPrompt() -> retrieveExistingContext({ excludeNoteIds })
-      HitlService.storeRegeneration() -> prepareExtraction() -> ChromaVectorStore.upsertHitlNote()
+      HitlService.storeRegeneration() -> prepareExtraction() -> ProposalStorage.save()
 Prompt section: formatReviewerRevision() in src/core/prompts/promptRegistry.ts
 Short refs: HitlService.resolveRef(); UI hitlShortRef() in lib/hitlProposal.js
 ```
@@ -85,7 +108,7 @@ Entry points: `src/apps/cli/ask.ts`, `POST /api/ask`, MCP `search_context` (retr
 HybridRagService.answer()                          src/core/rag/hybridRagService.ts
   (MCP uses retrieveContext(): same retrieval, no LLM)
   -> ChromaVectorStore.queryNodes() -> Neo4jGraphStore.expandFromNodes()
-  -> optional queryHitlNotes() for unverified context
+  -> optional ProposalStorage.search(query, topK, { scope }) for unverified context
   -> formatGraphContext()                          src/core/rag/graphContext.ts
   -> generateAnswer() (src/core/llm/llmRequests.ts) system prompt: buildAnswerSystemPrompt() (promptRegistry.ts),
                                                    project guidance from the schema file per question
@@ -111,7 +134,7 @@ README: Graph Schema (Scope).
 - Switches (config `scope.nodes` / `scope.relations`): `setScopeSettings()` in `createMindMesh()`, `scopeEnabled(kind)` / `getScopeSettings()` in `contracts/scope.ts`; consulted by `recordScope()` (`graphPayload.ts`), `scopeFilterEntries()`, `renderScopeSections()` (`promptRegistry.ts`), `formatFieldGuidance()` (`graphSchema.ts`), `normalizeManualNode/Relation` (`manualRecords.ts`) + `editNode/editRelation` (`hitlService.ts`), the MCP argument objects (`scopeArguments()` in `src/apps/mcp/toolSupport.ts`), and `withGraphSchema()` (`scopeSettings` for the UI; `nodeScopeDimensions` / `relationScopeDimensions` are `null` when off in `app.js`). Tests: `test/scopeRelationsOff.test.ts`, `test/scopeOff.test.ts`.
 - Records and validation: scope column in `extractCustomGraph()` / `formatGraphRecords()` (`recordSyntax.ts`), `scope` violations in `normalizeGraphPayload()` (`graphPayload.ts`); client parser `lib/hitlProposal.js`; draft writers `pipelineNodeLine()` / `pipelineRelationLine()` in `app.js`.
 - Signals in `resolveGraphPayload(payload, graphStore, { scope })` (`graphResolution.ts`): per-dimension scope change of an existing node, and records touching nodes outside the ingest scope (`outsideScope()`); the ingest scope reaches it through `IngestionService.prepareExtraction({ scope })`. Form edits: `HitlService.requireValidScope()`.
-- Storage: `Neo4jGraphStore` (`formatNode`/`formatRelationship`, `scopeCondition()` in `expandFromNodes` and `searchNodes`, per-dimension merge `mergedScope()` / `scopeParameters()` in `applyGraph`; the helpers are in `src/adapters/neo4j/neo4jRecords.ts`); `ChromaVectorStore` (`scopeMetadata()`, `staleScopeFlags()` in `upsertGraphIndex`, `scopeWhere()`, `combineWhere()`; `queryHitlNotes()` filters the HITL note `scope` text with `matchesScope()`; the test fake merges metadata on upsert like Chroma); `MemoryGraphStore.inScope()` and `mergeScope()` in tests. Field guidance lists the dimensions (`formatPropertyGuidance()` in `graphSchema.ts`); the schema's scope `guidance` lines render into `{{SCOPE_GUIDANCE}}` through `formatScopeGuidance()` (`graphSchema.ts`), called by `loadPrompts()` / `buildExtractionPrompt()` (`promptRegistry.ts`).
+- Storage: `Neo4jGraphStore` (`formatNode`/`formatRelationship`, `scopeCondition()` in `expandFromNodes` and `searchNodes`, per-dimension merge `mergedScope()` / `scopeParameters()` in `applyGraph`; the helpers are in `src/adapters/neo4j/neo4jRecords.ts`); `ChromaVectorStore` (`scopeMetadata()`, `staleScopeFlags()` in `upsertGraphIndex`, `scopeWhere()`, `combineWhere()`; the test fake merges metadata on upsert like Chroma); `ProposalStorage.search()` filters proposals by their ingest `scope` with `matchesScope()`; `MemoryGraphStore.inScope()` and `mergeScope()` in tests. Field guidance lists the dimensions (`formatPropertyGuidance()` in `graphSchema.ts`); the schema's scope `guidance` lines render into `{{SCOPE_GUIDANCE}}` through `formatScopeGuidance()` (`graphSchema.ts`), called by `loadPrompts()` / `buildExtractionPrompt()` (`promptRegistry.ts`).
 - Ingest scope: `IngestionService.ingestText({ scope })` -> `formatIngestScope()` (`{{INGEST_SCOPE}}`, `promptRegistry.ts`) and `prepareExtraction({ scope })`; retrieval is not filtered; `HitlService.submit/storeProposal({ scope })`; regeneration reads `note.scope`.
 - Read filters: `HybridRagService.scopeFilter()`, `GraphReadService.scopeFilter()`; MCP `scopeArgument()` (one string per dimension) -> `scopeFilter` / `ingestScope` in `scopeArguments()` (`src/apps/mcp/toolSupport.ts`); `test/mcpSmokeTest.ts` builds a blank scope object from the tool schema.
 - UI: `components/common/ScopePicker.js` (one select per dimension, in `ChatPanel`, state `workspaceScope` in `app.js`), `components/common/ScopeField.js` (toggle rows per dimension, in `NodeForm`, `RelationForm`), `components/hitl/HitlReviewChecklist.js`, scope chips in `HitlProposalSummary.js`, tooltip rows in `NeoVisGraphPreview.js`.
@@ -127,16 +150,16 @@ README: Neo4j Schema (Identity and uniqueness, Write behavior), Commands (reinde
 - Rename guard: `normalizeManualNode()` (`manualRecords.ts`) and `isNameLocked` in `components/entity/NodeForm.js`.
 - Relation re-id on edit: `HitlService.editRelation()` -> `GraphWriteService.writeRelation(relation, { replaceId })` -> `Neo4jGraphStore.upsertRelation()` (one transaction).
 - Vector documents: `nodeDocument()` / `relationDocument()` / `upsertGraphIndex()` in `src/adapters/chroma/chromaVectorStore.ts`.
-- Reindex: `src/apps/cli/reindexVectors.ts` and the admin panel -> `GraphWriteService.reindexVectors()` (`fresh` -> `ChromaVectorStore.clearGraphIndex()`); repair of missing/orphan vectors: `GraphWriteService.repairVectorIndex()`; graph wipe: `GraphWriteService.wipeGraph()` (`Neo4jGraphStore.deleteAllKnowledge()` + `clearGraphIndex()`); full Chroma wipe: `src/apps/cli/clearChroma.ts` over `createChromaMaintenanceStore()` (Chroma settings only; default: `ChromaVectorStore.deleteCollections()` of the three configured collections; `--reset` / `--delete-databases`: the Chroma-only `ChromaVectorStore.resetServer()` / `deleteOtherDatabases()`, outside the contracts).
+- Reindex: `src/apps/cli/reindexVectors.ts` and the admin panel -> `GraphWriteService.reindexVectors()` (`fresh` -> `ChromaVectorStore.clearGraphIndex()`), then `ProposalStorage.rebuildIndex()`; repair of missing/orphan vectors: `GraphWriteService.repairVectorIndex()`; graph wipe: `GraphWriteService.wipeGraph()` (`Neo4jGraphStore.deleteAllKnowledge()` + `clearGraphIndex()`); full Chroma wipe: `src/apps/cli/clearChroma.ts` over `createChromaMaintenanceStore()` (Chroma settings only; default: `ChromaVectorStore.deleteCollections()` of the three configured collections; `--reset` / `--delete-databases`: the Chroma-only `ChromaVectorStore.resetServer()` / `deleteOtherDatabases()`, outside the contracts).
 
 ## Providers
 
 README: Provider Interfaces, Commands (provider configs).
 
-- Factories (async; each `import()`s only the configured provider): `src/adapters/llm/providerFactory.ts`, `src/adapters/embedding/providerFactory.ts`, `src/adapters/neo4j/providerFactory.ts`, `src/adapters/chroma/providerFactory.ts`. Providers that need an optional npm package (`neo4j-driver`, `chromadb`, `@google/genai`) load through `importOptional()` in `src/shared/modules.ts` (missing package -> install hint). Test: `test/lazyDrivers.test.ts` (child process with those packages blocked).
+- Factories (async; each `import()`s only the configured provider): `src/adapters/llm/providerFactory.ts`, `src/adapters/embedding/providerFactory.ts`, `src/adapters/neo4j/providerFactory.ts`, `src/adapters/chroma/providerFactory.ts`, `src/adapters/sqlite/providerFactory.ts` (`createAppDataStore()`; `node:sqlite` is built in). Providers that need an optional npm package (`neo4j-driver`, `chromadb`, `@google/genai`) load through `importOptional()` in `src/shared/modules.ts` (missing package -> install hint). Test: `test/lazyDrivers.test.ts` (child process with those packages blocked).
 - LLM: `src/adapters/llm/geminiProvider.ts`, `ollamaProvider.ts`, `customHttpProvider.ts` (relay bridge), `hubChatProvider.ts`. Test: `test/llmProviders.test.ts` (hub and Ollama message building).
 - Embedding: `src/adapters/embedding/geminiEmbeddingProvider.ts`, `hubEmbeddingProvider.ts`; `chroma` uses Chroma's default embedder.
-- Stores: `src/adapters/neo4j/neo4jGraphStore.ts` (record conversion and scope Cypher in `neo4jRecords.ts`), `src/adapters/chroma/chromaVectorStore.ts`. Test: `test/chromaProposals.test.ts` (proposal listing order over a fake collection).
+- Stores: `src/adapters/neo4j/neo4jGraphStore.ts` (record conversion and scope Cypher in `neo4jRecords.ts`), `src/adapters/chroma/chromaVectorStore.ts`, `src/adapters/sqlite/` (see Proposal Storage).
 - Requests and parsing for every LLM provider: `src/core/llm/llmRequests.ts` (`extractGraph()`, `generateAnswer()`); test `test/llmRequests.test.ts`.
 - Connection checks: `src/apps/cli/testConnections.ts` (`npm run kg:test-db`), `src/apps/cli/testLlm.ts` (`npm run kg:test-llm`); both call the provider factories directly.
 
@@ -175,7 +198,8 @@ README: Admin Panel.
                                                    ChromaVectorStore.listCollectionsWithCounts(), describeRuntime()
             consistency() / repairVectorIndex()    listIds() vs listIndexIds() -> GraphWriteService.repairVectorIndex()
             wipe(target) / reindexVectors()        GraphWriteService.wipeGraph() / clearGraphVectors() / reindexVectors(),
-                                                   HitlService.clearAllProposals()
+                                                   HitlService.clearAllProposals(), ProposalStorage.clearIndex() /
+                                                   rebuildIndex()
             backup()                               readEditableGraphSchema() + getGraphSnapshot() + HitlService.exportProposals()
             restore(backup)                        validateBackup() -> wipe("all") -> saveEditableGraphSchema() ->
                                                    GraphWriteService.restoreGraph() (Neo4jGraphStore.restoreGraph() +

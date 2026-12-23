@@ -32,7 +32,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 **Phase 2: features on the new base**
 
-5. App data store (SQLite), starting with proposals.
+5. App data store (SQLite), starting with proposals: first version done (proposals in SQLite); the follow-ups listed in the item remain.
 6. Full-text (BM25) search in hybrid retrieval.
 7. SQLite lite store.
 
@@ -139,7 +139,7 @@ pages/
 
 ---
 
-## App data store (SQLite), starting with proposals: **Planned**
+## App data store (SQLite), starting with proposals: **First version done** (branch `feature/app-data-store`, 2026-12-24; steps and checks in `activeContext.md`)
 
 **Goal.** One store for the data the app itself needs, separate from the knowledge: proposals first, later users, spaces and everything else the app keeps (owner, 2026-12-23). Today proposals live as Chroma documents parsed by section markers, with flat metadata. That is awkward for batches, provenance, history, and agent feedback, and proposals cannot be rebuilt if the collection is lost. Also the LLM's pipe text is the storage format: every read parses it again, and any change to the record syntax becomes a data migration (review finding B).
 
@@ -150,6 +150,8 @@ pages/
 **Tests.** A test file that calls the store directly (migrations from an empty and from an older database, list order and paging, filters, provenance links, delete) on a SQLite `:memory:` database, so it runs in `npm test` with no service and runs the real SQL. The existing web API and MCP tests switch their proposals from the fake Chroma client to SQLite `:memory:` in `createTestServices()`, so they cover the new store too. Written with the store, as part of its done-when; the harness of Store contract tests and test revamp can be reused for it.
 
 **Steps.** The contract and the SQLite store with its migrations and tests; migrate existing proposals from Chroma; switch `HitlService` (web and MCP go through it); backup and restore; pending-proposal embeddings rebuilt by `kg:reindex-vectors`; README, codeMap, core.md.
+
+**First version (2026-12-24).** Done: the contract, the SQLite store with migrations, `ProposalStorage` as the one gate (SQLite first, then the Chroma proposal index), backup and restore, the index rebuilt by `kg:reindex-vectors` and the admin reindex, `data/appdata` and `data/chroma`, docs. Owner decisions for it (2026-12-23): the body stays the pipe text (structured records are the next step of this item, with the HITL editor); no migration of existing Chroma proposals (the owner had none worth keeping; old entries are skipped); approved and rejected proposals are still deleted (provenance below decides whether to keep them). Still open: structured records (review finding B), and the list below.
 
 **What a real store enables (decide which to build with it).**
 

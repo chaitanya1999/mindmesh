@@ -6,6 +6,9 @@ __pycache__/
 node_modules/
 package-lock.json
 /chroma/
+# Local data: data/appdata (the SQLite app data store) and data/chroma (npm run chroma:start).
+/data/
+# Chroma's folder before data/chroma; kept ignored so an old copy is never committed.
 chroma_data/
 *.log
 npm-debug.log*

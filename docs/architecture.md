@@ -25,7 +25,8 @@ How the code under `src/` is layered and which files import which. For what each
         │                           ▼                         ▼
         │      ┌──────────────────── src/core  "what it does" ─────────────────────────────────┐
         │      │  proposals/ HitlService     ingestion/ IngestionService   rag/ HybridRagService │
-        │      │  graph/ GraphReadService, GraphWriteService (the only path for writes)         │
+        │      │  graph/ GraphReadService, GraphWriteService (the only path for graph writes)   │
+        │      │  proposals/ ProposalStorage (the only path for proposal reads and writes)      │
         │      │  schema/  prompts/  admin/  jobs/  logging/  config.ts                         │
         │      │  never imports an adapter: it calls the stores and the LLM it was given        │
         │      │  reads local files: config.json, schema/graphSchema.json, prompts/*.md         │
@@ -34,13 +35,14 @@ How the code under `src/` is layered and which files import which. For what each
         ▼                                     ▼ (graphStore.getNode(), llm.generate(), …)
 ┌──────────────────────────── src/adapters  "how it talks out" ──────────────────────────────┐
 │  neo4j/       graph store         ──►  Neo4j        (source of truth)                      │
-│  chroma/      vector store        ──►  ChromaDB     (vectors + HITL proposals today)       │
+│  chroma/      vector store        ──►  ChromaDB     (derived vectors: graph + proposals)   │
 │  embedding/   embedding provider  ──►  Gemini / OpenAI-compatible embedding endpoint       │
 │  llm/         LLM provider        ──►  Gemini / Ollama / OpenAI-compatible endpoint        │
-│  sqlite/      (planned)           ──►  SQLite: app data, then the lite store               │
+│  sqlite/      app data store      ──►  SQLite       (HITL proposals; later the lite store) │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 
-src/shared  "small generic tools": toSnakeCase(), writeFileAtomic(), isMainModule(), importOptional(), httpError().
+src/shared  "small generic tools": toSnakeCase(), previewText(), writeFileAtomic(), isMainModule(), importOptional(),
+            httpError().
             Every layer, including the browser bundle, may import it; it imports nothing from the project.
 ```
 
@@ -64,7 +66,7 @@ Notes:
 
 ## File dependencies
 
-Arrows point from the importing file to the imported one. Dotted arrows are imports of `contracts/scope.ts` and `schema/graphSchema.ts`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19; updated 2026-12-22.
+Arrows point from the importing file to the imported one. Dotted arrows are imports of `contracts/scope.ts` and `schema/graphSchema.ts`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19; updated 2026-12-24.
 
 ```mermaid
 flowchart TB
@@ -123,6 +125,8 @@ flowchart TB
       views["proposalViews.ts"]
       preview["proposalPreview.ts"]
       manual["manualRecords.ts"]
+      propStore["proposalStorage.ts"]
+      propDoc["proposalDocument.ts"]
     end
     subgraph ING["ingestion/"]
       ingSvc["ingestionService.ts"]
@@ -151,7 +155,7 @@ flowchart TB
     end
     subgraph CONTRACTS["contracts/"]
       scope["scope.ts"]
-      contractTypes["records.ts, stores.ts,<br/>providers.ts (types only)"]
+      contractTypes["records.ts, stores.ts, appData.ts,<br/>providers.ts (types only)"]
     end
     prompts["prompts/promptRegistry.ts"]
     llmReq["llm/llmRequests.ts"]
@@ -171,6 +175,12 @@ flowchart TB
     subgraph CHR["chroma/"]
       chrFactory["providerFactory.ts"]
       chrStore["chromaVectorStore.ts"]
+    end
+    subgraph SQL["sqlite/"]
+      sqlFactory["providerFactory.ts"]
+      sqlStore["sqliteAppDataStore.ts"]
+      sqlMig["migrations.ts"]
+      sqlProps["proposals.ts"]
     end
     subgraph EMB["embedding/"]
       embFactory["providerFactory.ts"]
@@ -198,6 +208,7 @@ flowchart TB
   %% ---------- external systems ----------
   neo4jDb[(Neo4j)]
   chromaDb[(ChromaDB)]
+  sqliteDb[(SQLite file)]
   geminiApi[[Gemini API]]
   ollamaApi[[Ollama]]
   httpApi[[OpenAI-compatible endpoint]]
@@ -296,6 +307,8 @@ flowchart TB
   caps -.-> contractTypes
   mindmesh --> neoFactory
   mindmesh --> chrFactory
+  mindmesh --> sqlFactory
+  mindmesh --> propStore
   mindmesh --> llmFactory
 
   %% core internals
@@ -310,6 +323,10 @@ flowchart TB
   hitl --> views
   hitl --> preview
   hitl --> manual
+  hitl --> sharedText
+  hitl -->|types| propStore
+  propStore --> propDoc
+  propStore -.-> scope
   views -.-> scope
   preview --> identity
   preview -.-> scope
@@ -337,6 +354,10 @@ flowchart TB
   ragSvc --> llmReq
   ragSvc --> logger
   ragSvc --> prompts
+  ragSvc --> propDoc
+  ragSvc --> sharedText
+  ragSvc -->|types| propStore
+  ingSvc -->|types| propStore
   ragSvc -.-> schema
   ragSvc -.-> scope
   readSvc --> sharedText
@@ -380,6 +401,11 @@ flowchart TB
   chrFactory --> embFactory
   chrStore -.->|domain helper| scope
   chrStore ==> chromaDb
+  chrStore --> sharedText
+  sqlFactory -->|"import()"| sqlStore
+  sqlStore --> sqlMig
+  sqlStore --> sqlProps
+  sqlStore ==> sqliteDb
   embFactory -->|"import()"| embGemini
   embFactory -->|"import()"| embHub
   embFactory --> sharedMods
@@ -402,4 +428,5 @@ Notes on the graph:
 - `apiServer --> preview` and `apiHitlRoutes --> preview` are a single helper import (`buildTriplets`); the API uses the HITL service itself through the services from `createMindMesh()`. `routeSupport.ts` imports only the `MindMesh` type from bootstrap (not drawn).
 - `graphReadService.ts` and `graphSchema.ts` imported `graphPayload.ts` only for `toSnakeCase()`; since it moved to `shared/text.ts`, the record parser is used only by ingestion, proposals and the LLM adapters.
 - `ingestion/recordSyntax.ts` (the pipe text) imports only the record types from `graphPayload.ts` (normalization), so normalization never depends on the text format. `graph/graphIdentity.ts` is the one place relation ids and node names are derived. `ingestion/propertyConstraints.ts` is used only by tests so far (README Constraint Validation).
+- `proposals/proposalStorage.ts` is the only core file that holds the app data store; `HitlService`, `IngestionService` and `HybridRagService` receive it from the composition root (type imports only). `sqlite/` uses Node's built-in `node:sqlite`, so its factory needs no optional package.
 - `ingestion/reviewSignals.ts` imports nothing from the project; `jobs/kgJobsService.ts` only `llm/llmRequests.ts`.

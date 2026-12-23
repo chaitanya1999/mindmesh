@@ -18,13 +18,14 @@ Not implemented (do not assume they exist): scheduled/CRON jobs, knowledge synth
 - MCP: the agent does the reasoning; MindMesh returns context and prompts and stores the results through the same proposal/apply path.
 - Web UI: Express APIs + Preact frontend on `/`, `/hitl`, `/schema`, `/jobs`, `/admin`.
 
-Stack: Node.js ES modules in TypeScript (run by type stripping, checked by `tsc`; the Preact frontend stays JavaScript), Express, Preact (NeoVis graph renderer), Neo4j 5.23+ (tested on Community 5.26 and Enterprise 2026.04), ChromaDB, pluggable LLM and embedding providers, MCP over stdio.
+Stack: Node.js ES modules in TypeScript (run by type stripping, checked by `tsc`; the Preact frontend stays JavaScript), Express, Preact (NeoVis graph renderer), Neo4j 5.23+ (tested on Community 5.26 and Enterprise 2026.04), ChromaDB, SQLite (`node:sqlite`), pluggable LLM and embedding providers, MCP over stdio.
 
 ## Hard Rules
 
 - Every graph write goes through HITL approval, a direct reviewer edit, or `auto` mode. No silent mutations. The only exception is maintenance (wipe, reindex, vector repair), and only from the password-protected admin panel (audit log; wipes also need password re-entry and a confirmation word) or the CLIs; it still goes through `GraphWriteService` / `HitlService`, except `kg:clear-chroma`, which drops Chroma collections through the Chroma store alone so it works when other settings are broken.
 - `auto` mode applies only clean creates and updates. Schema violations, `AMBIGUITY:` / `CONTRADICTION:` signals, and any delete force a HITL proposal; web ingest and MCP share one rule (`reviewReasons()`).
-- Neo4j is the source of truth. Chroma node/relation vectors are derived and rebuildable (`npm run kg:reindex-vectors`); HITL proposals live only in Chroma and are not rebuildable.
+- Neo4j is the source of truth for knowledge; the app data store (SQLite, `AppDataStore`) is the source of truth for app data (HITL proposals today, users and spaces later). Chroma holds only derived vectors, rebuildable by `npm run kg:reindex-vectors`: node/relation vectors from Neo4j, the proposal index from the app data store. Embeddings never go into the app data store. Proposals are the only data that cannot be rebuilt; the admin backup carries them.
+- All proposal reads and writes go through `ProposalStorage`: the app data store first, then the proposal index (`test/writeGate.test.ts` enforces it). App data schema changes are new numbered steps at the end of `MIGRATIONS`; never edit a step that has shipped.
 - Keep graph writes and vector indexing in sync; index what Neo4j stored, not what was sent. All graph writes go through `GraphWriteService`; nothing else calls store write methods (`test/writeGate.test.ts` enforces it).
 - Ids are canonical and shared by Neo4j and Chroma: `node:<name>`, `rel:<hash of source:relation:target>`, unique in Neo4j. Never rename an existing node's `name`; recompute a relation's id when its type or endpoints change. A node type's `namePrefix` is enforced only for new nodes, so existing names stay valid.
 - Record `metadata` holds HITL review signals (`AMBIGUITY:` / `CONTRADICTION:`) and exists only in proposals. Never persist it to the graph.
