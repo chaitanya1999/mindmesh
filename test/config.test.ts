@@ -4,7 +4,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
-import { applyPlaceholders, readReplacementsFile } from "../src/core/config.ts";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { PROJECT_ROOT, applyPlaceholders, readReplacementsFile } from "../src/core/config.ts";
 
 describe("applyPlaceholders", () => {
 	it("replaces placeholders in parsed values and keeps special characters and types", () => {
@@ -63,5 +65,15 @@ describe("readReplacementsFile", () => {
 
 	it("allows a missing file", () => {
 		assert.equal(Object.keys(readReplacementsFile(path.join(replacementsDir, "missing.json"))).length, 0, "A missing replacements file is allowed.");
+	});
+});
+
+// PROJECT_ROOT is two folders up from src/core/config.ts (docs/knownIssues.md). Moving config.ts to another depth
+// would point config.json and the app data store at the wrong folder; this test fails instead.
+describe("PROJECT_ROOT", () => {
+	it("is the repository root", () => {
+		const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+		assert.equal(PROJECT_ROOT, repositoryRoot);
+		assert.ok(existsSync(path.join(PROJECT_ROOT, "package.json")), "package.json sits in PROJECT_ROOT");
 	});
 });

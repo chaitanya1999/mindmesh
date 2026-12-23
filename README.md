@@ -82,7 +82,7 @@ The code under `src/` has three layers, plus the code that wires them together a
 
 `test/layers.test.ts` enforces which layer may import which.
 
-Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer diagram and a file-level import graph.
+Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer diagram and a file-level import graph; `docs/knownIssues.md` lists the known limitations accepted for now.
 
 - `src/core/config.ts`: central config loader. Reads repo-root `config.json`, applies optional `{{KEY}}` placeholders from `config.replacements.json` or caller-supplied replacements, and returns the parsed runtime config.
 - `src/apps/cli/readInput.ts`: shared CLI argument parser for `--file`, `--interactive`, `--provider`, `--scope`, and positional text.
@@ -1139,7 +1139,7 @@ To add a provider, create the adapter and update the relevant `providerFactory.t
 
 ## Agent Notes
 
-- This is a POC, not a hardened service. Only the app data store has schema migrations (Neo4j and Chroma need none), and there is no delete/update reconciliation for removed facts. `npm test` covers the web API, MCP tools and services over in-memory stores; the database and LLM smoke tests need the real services.
+- This is a POC, not a hardened service. Only the app data store has schema migrations (Neo4j and Chroma need none), and there is no delete/update reconciliation for removed facts. `npm test` covers the web API, MCP tools and services over in-memory stores; the database and LLM smoke tests need the real services. Known limitations accepted for now are listed in `docs/knownIssues.md`.
 - `config.json` may contain local placeholders or local secrets. Inspect `config.example.json` for shape, and keep real replacement values in local-only `config.replacements.json` or another private source.
 - Prompt behavior is part of the application contract. Update prompt files and README together when changing extraction or answer semantics.
 - Chroma retrieval depends on its configured embedding implementation. If you switch embedding providers or dimensions, run `npm run kg:reindex-vectors` to rebuild the node and relation collections and the proposal index. With different dimensions, delete the collections first (`npm run kg:clear-chroma -- --yes`); the proposals stay in the app data store.
