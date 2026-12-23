@@ -1,9 +1,10 @@
+import { previewText } from "../../shared/text.ts";
 import { formatGraphContext } from "./graphContext.ts";
 import type { LoggingConfig } from "../contracts/config.ts";
 import type { DebugLogger, LlmProvider } from "../contracts/providers.ts";
-import type { GraphNode, GraphRelation } from "../contracts/records.ts";
+import type { GraphNode, GraphRelation, ProposalHit } from "../contracts/records.ts";
 import type { ScopeInput } from "../contracts/scope.ts";
-import type { GraphStore, IndexHit, ProposalHit, VectorStore } from "../contracts/stores.ts";
+import type { GraphStore, IndexHit, VectorStore } from "../contracts/stores.ts";
 import type { Prompts } from "../prompts/promptRegistry.ts";
 import { createDebugLogger } from "../logging/debugLogger.ts";
 import { loadGraphSchema } from "../schema/graphSchema.ts";
@@ -11,7 +12,7 @@ import { normalizeScopeFilter } from "../contracts/scope.ts";
 import { buildAnswerSystemPrompt } from "../prompts/promptRegistry.ts";
 import { generateAnswer } from "../llm/llmRequests.ts";
 import { proposalDocument } from "../proposals/proposalDocument.ts";
-import { ProposalStorage } from "../proposals/proposalStorage.ts";
+import type { ProposalStorage } from "../proposals/proposalStorage.ts";
 
 export interface MemoryMessage {
 	role: "user" | "assistant";
@@ -126,11 +127,6 @@ function buildAnswerPrompt({ context, conversation, query, unverifiedContext = "
 	].filter(Boolean).join("\n\n");
 }
 
-function previewText(value: unknown, maxLength = 180): string {
-	const text = String(value ?? "").replace(/\s+/g, " ").trim();
-	return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
-}
-
 function logAsk(debugLogger: DebugLogger, message: string): void {
 	console.log(message);
 	debugLogger.log(message);
@@ -174,7 +170,7 @@ export class HybridRagService {
 		llmProvider,
 		graphStore,
 		vectorStore,
-		proposals = null,
+		proposals,
 		prompts,
 		topK = 5,
 		depth = 1,
@@ -186,8 +182,7 @@ export class HybridRagService {
 		llmProvider: LlmProvider | null;
 		graphStore: GraphStore;
 		vectorStore: VectorStore;
-		// Built from the vector store when not given (tests with fake stores).
-		proposals?: ProposalStorage | null;
+		proposals: ProposalStorage;
 		prompts: Prompts;
 		topK?: number;
 		depth?: number;
@@ -199,7 +194,7 @@ export class HybridRagService {
 		this.llmProvider = llmProvider;
 		this.graphStore = graphStore;
 		this.vectorStore = vectorStore;
-		this.proposals = proposals ?? new ProposalStorage({ store: vectorStore });
+		this.proposals = proposals;
 		this.prompts = prompts;
 		this.topK = topK;
 		this.depth = depth;
@@ -301,7 +296,7 @@ export class HybridRagService {
 			const conversation = formatConversationHistory(memoryMessages);
 			
 			logAsk(debugLogger, `[ask] Started answer flow${source ? ` from ${source}` : ""}.`);
-			logAsk(debugLogger, `[ask] Query: ${previewText(query)}`);
+			logAsk(debugLogger, `[ask] Query: ${previewText(query, 180)}`);
 			if (sessionId) {
 				logAsk(debugLogger, `[ask] Session: ${sessionId}`);
 			}

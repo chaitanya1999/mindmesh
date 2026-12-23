@@ -326,7 +326,7 @@ describe("admin maintenance", () => {
 		it("replaces schema, graph, vectors and proposals with the backup", async () => {
 			const backup = await backedUpState();
 			const before = await graphState();
-			const [proposalBefore] = await services.vectorStore.listHitlNotes({ status: "pending", limit: 0 });
+			const [proposalBefore] = await services.proposalStorage.listNotes({ status: "pending", limit: 0 });
 			// Changes after the backup, which the restore must undo.
 			services.reset();
 			await seedGraph({ nodes: [node("later_screen", "screen")] });
@@ -340,7 +340,7 @@ describe("admin maintenance", () => {
 			assert.deepEqual(await graphState(), before, "same fields, scopes and timestamps");
 			assert.ok(services.readSchema().nodeTypes.some((type) => type.name === "flow"));
 			assert.equal((await http.get("/api/admin/consistency")).body.inSync, true, "vectors indexed from the restored graph");
-			const proposals = await services.vectorStore.listHitlNotes({ status: "pending", limit: 0 });
+			const proposals = await services.proposalStorage.listNotes({ status: "pending", limit: 0 });
 			assert.equal(proposals.length, 1);
 			for (const field of ["id", "userName", "source", "createdAt", "userInput", "llmResponse", "reviewerNotes"] as const) {
 				assert.equal(proposals[0]?.[field], proposalBefore?.[field], field);
@@ -375,7 +375,7 @@ describe("admin maintenance", () => {
 			}
 			assert.deepEqual(await graphState(), before);
 			assert.deepEqual(services.readSchema(), schemaBefore);
-			assert.equal((await services.vectorStore.listHitlNotes({ status: "pending", limit: 0 })).length, 1);
+			assert.equal((await services.proposalStorage.listNotes({ status: "pending", limit: 0 })).length, 1);
 		});
 	});
 

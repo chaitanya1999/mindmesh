@@ -21,11 +21,15 @@ async function main() {
 
 	try {
 		const result = await services.graphWriteService.reindexVectors({ fresh, limit: parseLimit(argv) });
+		// The proposal index is always rebuilt whole, from the app data store.
+		const proposalIndex = await services.proposalStorage.rebuildIndex();
 
-		console.log(fresh ? "Cleared and reindexed graph vectors." : "Reindexed graph vectors.");
+		console.log(fresh ? "Cleared and reindexed graph vectors and the proposal index." : "Reindexed graph vectors and rebuilt the proposal index.");
 		console.log(JSON.stringify({
 			...describeRuntime(config),
 			...result,
+			clearedCollections: [...result.clearedCollections, ...proposalIndex.clearedCollections],
+			proposals: proposalIndex.proposals,
 		}, null, 2));
 	} finally {
 		await services.close();

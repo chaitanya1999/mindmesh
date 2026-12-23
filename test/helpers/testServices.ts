@@ -1,4 +1,4 @@
-// Builds MindMesh with in-memory stores, a scripted LLM, and a temp schema file, and starts the web app on a
+// Builds MindMesh with in-memory stores (proposals in SQLite :memory:), a scripted LLM, and a temp schema file, and starts the web app on a
 // random port. One set of services per test file; call reset() in beforeEach.
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -14,6 +14,7 @@ import type { GraphSchemaFile, SchemaTypeEntry } from "../../src/core/schema/gra
 import type { TextRequest } from "../../src/core/contracts/providers.ts";
 import { hashPassword } from "../../src/core/admin/adminAuth.ts";
 import { createMindMesh } from "../../src/bootstrap/createMindMesh.ts";
+import { SqliteAppDataStore } from "../../src/adapters/sqlite/sqliteAppDataStore.ts";
 import { MemoryGraphStore, createMemoryVectorStore } from "./memoryStores.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -92,6 +93,7 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 
 	const graphStore = new MemoryGraphStore();
 	const vectorStore = createMemoryVectorStore();
+	const appDataStore = new SqliteAppDataStore(":memory:");
 	if (graphCapabilities) {
 		graphStore.capabilities = graphCapabilities;
 	}
@@ -99,13 +101,14 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 		Object.assign(vectorStore, { capabilities: vectorCapabilities });
 	}
 	const llmProvider = createScriptedLlm();
-	const services = await createMindMesh(config, { graphStore, vectorStore, llmProvider });
+	const services = await createMindMesh(config, { graphStore, vectorStore, appDataStore, llmProvider });
 
 	return {
 		...services,
 		// The concrete test doubles, with their test helpers (seed, failNext, requests, ...).
 		graphStore,
 		vectorStore,
+		appDataStore,
 		llmProvider,
 		schemaPath,
 		directory,
@@ -113,12 +116,14 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 		reset(): void {
 			graphStore.reset();
 			vectorStore.reset();
+			appDataStore.db.exec("DELETE FROM proposals");
 			llmProvider.nextResponse = records();
 			llmProvider.requests.length = 0;
 			services.ingestionService.ingestion.mode = mode;
 			writeSchema();
 		},
 		cleanUp(): void {
+			void appDataStore.close();
 			fs.rmSync(directory, { recursive: true, force: true });
 		},
 	};

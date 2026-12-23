@@ -12,6 +12,8 @@ import { HybridRagService } from "../core/rag/hybridRagService.ts";
 import { setScopeSettings } from "../core/contracts/scope.ts";
 import { storeCapabilities } from "../core/capabilities.ts";
 import { createVectorStore } from "../adapters/chroma/providerFactory.ts";
+import { createAppDataStore } from "../adapters/sqlite/providerFactory.ts";
+import type { AppDataStore } from "../core/contracts/appData.ts";
 import type { MindMeshConfig } from "../core/contracts/config.ts";
 import type { LlmProvider } from "../core/contracts/providers.ts";
 import type { GraphStore, VectorStore } from "../core/contracts/stores.ts";
@@ -27,6 +29,7 @@ export interface MindMeshOverrides {
 	llmProvider?: LlmProvider | null;
 	graphStore?: GraphStore;
 	vectorStore?: VectorStore;
+	appDataStore?: AppDataStore;
 }
 
 // Composition root: the one place that knows both the engine (src/core) and the adapters (src/adapters). It
@@ -46,7 +49,8 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 	const graphStore = overrides.graphStore ?? await createGraphStore(config);
 	const vectorStore = overrides.vectorStore ?? await createVectorStore(config);
 	const graphWriteService = new GraphWriteService({ graphStore, vectorStore });
-	const proposalStorage = new ProposalStorage({ store: vectorStore });
+	const appDataStore = overrides.appDataStore ?? await createAppDataStore(config);
+	const proposalStorage = new ProposalStorage({ appData: appDataStore, index: vectorStore });
 	const graphReadService = new GraphReadService({ graphStore, vectorStore, schemaConfig: config });
 
 	const ingestionService = new IngestionService({
@@ -98,6 +102,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 		llmProvider,
 		graphStore,
 		vectorStore,
+		appDataStore,
 		// Optional features the configured stores support (src/core/capabilities.ts).
 		capabilities: storeCapabilities(graphStore, vectorStore),
 		graphReadService,
@@ -111,6 +116,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 		async close(): Promise<void> {
 			await graphStore.close?.();
 			await vectorStore.close?.();
+			await appDataStore.close();
 		},
 	};
 }

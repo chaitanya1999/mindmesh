@@ -12,6 +12,8 @@ import { formatGraphRecords } from "../../src/core/ingestion/recordSyntax.ts";
 import { IngestionService } from "../../src/core/ingestion/ingestionService.ts";
 import { loadPrompts, type Prompts } from "../../src/core/prompts/promptRegistry.ts";
 import { HitlService, type PendingProposal } from "../../src/core/proposals/hitlService.ts";
+import { ProposalStorage, type ProposalIndex } from "../../src/core/proposals/proposalStorage.ts";
+import { SqliteAppDataStore } from "../../src/adapters/sqlite/sqliteAppDataStore.ts";
 import { TEST_PROMPT_PATHS } from "./testServices.ts";
 
 // The schema the record tests normalize against.
@@ -68,12 +70,34 @@ export function storedFrom(graph: { nodes?: GraphNode[]; relations?: GraphRelati
 	return { nodes: graph.nodes ?? [], relations: graph.relations ?? [], deletedNodeIds: [], deletedRelationIds: [] };
 }
 
-// IngestionService over fake stores that implement only what each test reaches.
-export function ingestionWith({ graphStore, vectorStore, ...options }: Omit<ConstructorParameters<typeof IngestionService>[0], "graphStore" | "vectorStore"> & {
+// A proposal index that indexes nothing and finds nothing; a test that needs hits passes its own methods.
+export function quietProposalIndex(overrides: Partial<ProposalIndex> = {}): ProposalIndex {
+	return {
+		async upsertProposalIndex() {},
+		async deleteProposalIndex() {},
+		async queryProposalIndex() {
+			return [];
+		},
+		async clearProposalIndex() {
+			return [];
+		},
+		...overrides,
+	};
+}
+
+// Proposals in an in-memory SQLite app data store, over a quiet (or the given) proposal index.
+export function memoryProposals(index: Partial<ProposalIndex> = {}): ProposalStorage {
+	return new ProposalStorage({ appData: new SqliteAppDataStore(":memory:"), index: quietProposalIndex(index) });
+}
+
+// IngestionService over fake stores that implement only what each test reaches. Proposals go to an in-memory
+// SQLite store unless the test passes its own.
+export function ingestionWith({ graphStore, vectorStore, proposals, ...options }: Omit<ConstructorParameters<typeof IngestionService>[0], "graphStore" | "vectorStore" | "proposals"> & {
 	graphStore: Partial<GraphStore>;
 	vectorStore: Partial<VectorStore>;
+	proposals?: ProposalStorage;
 }): IngestionService {
-	return new IngestionService({ ...options, graphStore: graphStore as GraphStore, vectorStore: vectorStore as VectorStore });
+	return new IngestionService({ ...options, graphStore: graphStore as GraphStore, vectorStore: vectorStore as VectorStore, proposals: proposals ?? memoryProposals() });
 }
 
 // HitlService around a bare IngestionService, for tests that build the ingestion service with fake stores.
@@ -127,7 +151,3 @@ export function asTextLlm(fake: FakeModel): LlmProvider {
 	};
 }
 
-// A fake proposal store write that records the note.
-export function storedProposal(note: { id: string; llmResponse: string; createdAt: string }) {
-	return { id: note.id, collection: "test", document: note.llmResponse, metadata: { createdAt: note.createdAt } };
-}

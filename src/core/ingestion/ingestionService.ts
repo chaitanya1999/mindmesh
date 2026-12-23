@@ -9,14 +9,14 @@ import type { GraphStore, IndexHit, VectorStore } from "../contracts/stores.ts";
 import type { Prompts } from "../prompts/promptRegistry.ts";
 import type { GraphSchema } from "../schema/graphSchema.ts";
 import { extractGraph } from "../llm/llmRequests.ts";
-import { toSnakeCase } from "../../shared/text.ts";
+import { previewText, toSnakeCase } from "../../shared/text.ts";
 import { resolveGraphPayload } from "./graphResolution.ts";
 import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.ts";
 import { buildExtractionPrompt } from "../prompts/promptRegistry.ts";
 import { formatExtractionGraphContext } from "../rag/graphContext.ts";
 import { loadGraphSchema } from "../schema/graphSchema.ts";
 import { formatScope, normalizeScopeFilter } from "../contracts/scope.ts";
-import { ProposalStorage } from "../proposals/proposalStorage.ts";
+import type { ProposalStorage } from "../proposals/proposalStorage.ts";
 
 // Records of pending proposals, each tagged with the proposal it came from.
 type Pending<Record> = Record & { hitlNoteId: string };
@@ -52,11 +52,6 @@ export interface PreparedSubmission {
 
 function emptyPendingHitl(): PendingHitlContext {
 	return { notes: [], graph: { nodes: [], relations: [] }, nodeDeletes: [], relationDeletes: [], context: "", warnings: [] };
-}
-
-function previewText(value: unknown, maxLength = 180): string {
-	const text = String(value ?? "").replace(/\s+/g, " ").trim();
-	return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
 }
 
 function normalizeIngestionMode(value: unknown): "auto" | "hitl" {
@@ -230,12 +225,11 @@ export class IngestionService {
 	logging: LoggingConfig | null;
 	ingestion: { mode: "auto" | "hitl"; hitlDefaultUserName: string; contextEnabled: boolean; contextTopK: number; contextDepth: number };
 
-	constructor({ llmProvider, graphStore, vectorStore, proposals = null, prompts, logging = null, ingestion = {} }: {
+	constructor({ llmProvider, graphStore, vectorStore, proposals, prompts, logging = null, ingestion = {} }: {
 		llmProvider: LlmProvider | null;
 		graphStore: GraphStore;
 		vectorStore: VectorStore;
-		// Built from the vector store when not given (tests with fake stores).
-		proposals?: ProposalStorage | null;
+		proposals: ProposalStorage;
 		prompts: Prompts;
 		logging?: LoggingConfig | null;
 		ingestion?: IngestionConfig;
@@ -243,7 +237,7 @@ export class IngestionService {
 		this.llmProvider = llmProvider;
 		this.graphStore = graphStore;
 		this.vectorStore = vectorStore;
-		this.proposals = proposals ?? new ProposalStorage({ store: vectorStore });
+		this.proposals = proposals;
 		this.prompts = prompts;
 		this.logging = logging;
 		this.ingestion = {
@@ -436,7 +430,7 @@ export class IngestionService {
 
 		try {
 			logStep(debugLogger, `[ingest] Started ingestion flow${source ? ` from ${source}` : ""}.`);
-			logStep(debugLogger, `[ingest] Input preview: ${previewText(text)}`);
+			logStep(debugLogger, `[ingest] Input preview: ${previewText(text, 180)}`);
 			logStep(
 				debugLogger,
 				`[ingest] Context settings: enabled=${this.ingestion.contextEnabled}, topK=${this.ingestion.contextTopK}, depth=${this.ingestion.contextDepth}`,

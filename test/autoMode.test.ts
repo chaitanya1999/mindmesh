@@ -2,9 +2,9 @@
 // HITL proposal (reviewReasons()).
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import type { GraphPayload, Proposal } from "../src/core/contracts/records.ts";
+import type { GraphPayload } from "../src/core/contracts/records.ts";
 import type { Prompts } from "../src/core/prompts/promptRegistry.ts";
-import { asTextLlm, createServicePrompts, hitlFor, ingestionWith, pendingOf, storedFrom, storedProposal, type FakeGraph } from "./helpers/fakeServices.ts";
+import { asTextLlm, createServicePrompts, hitlFor, ingestionWith, memoryProposals, pendingOf, storedFrom, type FakeGraph } from "./helpers/fakeServices.ts";
 
 let prompts: Prompts;
 let cleanUp: () => Promise<void>;
@@ -13,11 +13,13 @@ before(async () => {
 });
 after(() => cleanUp());
 
-// An auto-mode ingestion whose model returns `extraction`; `calls` records what reached the proposal store and
-// the graph.
+// An auto-mode ingestion whose model returns `extraction`; `calls.applied` records what reached the graph, and
+// storedNote() reads the proposal stored instead, if any.
 function autoModeService(extraction: FakeGraph, existingNodeIds: string[] = []) {
-	const calls = { stored: null as Proposal | null, applied: null as GraphPayload | null };
+	const calls = { applied: null as GraphPayload | null };
+	const proposals = memoryProposals();
 	const autoService = ingestionWith({
+		proposals,
 		llmProvider: asTextLlm({
 			async extractGraph() {
 				return structuredClone(extraction);
@@ -40,15 +42,12 @@ function autoModeService(extraction: FakeGraph, existingNodeIds: string[] = []) 
 				return [];
 			},
 			async upsertGraphIndex() {},
-			async upsertHitlNote(note) {
-				calls.stored = note;
-				return storedProposal(note);
-			},
 		},
 		prompts,
 		ingestion: { mode: "auto", contextEnabled: true, contextTopK: 1, contextDepth: 1 },
 	});
-	return { autoService, calls };
+	const storedNote = async () => (await proposals.listNotes({ limit: 0 }))[0] ?? null;
+	return { autoService, calls, storedNote };
 }
 
 describe("auto mode", () => {
@@ -63,7 +62,7 @@ describe("auto mode", () => {
 		const autoDeleteResult = pendingOf(await hitlFor(deletes.autoService).ingestText({ text: "Apply graph mutations.", source: "test" }));
 		assert.equal(autoDeleteResult.status, "pending_hitl", "Auto mode must send a payload with deletes to HITL.");
 		assert.ok(autoDeleteResult.reviewReasons.some((reason) => reason.includes("node delete")) && autoDeleteResult.reviewReasons.some((reason) => reason.includes("relation delete")), "Auto-mode review reasons should name the deletes.");
-		assert.ok(deletes.calls.stored?.llmResponse.includes("NODE_DELETE|old_screen"), "The forced proposal should keep the delete records.");
+		assert.ok((await deletes.storedNote())?.llmResponse.includes("NODE_DELETE|old_screen"), "The forced proposal should keep the delete records.");
 		assert.equal(deletes.calls.applied, null, "Auto mode must not touch the graph when deletes are present.");
 	});
 
@@ -102,7 +101,7 @@ describe("auto mode", () => {
 			relations: [{ sourceName: "xyz_screen", targetName: "permit_api", relation: "uses", operation: "create" }],
 		}, ["node:xyz_screen", "node:permit_api"]);
 		const cleanUpdateAutoResult = await hitlFor(cleanUpdateAuto.autoService).ingestText({ text: "XYZ screen uses the permit API.", source: "test" });
-		assert.ok(!("hitlNote" in cleanUpdateAutoResult) && cleanUpdateAuto.calls.stored === null, "Auto mode should apply clean creates and updates.");
+		assert.ok(!("hitlNote" in cleanUpdateAutoResult) && (await cleanUpdateAuto.storedNote()) === null, "Auto mode should apply clean creates and updates.");
 		assert.ok(cleanUpdateAuto.calls.applied?.nodes?.[0]?.id === "node:xyz_screen" && cleanUpdateAuto.calls.applied?.relations?.length === 1, "Clean auto-mode updates should reach the graph.");
 	});
 
@@ -116,7 +115,7 @@ describe("auto mode", () => {
 		assert.equal(forcedHitlResult.status, "pending_hitl", "Schema violations should force HITL even when ingestion mode is auto.");
 		assert.ok(forcedHitlResult.schemaViolations.length >= 2, "Forced HITL result should expose schema violations.");
 		assert.ok(forcedHitlResult.schemaSuggestions.nodeTypes.some((entry) => entry.name === "hallucinated_widget"), "Unknown node type should be captured as a schema suggestion.");
-		assert.ok(forced.calls.stored?.llmResponse.includes("hallucinated_widget"), "Forced HITL should store the violating payload for review.");
+		assert.ok((await forced.storedNote())?.llmResponse.includes("hallucinated_widget"), "Forced HITL should store the violating payload for review.");
 		assert.equal(forced.calls.applied, null, "Forced HITL should not apply graph mutations.");
 	});
 });

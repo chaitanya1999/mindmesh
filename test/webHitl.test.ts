@@ -58,6 +58,19 @@ describe("GET /api/hitl/notes", () => {
 		}
 		assert.match(detail.llmResponse, /NODE_CREATE\|a_screen/);
 	});
+
+	it("gives each proposal one-line previews of its input and its records, cut at 240 characters", async () => {
+		await propose(`NODE_CREATE|a_screen|A|screen|${"long description ".repeat(20)}||`);
+
+		const [note] = (await http.get("/api/hitl/notes")).body.notes;
+
+		assert.equal(note.inputPreview.length, 240);
+		assert.ok(note.inputPreview.startsWith("input for NODE_CREATE|a_screen|A|screen|long description long"));
+		assert.ok(note.inputPreview.endsWith("..."));
+		assert.equal(note.llmPreview.length, 240);
+		assert.ok(note.llmPreview.startsWith("<start#$#$> NODE_CREATE|a_screen|A|screen|long description"), "line breaks become spaces");
+		assert.ok(note.llmPreview.endsWith("..."));
+	});
 });
 
 describe("POST /api/hitl/notes/:id/approve", () => {

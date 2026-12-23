@@ -114,12 +114,10 @@ export interface Proposal {
 	schemaSuggestionCount?: number;
 	ambiguityCount?: number;
 	contradictionCount?: number;
-	// Filled in when a proposal is read back: the stored document, short previews, and the raw store metadata.
-	document?: string;
-	inputPreview?: string;
-	llmPreview?: string;
-	metadata?: Record<string, unknown>;
 }
+
+// A proposal found by meaning, with its distance to the query.
+export type ProposalHit = Proposal & { distance?: number | null };
 
 export interface ProposalPage {
 	notes: Proposal[];

@@ -122,6 +122,8 @@ export function describeRuntime(config: Partial<MindMeshConfig>): Record<string,
 		chromaTenant: config.vector?.chroma?.tenant,
 		chromaDatabase: config.vector?.chroma?.database,
 		chromaHitlCollection: config.vector?.chroma?.hitlCollection,
+		appDataProvider: config.appData?.provider,
+		appDataPath: config.appData?.sqlite?.path,
 		ingestMode: config.ingestion?.mode,
 		ingestContextEnabled: config.ingestion?.contextEnabled,
 		// What ingestion uses: its own setting, else the rag one (createMindMesh()), else the IngestionService default.

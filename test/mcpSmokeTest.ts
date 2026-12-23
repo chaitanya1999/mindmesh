@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { getConfig } from "../src/core/config.ts";
 import { createGraphStore } from "../src/adapters/neo4j/providerFactory.ts";
 import { createVectorStore } from "../src/adapters/chroma/providerFactory.ts";
+import { createAppDataStore } from "../src/adapters/sqlite/providerFactory.ts";
+import { ProposalStorage } from "../src/core/proposals/proposalStorage.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serverPath = path.join(__dirname, "..", "src", "apps", "mcp", "server.ts");
@@ -172,10 +174,11 @@ async function cleanUp() {
 	const config = getConfig();
 	const graphStore = await createGraphStore(config);
 	const vectorStore = await createVectorStore(config);
+	const appDataStore = await createAppDataStore(config);
 
 	try {
 		if (createdHitlNoteId) {
-			await vectorStore.deleteHitlNotes([createdHitlNoteId]);
+			await new ProposalStorage({ appData: appDataStore, index: vectorStore }).delete([createdHitlNoteId]);
 		}
 
 		const nodeIds = [`node:${SMOKE_SOURCE_NAME}`, `node:${SMOKE_TARGET_NAME}`];
@@ -191,6 +194,7 @@ async function cleanUp() {
 		console.log(`cleanup OK: removed smoke test nodes${createdHitlNoteId ? " and HITL proposal" : ""}.`);
 	} finally {
 		await graphStore.close();
+		await appDataStore.close();
 	}
 }
 
