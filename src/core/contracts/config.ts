@@ -111,10 +111,17 @@ export interface PromptsConfig {
 	jobNuggetSystemPath?: string;
 }
 
+// The app data store (proposals; later users and spaces). `path` is relative to the working directory, ":memory:" for tests.
+export interface AppDataConfig {
+	provider: string;
+	sqlite?: { path?: string };
+}
+
 export interface MindMeshConfig {
 	llm: LlmConfig;
 	graph: { provider: string; neo4j?: Neo4jConfig };
 	vector: { provider: string; chroma?: ChromaConfig };
+	appData: AppDataConfig;
 	embedding: EmbeddingConfig;
 	rag?: RagConfig;
 	ingestion?: IngestionConfig;

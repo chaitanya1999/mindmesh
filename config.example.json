@@ -52,6 +52,12 @@
 			"hitlCollection": "fleeting_notes_hitl"
 		}
 	},
+	"appData": {
+		"provider": "sqlite",
+		"sqlite": {
+			"path": "data/appdata/mindmesh.db"
+		}
+	},
 	"embedding": {
 		"provider": "gemini",
 		"gemini": {
