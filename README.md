@@ -97,6 +97,7 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/core/llm/llmRequests.ts`: builds the extraction and answer requests and parses the model's records; the LLM providers only send and return text.
 - `src/shared/`: generic helpers that import nothing from the project (snake case, atomic file writes, optional package imports, the run-directly check, errors carrying an HTTP status).
 - `tsconfig.json`: type checking only (`npm run typecheck`, strict); Node runs the `.ts` files directly.
+- `.npmrc`: `engine-strict`, so `npm install` refuses a Node.js older than `engines` in `package.json` (see Setup).
 - `src/core/proposals/hitlService.ts`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
 - `src/core/proposals/proposalStorage.ts`: the one gate for proposal reads and writes. Saves to the app data store, then the proposal index (an index failure is a warning); search by meaning, rebuild of the index. `proposalDocument.ts` is the text that gets embedded.
 - `src/core/proposals/proposalViews.ts`, `proposalPreview.ts`, `manualRecords.ts`: plain helpers of the HITL service: list items and filters, pending proposals merged over the approved graph for review, and form fields turned into records.
@@ -131,7 +132,7 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 
 ## Setup
 
-MindMesh needs Node.js 22.18 or newer (developed on Node 24). The backend and the tests are TypeScript (strict mode); the browser code under `src/apps/web` stays JavaScript. Node runs the `.ts` files directly by stripping the types, with no build step and no generated JavaScript, and `npm run typecheck` checks the types. Only TypeScript that Node can strip is used (no enums, namespaces or constructor parameter properties; `tsconfig.json` enforces it).
+MindMesh needs Node.js 22.18 or newer (developed on Node 24; the tests also pass on 22.18.0). Run `node --version` to check. It needs two features that are built into Node from that version on: running `.ts` files directly (type stripping) and SQLite (`node:sqlite`, for the app data store). Node 20 has neither and is out of support. `npm install` refuses an older Node (`EBADENGINE`, from `engines` in `package.json` and `engine-strict` in `.npmrc`); `npm run` and `node` do not check, and an older Node started on a `.ts` file fails with `ERR_UNKNOWN_FILE_EXTENSION` (`Unknown file extension ".ts"`). On Node 22, SQLite prints `ExperimentalWarning: SQLite is an experimental feature` on stderr once per process; it is harmless (stdout, which carries the MCP protocol, stays clean). Node 24 prints no warning. The backend and the tests are TypeScript (strict mode); the browser code under `src/apps/web` stays JavaScript. Node runs the `.ts` files directly by stripping the types, with no build step and no generated JavaScript, and `npm run typecheck` checks the types. Only TypeScript that Node can strip is used (no enums, namespaces or constructor parameter properties; `tsconfig.json` enforces it).
 
 Install dependencies from the repo root:
 

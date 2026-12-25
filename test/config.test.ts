@@ -77,3 +77,21 @@ describe("PROJECT_ROOT", () => {
 		assert.ok(existsSync(path.join(PROJECT_ROOT, "package.json")), "package.json sits in PROJECT_ROOT");
 	});
 });
+
+// The minimum Node.js version is stated in the README and enforced by npm install (engines + engine-strict).
+// MindMesh's own code cannot check it: a Node too old to strip types never loads a .ts file.
+describe("Node.js version requirement", () => {
+	it("package.json, .npmrc and the README agree, and this Node meets it", async () => {
+		const { engines } = JSON.parse(await fs.readFile(path.join(PROJECT_ROOT, "package.json"), "utf8"));
+		const minimum = /^>=(\d+)\.(\d+)\.0$/.exec(engines?.node ?? "");
+		assert.ok(minimum, `engines.node is ">=<major>.<minor>.0" (got ${engines?.node})`);
+		const [major, minor] = [Number(minimum[1]), Number(minimum[2])];
+
+		assert.match(await fs.readFile(path.join(PROJECT_ROOT, ".npmrc"), "utf8"), /^engine-strict=true$/m);
+		const readme = await fs.readFile(path.join(PROJECT_ROOT, "README.md"), "utf8");
+		assert.ok(readme.includes(`MindMesh needs Node.js ${major}.${minor} or newer`), "the README states the same minimum");
+
+		const [runningMajor = 0, runningMinor = 0] = process.versions.node.split(".").map(Number);
+		assert.ok(runningMajor > major || (runningMajor === major && runningMinor >= minor), `Node ${process.versions.node} is below ${major}.${minor}`);
+	});
+});
