@@ -387,7 +387,7 @@ Start the MCP server:
 npm run kg:mcp
 ```
 
-stdout carries the MCP protocol, so the server sends all of its console output to stderr.
+stdout carries the MCP protocol, so the server sends all of its console output to stderr: every console method, including `console.debug`, `dir` and `table`, which Node writes to stdout without going through `console.log`. Code that writes to `process.stdout` directly is not redirected.
 
 ### Connecting an agent
 

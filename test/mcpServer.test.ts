@@ -1,6 +1,9 @@
 // Characterization tests for the MCP tools, over the SDK's in-memory transport.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../src/apps/mcp/server.ts";
@@ -497,5 +500,31 @@ describe("MCP graph exploration", () => {
 		};
 
 		assert.match(await callToolError("query_cypher", { cypher: "CREATE (n) RETURN n" }), /read-only queries only/);
+	});
+});
+
+// stdout is the MCP connection over stdio (see routeConsoleToStderr()). Runs in a child process, so the test
+// runner's own console is untouched: every console method must write to stderr, and protocol writes to
+// process.stdout must still reach stdout.
+describe("MCP process console", () => {
+	it("sends every console method to stderr and leaves stdout to the protocol", () => {
+		const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+		const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
+			const { routeConsoleToStderr } = await import(${JSON.stringify(pathToFileURL(path.join(root, "src/apps/mcp/server.ts")).href)});
+			const held = console;
+			routeConsoleToStderr();
+			console.log("log"); console.info("info"); console.debug("debug"); console.warn("warn"); console.error("error");
+			console.dir({ dir: 1 }); console.dirxml("dirxml"); console.table([{ table: 1 }]); console.trace("trace");
+			console.group("group"); console.groupEnd(); console.count("count"); console.time("time"); console.timeLog("time");
+			console.timeEnd("time"); console.assert(false, "assert");
+			held.debug("held reference");
+			process.stdout.write('{"jsonrpc":"2.0"}\\n');
+		`], { cwd: root, encoding: "utf8" });
+
+		assert.equal(child.status, 0, child.stderr);
+		assert.equal(child.stdout, '{"jsonrpc":"2.0"}\n', "only the protocol write reaches stdout");
+		for (const marker of ["log", "info", "debug", "warn", "error", "dir: 1", "dirxml", "table", "Trace: trace", "group", "count: 1", "time:", "assert", "held reference"]) {
+			assert.ok(child.stderr.includes(marker), `${marker} goes to stderr`);
+		}
 	});
 });
