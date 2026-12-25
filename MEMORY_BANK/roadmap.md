@@ -38,7 +38,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 **Phase 3: by need**: Lower HITL friction, Agent skills, Sources as truth, UI revamp (with Frontend TypeScript), Users and roles. **Later, low priority**: Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: Edge ordering, Spaces.
 
-**Alongside, any time:** Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests).
+**Alongside, any time:** Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
 
 ---
 
@@ -186,6 +186,43 @@ pages/
 
 ---
 
+## Concurrency review: **Planned** (owner, 2026-12-25)
+
+**Why.** The app data store design review (2026-12-25) found races where two requests touch the same data: a late reviewer-notes save or regeneration could bring back a decided proposal (fixed: `update()` writes only while pending), and approve plus reject at the same time can both succeed (known issue, fixed by the claim design under Provenance above). The web server and the MCP server are separate processes, and two tabs, two reviewers or a reviewer and an agent can act at once, so the same patterns exist elsewhere. A quick check found:
+
+| # | Where | Pattern | What can happen | Likelihood |
+|---|---|---|---|---|
+| A | Direct node or relation edit in the UI | Read, then write later with no check | A reviewer's form holds an old description; saving it overwrites a newer approved change without notice (the same pattern as the proposal fix) | Medium, once several people review |
+| B | Two writes to the same node close together (approve, auto ingest, direct edit) | Neo4j, then the vector, per request | A writes Neo4j, B writes Neo4j, B writes its vector, A writes its vector: Neo4j holds B's text, the vector A's. The consistency check compares ids only, so it does not see it | Low; Reindex fixes it |
+| C | Admin restore, wipe or reindex while others work | No maintenance mode | An approve lands in the middle of a restore's wipe and rewrite; a write during a fresh reindex can be overwritten by the reindex's older read | Low, but silent |
+| D | Schema file: approve merging type suggestions while the schema editor saves, in the other process | Read, merge, write | The editor checks a hash (`SCHEMA_CHANGED`, 409); the merge does not. Safe inside one process (no `await` between read and write), but across the web and MCP processes one change can overwrite the other | Very low (milliseconds) |
+| E | Two ingests of overlapping text at once | Neither sees the other's pending proposal | Two proposals create the same node; the second approve becomes an update. Duplicates for the reviewer, nothing broken | Accepted (see the related known issue) |
+
+**Direction.**
+
+- Method, kept in `docs/` as the review's result: an access matrix (operations as rows; shared resources as columns: Neo4j node or relation, its vector, the proposal row, the proposal index entry, the schema file; R/W in the cells). Every pair of operations that writes the same column, or reads it and then writes it, is checked. A state diagram per entity with a status (proposal now; users and spaces later): every transition is a conditional write (`WHERE status = <from>`, core.md). A sequence diagram with parallel lifelines for each pair that needs explaining.
+- A: optimistic check on direct edits: the form sends the version it loaded (`updatedAt`), the graph write happens only if it is unchanged, else 409 (like `SCHEMA_CHANGED` and `PROPOSAL_NOT_PENDING`).
+- B: the vector write checks the text against what Neo4j holds now, or a content check in the admin consistency check, or accept it with Reindex as the fix.
+- C: a maintenance flag during restore, wipe and reindex that makes other writes fail with a clear message. It must be seen by both processes (a row in the app data store, not a variable in memory).
+- D: the merge checks the file hash like the editor, or the schema moves into the app data store.
+- Each finding is fixed, or recorded in `docs/knownIssues.md` with the owner's decision.
+
+**Open.** Which of A to D to fix before Users and roles; whether the matrix also covers the planned areas (users, spaces).
+
+---
+
+## Logging revamp: **Planned** (owner, 2026-12-25)
+
+**Why.** The owner does not like the current design. There are two mechanisms: `console.log` progress lines (`logStep()`; stderr only in the MCP process, through `routeConsoleToStderr()`), and a `DebugLogger` object that writes one trace file per request (`ingest-*.log`, `ask-*.log`, `ingest-regenerate-*.log`), created at the entry point and passed by hand through the services (115 references in 9 files on 2026-12-25). It is passed because each request has its own file: one shared logger instance could not tell which of two concurrent requests a line belongs to.
+
+**Direction.** One global `log` module that any code imports, with no logger parameters, and `AsyncLocalStorage` (Node's built-in `node:async_hooks`) for the request context: the route or MCP tool starts a context once (request id, scope, the trace file when `logging` enables that scope), and `log.debug()` / `log.info()` / `log.warn()` / `log.error()` anywhere below find the current request's trace through every `await`. Levels; output always to stderr (so the MCP stdout rule holds by design); structured lines with the request id; the per-request trace file kept for debugging prompts and LLM answers. The `console.log` progress lines and the `debugLogger` parameters go away. No logging package unless the module grows past what a small file does well.
+
+**Tests.** A test that two overlapping requests write to their own traces; a test that nothing reaches stdout (as for the MCP console today).
+
+**Open.** Whether the admin audit log (a JSONL file) moves onto the same module or stays separate; log rotation and retention.
+
+---
+
 ## Full-text (BM25) search in hybrid retrieval: **Planned**
 
 **Goal.** Retrieval is vector-only today (Chroma entry nodes; MCP `search_nodes` text mode is a `CONTAINS` scan). Embeddings match exact identifiers badly: Apex class and component API names (`AccountHelper`), field names, error codes. Since node name prefixes, ingest must find an existing `apex_…` node to reuse its name, so missing it creates a duplicate. Marked very important in `TODO.md`.
@@ -295,7 +332,7 @@ Parked by the owner on 2026-12-12 until the refactor is complete: the current co
 
 - No validation: a mistyped key is ignored, a missing key crashes deep inside a service.
 - No defaults (an earlier decision), so the file lists every provider block, used or not, with placeholder text as values (`"leave-empty-to-use-llm-key"`).
-- Misplaced or missing settings: the proposals collection (`hitlCollection`) is under `vector`; the port is an environment variable only and there is no listen address; retrieval settings are split between `rag` and `ingestion` (`contextTopK` falls back to `topK`); review settings are spread over `ingestion.mode` and `mcp.allowReviewDecisions`.
+- Misplaced or missing settings: the port is an environment variable only and there is no listen address; retrieval settings are split between `rag` and `ingestion` (`contextTopK` falls back to `topK`); review settings are spread over `ingestion.mode` and `mcp.allowReviewDecisions`.
 - The app writes its own config: `kg:admin:password` writes `admin.passwordHash` into the hand-edited `config.json`.
 - No `version`, so shape changes cannot be migrated.
 
