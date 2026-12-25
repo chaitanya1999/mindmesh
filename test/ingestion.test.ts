@@ -25,7 +25,7 @@ async function proposalsWithPendingSalesJourney(type: string): Promise<{ proposa
 			return [{ id: PENDING_ID, distance: 0.1 }];
 		},
 	});
-	await proposals.save({
+	await proposals.create({
 		id: PENDING_ID,
 		status: "pending",
 		userName: "Frontend User",

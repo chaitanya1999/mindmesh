@@ -24,7 +24,7 @@ const ALLOWED = new Map([
 
 // Proposal writes: the app data store's proposal methods (ProposalStorage has methods with the same names, so
 // only calls through an app data store count) and the search store's proposal index methods.
-const PROPOSAL_WRITE_CALL = /(?:[aA]ppData(?:Store)?\.proposals\.(save|delete|clear)|\.(upsertProposalIndex|deleteProposalIndex|clearProposalIndex))\(/g;
+const PROPOSAL_WRITE_CALL = /(?:[aA]ppData(?:Store)?\.proposals\.(create|createMany|update|delete|clear)|\.(upsertProposalIndex|deleteProposalIndex|clearProposalIndex))\(/g;
 
 const PROPOSAL_ALLOWED = new Map([
 	["src/core/proposals/proposalStorage.ts", "the gate itself"],
@@ -74,8 +74,14 @@ describe("proposal write gate", () => {
 	});
 
 	it("the pattern catches a direct write", () => {
-		const samples = ["await appData.proposals.save(note);", "this.appDataStore.proposals.delete(ids)", "await vectorStore.clearProposalIndex()"];
-		assert.deepEqual(samples.map((sample) => [...sample.matchAll(PROPOSAL_WRITE_CALL)].length), [1, 1, 1]);
-		assert.equal([..."await this.proposals.save(note);".matchAll(PROPOSAL_WRITE_CALL)].length, 0, "ProposalStorage's own save is the gate, not a direct write");
+		const samples = [
+			"await appData.proposals.create(note);",
+			"await appData.proposals.createMany(notes);",
+			"await appData.proposals.update(note);",
+			"this.appDataStore.proposals.delete(ids)",
+			"await vectorStore.clearProposalIndex()",
+		];
+		assert.deepEqual(samples.map((sample) => [...sample.matchAll(PROPOSAL_WRITE_CALL)].length), [1, 1, 1, 1, 1]);
+		assert.equal([..."await this.proposals.update(note);".matchAll(PROPOSAL_WRITE_CALL)].length, 0, "ProposalStorage's own methods are the gate, not a direct write");
 	});
 });

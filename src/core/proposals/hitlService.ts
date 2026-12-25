@@ -273,10 +273,11 @@ export class HitlService {
 		}));
 	}
 
-	// Admin restore: writes backed-up proposals with their ids, authors and review history. The list counts are
-	// recomputed from the text against the current (restored) schema; text that no longer parses keeps zeros.
+	// Admin restore: writes backed-up proposals with their ids, authors and review history, all of them or none.
+	// The list counts are recomputed from the text against the current (restored) schema; text that no longer
+	// parses keeps zeros.
 	async importProposals(proposals: Proposal[] = []): Promise<{ restoredProposals: number }> {
-		for (const proposal of proposals) {
+		const restored = proposals.map((proposal) => {
 			let counts: Partial<Proposal> = {};
 			try {
 				const { graphPayload } = this.parseRecords(proposal.llmResponse);
@@ -293,9 +294,10 @@ export class HitlService {
 			} catch {
 				// unparseable text is still restored; the reviewer sees the parse error when opening it
 			}
-			await this.proposals.save({ ...proposal, status: "pending", ...counts });
-		}
-		return { restoredProposals: proposals.length };
+			return { ...proposal, status: "pending", ...counts };
+		});
+		const { imported } = await this.proposals.importMany(restored);
+		return { restoredProposals: imported };
 	}
 
 	// Drops the whole proposal collection (admin wipe).
@@ -548,7 +550,7 @@ export class HitlService {
 			ambiguityCount: reviewSignals.ambiguityCount,
 			contradictionCount: reviewSignals.contradictionCount,
 		};
-		const hitlNote = await this.proposals.save({
+		const hitlNote = await this.proposals.create({
 			id: createHitlNoteId(),
 			status: "pending",
 			userName: userName || this.defaultUserName,
@@ -590,7 +592,7 @@ export class HitlService {
 
 	async saveReviewerNotes({ noteId, reviewerNotes }: { noteId: string; reviewerNotes?: string }): Promise<Proposal> {
 		const note = await this.getProposal(noteId);
-		await this.proposals.save({
+		await this.proposals.update({
 			...note,
 			reviewerNotes: String(reviewerNotes ?? "").trim(),
 		});
@@ -720,7 +722,7 @@ export class HitlService {
 		});
 		const reviewSignals = countReviewSignals(graphPayload);
 
-		await this.proposals.save({
+		await this.proposals.update({
 			...note,
 			llmResponse: proposalText,
 			nodeCount: graphPayload.nodes.length,

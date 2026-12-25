@@ -27,7 +27,7 @@ HitlService.ingestText()                           src/core/proposals/hitlServic
        -> prepareExtraction()                      reconcileExtractionWithPendingHitl() + normalizeGraphPayload()
                                                    + resolveGraphPayload() (src/core/ingestion/graphResolution.ts)
   -> HitlService.submit()                          reviewReasons() gate
-       -> storeProposal()                          ProposalStorage.save()
+       -> storeProposal()                          ProposalStorage.create()
           or GraphWriteService.applyPayload()      src/core/graph/graphWriteService.ts: resolveGraphPayload() again,
                                                    Neo4jGraphStore.applyGraph() (one transaction), vector sync;
                                                    a sync failure is vectorSyncError() (503 VECTOR_SYNC_FAILED, expose)
@@ -68,8 +68,10 @@ README: Proposal Storage, Configuration (`appData`).
 ```text
 HitlService / IngestionService / HybridRagService / AdminService / MCP resources
   -> ProposalStorage                               src/core/proposals/proposalStorage.ts (the one gate for proposals)
-       save() / delete() / clear()                 AppDataStore.proposals first, then the proposal index; index failure ->
-                                                   syncIndexOrWarn(): stderr warning, receipt.indexWarning (never an error)
+       create() / update() / delete() / clear()    AppDataStore.proposals first, then the proposal index; index failure ->
+                                                   syncIndexOrWarn(): stderr warning, receipt.indexWarning (never an error);
+                                                   update() of a proposal no longer pending -> proposalNotPendingError() (409)
+       importMany()                                admin restore: proposals.createMany() (one transaction), indexInBatches()
        get() / list() / listNotes()                AppDataStore.proposals
        search(query, topK, { scope })              SearchStore.queryProposalIndex(topK x 4) ids -> proposals.getMany(); ids
                                                    with no row deleted from the index; pending only, matchesScope()
@@ -77,9 +79,10 @@ HitlService / IngestionService / HybridRagService / AdminService / MCP resources
                                                    kg:reindex-vectors (batches of 100)
        document text                               proposalDocument() in src/core/proposals/proposalDocument.ts
   -> createAppDataStore(config, { baseDir })       src/adapters/sqlite/providerFactory.ts (relative path against PROJECT_ROOT)
-  -> SqliteAppDataStore                            src/adapters/sqlite/sqliteAppDataStore.ts (busy timeout, WAL, migrate on open)
+  -> SqliteAppDataStore                            src/adapters/sqlite/sqliteAppDataStore.ts (busy timeout, WAL, migrate on open; stderr line on a new file)
        migrate(db, MIGRATIONS)                     src/adapters/sqlite/migrations.ts (PRAGMA user_version, BEGIN IMMEDIATE)
-       SqliteProposals                             src/adapters/sqlite/proposals.ts (proposals table, row <-> Proposal)
+       SqliteProposals                             src/adapters/sqlite/proposals.ts (proposals table, row <-> Proposal;
+                                                   update() is UPDATE ... WHERE status = 'pending')
   -> ChromaVectorStore upsert/delete/query/clearProposalIndex()   the hitlCollection
 ```
 
@@ -95,7 +98,7 @@ Web:  POST /api/hitl/notes/:id/regenerate  -> HitlService.regenerate()
       PUT  /api/hitl/notes/:id/reviewer-notes -> HitlService.saveReviewerNotes()
 MCP:  get_regenerate_prompt / submit_regeneration in src/apps/mcp/tools/ingestTools.ts
 Both: IngestionService.buildHitlRegenerationPrompt() -> retrieveExistingContext({ excludeNoteIds })
-      HitlService.storeRegeneration() -> prepareExtraction() -> ProposalStorage.save()
+      HitlService.storeRegeneration() -> prepareExtraction() -> ProposalStorage.update()
 Prompt section: formatReviewerRevision() in src/core/prompts/promptRegistry.ts
 Short refs: HitlService.resolveRef(); UI hitlShortRef() in lib/hitlProposal.js
 ```

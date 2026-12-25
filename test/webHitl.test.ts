@@ -252,6 +252,29 @@ describe("Reviewer notes and regeneration", () => {
 		assert.match(prompt, /input for NODE_CREATE\|a_screen/);
 	});
 
+	it("does not bring back a proposal approved while its regeneration waited for the model", async () => {
+		const id = await propose("NODE_CREATE|a_screen|A|screen|||");
+		const llm = services.llmProvider;
+		const generateText = llm.generateText;
+		llm.generateText = async function (request) {
+			// Another tab approves the proposal while the model is still answering.
+			assert.equal((await approve(id)).status, 200);
+			this.nextResponse = records("NODE_CREATE|a_api|A|api|||");
+			return generateText.call(this, request);
+		};
+		try {
+			const response = await http.post(noteUrl(id, "/regenerate"), { reviewedBy: "reviewer", reviewerNotes: "It is an API." });
+
+			assert.equal(response.status, 409);
+			assert.match(response.body.error, /no longer pending, so the change was not saved\. Refresh the list\./);
+		} finally {
+			llm.generateText = generateText;
+		}
+		assert.equal((await http.get(noteUrl(id))).status, 404, "the approved proposal stays gone");
+		assert.ok(services.graphStore.nodes.has("node:a_screen"), "the approved text is in the graph");
+		assert.ok(!services.graphStore.nodes.has("node:a_api"));
+	});
+
 	it("keeps the proposal when the regenerated output has no records", async () => {
 		const id = await propose("NODE_CREATE|a_screen|A|screen|||");
 		services.llmProvider.nextResponse = "no records here";

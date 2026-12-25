@@ -56,6 +56,12 @@ function fromRow(row: Row): Proposal {
 	return proposal;
 }
 
+function requireId(proposal: Proposal): void {
+	if (!proposal?.id) {
+		throw new Error("A proposal needs an id.");
+	}
+}
+
 export class SqliteProposals implements ProposalRepository {
 	db: DatabaseSync;
 
@@ -63,13 +69,38 @@ export class SqliteProposals implements ProposalRepository {
 		this.db = db;
 	}
 
-	async save(proposal: Proposal): Promise<void> {
-		if (!proposal?.id) {
-			throw new Error("A proposal needs an id.");
+	async create(proposal: Proposal): Promise<void> {
+		this.insert(proposal);
+	}
+
+	async createMany(proposals: Proposal[]): Promise<void> {
+		if (proposals.length === 0) {
+			return;
 		}
-		const updates = COLUMNS.filter((column) => column !== "id").map((column) => `${column} = excluded.${column}`).join(", ");
-		this.db.prepare(`INSERT INTO proposals (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map((column) => `:${column}`).join(", ")})
-			ON CONFLICT (id) DO UPDATE SET ${updates}`).run(toRow(proposal));
+		this.db.exec("BEGIN IMMEDIATE");
+		try {
+			for (const proposal of proposals) {
+				this.insert(proposal);
+			}
+			this.db.exec("COMMIT");
+		} catch (error) {
+			this.db.exec("ROLLBACK");
+			throw error;
+		}
+	}
+
+	// Only a pending proposal is updated, in the same statement that checks it, so an approve or reject that
+	// finished meanwhile (another tab, an agent) is never undone by a late save.
+	async update(proposal: Proposal): Promise<boolean> {
+		requireId(proposal);
+		const assignments = COLUMNS.filter((column) => column !== "id").map((column) => `${column} = :${column}`).join(", ");
+		const result = this.db.prepare(`UPDATE proposals SET ${assignments} WHERE id = :id AND status = 'pending'`).run(toRow(proposal));
+		return Number(result.changes) > 0;
+	}
+
+	insert(proposal: Proposal): void {
+		requireId(proposal);
+		this.db.prepare(`INSERT INTO proposals (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map((column) => `:${column}`).join(", ")})`).run(toRow(proposal));
 	}
 
 	async get(id: string): Promise<Proposal | null> {

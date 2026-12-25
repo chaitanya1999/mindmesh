@@ -22,6 +22,20 @@ A proposal change always wins over the proposal index (owner, 2026-12-24): when 
 
 Search deletes index entries that have no proposal behind them (accepted by the owner, 2026-12-24). So Ask, ingestion context and the MCP read tool `search_proposals` can write to Chroma, though only derived, rebuildable data and never a proposal.
 
+### Approving and rejecting the same proposal at the same time
+
+Approve and reject do not claim the proposal first (accepted by the owner, 2026-12-25, to be fixed with provenance; the design is in `MEMORY_BANK/roadmap.md`, App data store, "Claim before deciding"). One tab cannot do it: the review panel disables Approve and Reject while an action runs. Two tabs, two reviewers, or a reviewer and an agent with `mcp.allowReviewDecisions` can:
+
+- Approve and reject at the same moment: both can succeed. The graph gets the facts although someone rejected them. This is the harmful case; delete the facts by hand if it happens.
+- Two approves at the same moment: the same records are written twice. The second write changes nothing that matters (upserts by id), but type suggestions are merged twice (no effect) and the audit trail shows two approvals.
+- Two rejects: harmless; deleting a proposal that is already gone is no error.
+
+A change that arrives late (reviewer notes, a regeneration) is already safe: it is refused with 409 `PROPOSAL_NOT_PENDING` and does not bring the proposal back.
+
+### A crash in the middle of an approve leaves the proposal pending
+
+Approve writes the graph (Neo4j), then merges type suggestions into the schema file, then deletes the proposal (SQLite). If the process stops between the graph write and the delete, the facts are in the graph and the proposal is still in the review list. Approving it again writes the same records again (harmless); rejecting it removes it. Accepted because it is rare, visible and recoverable, and because Neo4j and SQLite cannot share one transaction: making the three steps all-or-nothing needs a log of pending work replayed at startup, which is out of proportion for this app.
+
 ### The admin consistency check covers only the graph vectors
 
 It compares Neo4j with the node and relation vectors, not the app data store with the proposal index. Reindex rebuilds the proposal index.
@@ -41,6 +55,12 @@ Operations are not enforced as checks yet (an update could require the node to e
 ### The HITL list has no scope filter in the UI
 
 The API and MCP have one.
+
+## The app data store file
+
+### Keep the SQLite file on a local disk, outside synced folders
+
+The web server and the MCP server use the file at the same time in WAL mode (write-ahead log): a write first goes to `mindmesh.db-wal` beside the database and is folded into `mindmesh.db` later, and the processes coordinate through a shared-memory file (`mindmesh.db-shm`) and file locks. Network drives do not provide that shared memory and lock reliably, and sync tools (OneDrive, Dropbox, Google Drive) copy the three files at different moments, so a synced copy can miss recent writes or be damaged. Keep `appData.sqlite.path` on a local disk outside a synced folder (the default `data/appdata/mindmesh.db` is fine when the repository is). Back up with the admin backup, or copy all three files while no MindMesh process runs.
 
 ## Vectors and scope
 

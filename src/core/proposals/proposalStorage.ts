@@ -14,8 +14,9 @@ export interface ProposalReceipt {
 	indexWarning?: string;
 }
 
-// Index entries written per call when the index is rebuilt; a failure part way keeps the batches before it.
-const REBUILD_BATCH_SIZE = 100;
+// Index entries written per call when many are indexed (rebuild, restore); a failure part way keeps the batches
+// before it.
+const INDEX_BATCH_SIZE = 100;
 // Search asks the index for this many times `topK` ids, because some are dropped afterwards: entries with no
 // proposal behind them, and proposals outside the scope filter.
 const SEARCH_OVERFETCH = 4;
@@ -26,6 +27,24 @@ export type ProposalIndex = Pick<SearchStore, "upsertProposalIndex" | "deletePro
 function indexProblem(cause: unknown): string {
 	const reason = cause instanceof Error ? cause.message : String(cause);
 	return `The proposal search index could not be updated (${reason}). Run \`npm run kg:reindex-vectors\` to rebuild it.`;
+}
+
+// A change to a proposal that is no longer pending: it was approved or rejected (or deleted) meanwhile, for example
+// in another tab or by an agent. The message says what happened without guessing why.
+export function proposalNotPendingError(id: string): Error & { status: number; code: string; expose: boolean } {
+	return Object.assign(new Error(`Proposal ${id} is no longer pending, so the change was not saved. Refresh the list.`), {
+		status: 409,
+		code: "PROPOSAL_NOT_PENDING",
+		expose: true,
+	});
+}
+
+function withDefaults(proposal: Proposal): Proposal {
+	return { ...proposal, status: proposal.status || "pending", createdAt: proposal.createdAt || new Date().toISOString() };
+}
+
+function indexEntry(proposal: Proposal) {
+	return { id: proposal.id, document: proposalDocument(proposal), scope: proposal.scope ?? "" };
 }
 
 // An index operation that was the request itself failed (admin wipe of the proposal index). `expose` lets the web
@@ -61,15 +80,34 @@ export class ProposalStorage {
 		}
 	}
 
-	async save(proposal: Proposal): Promise<ProposalReceipt> {
-		const stored: Proposal = {
-			...proposal,
-			status: proposal.status || "pending",
-			createdAt: proposal.createdAt || new Date().toISOString(),
-		};
-		await this.appData.proposals.save(stored);
-		const document = proposalDocument(stored);
-		const indexWarning = await this.syncIndexOrWarn(() => this.index.upsertProposalIndex([{ id: stored.id, document, scope: stored.scope ?? "" }]));
+	// Stores a new proposal.
+	async create(proposal: Proposal): Promise<ProposalReceipt> {
+		const stored = withDefaults(proposal);
+		await this.appData.proposals.create(stored);
+		return this.indexOne(stored);
+	}
+
+	// Saves a change to a pending proposal (reviewer notes, regeneration); 409 when it is no longer pending.
+	async update(proposal: Proposal): Promise<ProposalReceipt> {
+		const stored = withDefaults(proposal);
+		if (!(await this.appData.proposals.update(stored))) {
+			throw proposalNotPendingError(stored.id);
+		}
+		return this.indexOne(stored);
+	}
+
+	// Stores many new proposals (admin restore): all of them or none, then indexes them in batches.
+	async importMany(proposals: Proposal[]): Promise<{ imported: number; indexWarning?: string }> {
+		const stored = proposals.map(withDefaults);
+		await this.appData.proposals.createMany(stored);
+		const indexWarning = await this.syncIndexOrWarn(() => this.indexInBatches(stored));
+		return { imported: stored.length, ...(indexWarning ? { indexWarning } : {}) };
+	}
+
+	async indexOne(stored: Proposal): Promise<ProposalReceipt> {
+		const entry = indexEntry(stored);
+		const indexWarning = await this.syncIndexOrWarn(() => this.index.upsertProposalIndex([entry]));
+		const document = entry.document;
 
 		return {
 			id: stored.id,
@@ -148,10 +186,13 @@ export class ProposalStorage {
 	async rebuildIndex({ fresh = true }: { fresh?: boolean } = {}): Promise<{ clearedCollections: string[]; proposals: number }> {
 		const pending = await this.listNotes({ status: "pending", limit: 0 });
 		const clearedCollections = fresh ? await this.index.clearProposalIndex() : [];
-		for (let start = 0; start < pending.length; start += REBUILD_BATCH_SIZE) {
-			const batch = pending.slice(start, start + REBUILD_BATCH_SIZE);
-			await this.index.upsertProposalIndex(batch.map((proposal) => ({ id: proposal.id, document: proposalDocument(proposal), scope: proposal.scope ?? "" })));
-		}
+		await this.indexInBatches(pending);
 		return { clearedCollections, proposals: pending.length };
+	}
+
+	async indexInBatches(proposals: Proposal[]): Promise<void> {
+		for (let start = 0; start < proposals.length; start += INDEX_BATCH_SIZE) {
+			await this.index.upsertProposalIndex(proposals.slice(start, start + INDEX_BATCH_SIZE).map(indexEntry));
+		}
 	}
 }

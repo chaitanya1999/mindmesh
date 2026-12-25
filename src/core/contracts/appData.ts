@@ -5,8 +5,13 @@ import type { Proposal, ProposalListOptions, ProposalPage } from "./records.ts";
 
 // Proposals as stored: the fields a proposal is made of, nothing derived from them (no previews, no document).
 export interface ProposalRepository {
-	// Inserts the proposal, or replaces the stored one with the same id.
-	save(proposal: Proposal): Promise<void>;
+	// Inserts a new proposal; fails when one with the same id exists.
+	create(proposal: Proposal): Promise<void>;
+	// Inserts all of them, or none when one fails (admin restore).
+	createMany(proposals: Proposal[]): Promise<void>;
+	// Replaces the stored fields of a pending proposal. Returns false, changing nothing, when there is no pending
+	// proposal with that id (it was approved or rejected meanwhile, or never existed).
+	update(proposal: Proposal): Promise<boolean>;
 	get(id: string): Promise<Proposal | null>;
 	// In the order of `ids`; ids with no proposal are left out.
 	getMany(ids: string[]): Promise<Proposal[]>;

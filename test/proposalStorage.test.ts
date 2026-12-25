@@ -47,7 +47,7 @@ describe("ProposalStorage", () => {
 	});
 
 	it("saves to the app data store, then indexes the proposal document", async () => {
-		const receipt = await storage.save(proposal("hitl:a", { status: "", createdAt: "" }));
+		const receipt = await storage.create(proposal("hitl:a", { status: "", createdAt: "" }));
 
 		const stored = await appData.proposals.get("hitl:a");
 		assert.equal(stored?.status, "pending", "a blank status is stored as pending");
@@ -62,7 +62,7 @@ describe("ProposalStorage", () => {
 			{ id: "hitl:stale1", document: "left over from the old Chroma proposal store" },
 			{ id: "hitl:stale2", document: "left over from a failed index delete" },
 		]);
-		await storage.save(proposal("hitl:a"));
+		await storage.create(proposal("hitl:a"));
 
 		// topK 1: the two stale entries come first in the index, so search must ask for more than topK.
 		const hits = await storage.search("anything", 1);
@@ -74,8 +74,8 @@ describe("ProposalStorage", () => {
 	});
 
 	it("a scope filter over-fetches so a matching proposal behind other units' proposals is still found", async () => {
-		await storage.save(proposal("hitl:south", { scope: "bu:south" }));
-		await storage.save(proposal("hitl:north", { scope: "bu:north" }));
+		await storage.create(proposal("hitl:south", { scope: "bu:south" }));
+		await storage.create(proposal("hitl:north", { scope: "bu:north" }));
 
 		// Node scope is a process-wide switch; this file is its own process.
 		setScopeSettings({ nodes: true });
@@ -87,7 +87,7 @@ describe("ProposalStorage", () => {
 	it("an index failure on save keeps the proposal and returns a warning that names the reindex command", async () => {
 		index.failNext(INDEX, "upsert", "chroma down");
 
-		const receipt = await quietly(() => storage.save(proposal("hitl:a")));
+		const receipt = await quietly(() => storage.create(proposal("hitl:a")));
 
 		assert.match(receipt.indexWarning ?? "", /chroma down/);
 		assert.match(receipt.indexWarning ?? "", /kg:reindex-vectors/);
@@ -99,7 +99,7 @@ describe("ProposalStorage", () => {
 	});
 
 	it("an index failure on delete still deletes the proposal; search later removes the entry", async () => {
-		await storage.save(proposal("hitl:a"));
+		await storage.create(proposal("hitl:a"));
 		index.failNext(INDEX, "delete", "chroma down");
 
 		await quietly(() => storage.delete(["hitl:a"]));
@@ -124,9 +124,53 @@ describe("ProposalStorage", () => {
 		});
 	});
 
+	it("update saves a change to a pending proposal and re-indexes it; 409 when it is no longer pending", async () => {
+		await storage.create(proposal("hitl:a"));
+		const stored = await storage.get("hitl:a") as Proposal;
+		await storage.update({ ...stored, reviewerNotes: "check the permit API" });
+		assert.equal((await storage.get("hitl:a"))?.reviewerNotes, "check the permit API");
+
+		await storage.delete(["hitl:a"]);
+		await assert.rejects(storage.update({ ...stored, reviewerNotes: "late" }), (error: Error & { status?: number; code?: string; expose?: boolean }) => {
+			assert.equal(error.status, 409);
+			assert.equal(error.code, "PROPOSAL_NOT_PENDING");
+			assert.equal(error.expose, true);
+			assert.match(error.message, /no longer pending/);
+			return true;
+		});
+		assert.equal(await storage.get("hitl:a"), null, "the decided proposal is not recreated");
+		assert.deepEqual(index.ids(INDEX), [], "nor its index entry");
+	});
+
+	it("importMany stores all proposals in one go and indexes them in batches of 100", async () => {
+		const batchSizes: number[] = [];
+		const upsert = index.upsertProposalIndex.bind(index);
+		index.upsertProposalIndex = async (entries) => {
+			batchSizes.push(entries.length);
+			await upsert(entries);
+		};
+		const many = Array.from({ length: 150 }, (_, number) => proposal(`hitl:p${String(number).padStart(3, "0")}`));
+
+		assert.deepEqual(await storage.importMany(many), { imported: 150 });
+		assert.deepEqual(batchSizes, [100, 50]);
+		assert.equal((await storage.list({ limit: 0 })).total, 150);
+	});
+
+	it("importMany keeps the proposals when indexing fails, and stores none when one of them fails", async () => {
+		index.failNext(INDEX, "upsert", "chroma down");
+		const result = await quietly(() => storage.importMany([proposal("hitl:a"), proposal("hitl:b")]));
+		assert.equal(result.imported, 2);
+		assert.match(result.indexWarning ?? "", /chroma down/);
+		index.clearFailures();
+
+		await assert.rejects(storage.importMany([proposal("hitl:c"), proposal("hitl:a")]));
+		assert.equal(await storage.get("hitl:c"), null);
+		assert.equal((await storage.list({ limit: 0 })).total, 2);
+	});
+
 	it("delete and clear remove proposals from both places", async () => {
-		await storage.save(proposal("hitl:a"));
-		await storage.save(proposal("hitl:b"));
+		await storage.create(proposal("hitl:a"));
+		await storage.create(proposal("hitl:b"));
 
 		await storage.delete(["hitl:a"]);
 		assert.equal(await storage.get("hitl:a"), null);
@@ -141,7 +185,7 @@ describe("ProposalStorage", () => {
 
 	it("rebuildIndex writes the index in batches of 100", async () => {
 		for (let number = 0; number < 250; number += 1) {
-			await appData.proposals.save(proposal(`hitl:p${String(number).padStart(3, "0")}`));
+			await appData.proposals.create(proposal(`hitl:p${String(number).padStart(3, "0")}`));
 		}
 		const batchSizes: number[] = [];
 		const upsert = index.upsertProposalIndex.bind(index);
@@ -156,7 +200,7 @@ describe("ProposalStorage", () => {
 	});
 
 	it("rebuildIndex without fresh keeps the index and only writes", async () => {
-		await appData.proposals.save(proposal("hitl:a"));
+		await appData.proposals.create(proposal("hitl:a"));
 		await index.upsertProposalIndex([{ id: "hitl:stale", document: "stale" }]);
 
 		const result = await storage.rebuildIndex({ fresh: false });
@@ -166,8 +210,8 @@ describe("ProposalStorage", () => {
 	});
 
 	it("rebuildIndex re-creates the index from the pending proposals alone", async () => {
-		await storage.save(proposal("hitl:a"));
-		await storage.save(proposal("hitl:b", { createdAt: "2026-10-02T00:00:00.000Z" }));
+		await storage.create(proposal("hitl:a"));
+		await storage.create(proposal("hitl:b", { createdAt: "2026-10-02T00:00:00.000Z" }));
 		await index.upsertProposalIndex([{ id: "hitl:stale", document: "stale" }]);
 
 		const result = await storage.rebuildIndex();

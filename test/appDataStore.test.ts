@@ -52,35 +52,60 @@ describe("app data store: proposals", () => {
 			ambiguityCount: 6,
 			contradictionCount: 7,
 		};
-		await store.proposals.save(full);
+		await store.proposals.create(full);
 		assert.deepEqual(await store.proposals.get(full.id), full);
 		assert.equal(await store.proposals.get("hitl:missing"), null);
 	});
 
 	it("fills the defaults a proposal leaves out", async () => {
-		await store.proposals.save({ id: "hitl:bare" } as Proposal);
+		await store.proposals.create({ id: "hitl:bare" } as Proposal);
 		const stored = await store.proposals.get("hitl:bare");
 		assert.equal(stored?.status, "pending");
 		assert.equal(stored?.regenerated, false);
 		assert.equal(stored?.nodeCount, 0);
 		assert.ok(Date.parse(stored?.createdAt ?? "") > 0, "a missing createdAt becomes the save time");
-		await assert.rejects(store.proposals.save({} as Proposal), /needs an id/);
+		await assert.rejects(store.proposals.create({} as Proposal), /needs an id/);
 	});
 
-	it("replaces a proposal saved again with the same id", async () => {
-		await store.proposals.save(proposal("hitl:a", "2026-01-01T00:00:00.000Z"));
-		await store.proposals.save(proposal("hitl:a", "2026-01-01T00:00:00.000Z", { reviewerNotes: "updated", llmResponse: "new text" }));
+	it("create refuses an id that exists", async () => {
+		await store.proposals.create(proposal("hitl:a", "2026-01-01T00:00:00.000Z"));
+		await assert.rejects(store.proposals.create(proposal("hitl:a", "2026-01-01T00:00:00.000Z", { llmResponse: "other" })), /UNIQUE|constraint/i);
+		assert.equal((await store.proposals.get("hitl:a"))?.llmResponse, "NODE_CREATE|hitl:a|X|screen|||");
+	});
+
+	it("update changes a pending proposal, and nothing when there is no pending proposal with that id", async () => {
+		await store.proposals.create(proposal("hitl:a", "2026-01-01T00:00:00.000Z"));
+		assert.equal(await store.proposals.update(proposal("hitl:a", "2026-01-01T00:00:00.000Z", { reviewerNotes: "updated", llmResponse: "new text" })), true);
 		const { notes, total } = await store.proposals.list();
 		assert.equal(total, 1);
 		assert.equal(notes[0]?.reviewerNotes, "updated");
 		assert.equal(notes[0]?.llmResponse, "new text");
+
+		assert.equal(await store.proposals.update(proposal("hitl:missing", "2026-01-01T00:00:00.000Z")), false, "a deleted (approved or rejected) proposal is not recreated");
+		assert.equal(await store.proposals.get("hitl:missing"), null);
+
+		await store.proposals.create(proposal("hitl:done", "2026-01-01T00:00:00.000Z", { status: "approved" }));
+		assert.equal(await store.proposals.update(proposal("hitl:done", "2026-01-01T00:00:00.000Z", { reviewerNotes: "late" })), false, "only a pending proposal changes");
+		assert.equal((await store.proposals.get("hitl:done"))?.reviewerNotes, "");
+	});
+
+	it("createMany stores all proposals, or none when one fails", async () => {
+		await store.proposals.createMany([proposal("hitl:a", "2026-01-01T00:00:00.000Z"), proposal("hitl:b", "2026-01-02T00:00:00.000Z")]);
+		assert.equal((await store.proposals.list()).total, 2);
+		await store.proposals.createMany([]);
+
+		await assert.rejects(store.proposals.createMany([proposal("hitl:c", "2026-01-03T00:00:00.000Z"), proposal("hitl:a", "2026-01-01T00:00:00.000Z")]));
+		assert.equal(await store.proposals.get("hitl:c"), null, "the proposal before the failing one is rolled back");
+		assert.equal((await store.proposals.list()).total, 2);
+		await store.proposals.create(proposal("hitl:d", "2026-01-04T00:00:00.000Z"));
+		assert.equal((await store.proposals.list()).total, 3, "the connection works after the rollback");
 	});
 
 	it("lists by createdAt then id, pages, and counts every match", async () => {
-		await store.proposals.save(proposal("hitl:c", "2026-01-02T00:00:00.000Z"));
-		await store.proposals.save(proposal("hitl:b", "2026-01-01T00:00:00.000Z"));
-		await store.proposals.save(proposal("hitl:a", "2026-01-02T00:00:00.000Z"));
-		await store.proposals.save(proposal("hitl:d", "2026-01-03T00:00:00.000Z"));
+		await store.proposals.create(proposal("hitl:c", "2026-01-02T00:00:00.000Z"));
+		await store.proposals.create(proposal("hitl:b", "2026-01-01T00:00:00.000Z"));
+		await store.proposals.create(proposal("hitl:a", "2026-01-02T00:00:00.000Z"));
+		await store.proposals.create(proposal("hitl:d", "2026-01-03T00:00:00.000Z"));
 		const ids = (notes: Proposal[]) => notes.map((note) => note.id);
 
 		assert.deepEqual(ids((await store.proposals.list({ limit: 0 })).notes), ["hitl:b", "hitl:a", "hitl:c", "hitl:d"]);
@@ -92,22 +117,22 @@ describe("app data store: proposals", () => {
 	});
 
 	it("filters by status; an empty status lists every status", async () => {
-		await store.proposals.save(proposal("hitl:p", "2026-01-01T00:00:00.000Z"));
-		await store.proposals.save(proposal("hitl:x", "2026-01-02T00:00:00.000Z", { status: "other" }));
+		await store.proposals.create(proposal("hitl:p", "2026-01-01T00:00:00.000Z"));
+		await store.proposals.create(proposal("hitl:x", "2026-01-02T00:00:00.000Z", { status: "other" }));
 		assert.deepEqual((await store.proposals.list()).notes.map((note) => note.id), ["hitl:p"]);
 		assert.equal((await store.proposals.list({ status: "" })).total, 2);
 	});
 
 	it("reads several proposals in the order asked, leaving out missing ids", async () => {
-		await store.proposals.save(proposal("hitl:a", "2026-01-01T00:00:00.000Z"));
-		await store.proposals.save(proposal("hitl:b", "2026-01-02T00:00:00.000Z"));
+		await store.proposals.create(proposal("hitl:a", "2026-01-01T00:00:00.000Z"));
+		await store.proposals.create(proposal("hitl:b", "2026-01-02T00:00:00.000Z"));
 		assert.deepEqual((await store.proposals.getMany(["hitl:b", "hitl:gone", "hitl:a"])).map((note) => note.id), ["hitl:b", "hitl:a"]);
 		assert.deepEqual(await store.proposals.getMany([]), []);
 	});
 
 	it("deletes the given proposals, and clears all of them with a count", async () => {
 		for (const id of ["hitl:a", "hitl:b", "hitl:c"]) {
-			await store.proposals.save(proposal(id, "2026-01-01T00:00:00.000Z"));
+			await store.proposals.create(proposal(id, "2026-01-01T00:00:00.000Z"));
 		}
 		await store.proposals.delete(["hitl:a", "hitl:missing"]);
 		await store.proposals.delete([]);
@@ -148,18 +173,35 @@ describe("app data store: migrations", () => {
 
 describe("app data store: the file", () => {
 	let directory: string;
+	let warnings: string[];
+	const warn = console.warn;
 	beforeEach(() => {
 		directory = fs.mkdtempSync(path.join(os.tmpdir(), "mindmesh-appdata-"));
+		warnings = [];
+		console.warn = (message: unknown) => {
+			warnings.push(String(message));
+		};
 	});
 	afterEach(() => {
+		console.warn = warn;
 		fs.rmSync(directory, { recursive: true, force: true });
+	});
+
+	it("says when it creates a new database file, and not when it opens an existing one", async () => {
+		const file = path.join(directory, "mindmesh.db");
+		await new SqliteAppDataStore(file).close();
+		await new SqliteAppDataStore(file).close();
+		await new SqliteAppDataStore(":memory:").close();
+		assert.equal(warnings.length, 1);
+		assert.match(warnings[0] ?? "", /Created a new app data store at .*mindmesh\.db/);
+		assert.ok((warnings[0] ?? "").includes(path.resolve(file)), "names the full path");
 	});
 
 	it("creates missing folders, uses WAL, and keeps proposals across a reopen", async () => {
 		const file = path.join(directory, "nested", "appdata", "mindmesh.db");
 		const first = new SqliteAppDataStore(file);
 		assert.equal((first.db.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode, "wal");
-		await first.proposals.save(proposal("hitl:kept", "2026-01-01T00:00:00.000Z"));
+		await first.proposals.create(proposal("hitl:kept", "2026-01-01T00:00:00.000Z"));
 		await first.close();
 		await first.close();
 

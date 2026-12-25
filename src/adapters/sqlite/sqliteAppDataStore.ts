@@ -15,10 +15,17 @@ export class SqliteAppDataStore implements AppDataStore {
 		if (!filePath) {
 			throw new Error("Missing appData.sqlite.path in config.json (for example data/appdata/mindmesh.db).");
 		}
-		if (filePath !== ":memory:") {
+		const onDisk = filePath !== ":memory:";
+		const isNew = onDisk && !fs.existsSync(filePath);
+		if (onDisk) {
 			fs.mkdirSync(path.dirname(path.resolve(filePath)), { recursive: true });
 		}
 		this.db = new DatabaseSync(filePath);
+		if (isNew) {
+			// stderr, never stdout: the MCP server's stdout carries only protocol messages. A new, empty database
+			// where one was expected (a wrong path in config.json) is visible here.
+			console.warn(`[appdata] Created a new app data store at ${path.resolve(filePath)}.`);
+		}
 		// The web server and the MCP server open the same file. The busy timeout comes first: it makes every later
 		// statement (switching to WAL, which needs the file to itself, the migrations, writes) wait for the other
 		// process instead of failing at once. WAL lets one read while the other writes.
