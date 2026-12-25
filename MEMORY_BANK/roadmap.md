@@ -43,9 +43,9 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 7. MM-021 Relation endpoint rules.
 8. MM-009 SQLite lite store.
 
-**Phase 3: by need**: MM-011 Lower HITL friction, MM-022 Node merge and split, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
+**Phase 3: by need**: MM-011 Lower HITL friction, MM-022 Node merge and split, MM-025 Maintenance jobs revamp, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
 
-**Alongside, any time:** MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
+**Alongside, any time:** MM-027 Client laptop readiness: before the client laptop is used. MM-026 Evaluation set for search and extraction: before tuning MM-008 Full-text search. MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
 
 ---
 
@@ -142,7 +142,7 @@ pages/
 **Open questions.**
 
 - Per-component CSS files (LWC-style folders) or keep one `styles.css`? esbuild can bundle CSS imports.
-- Keep the Jobs page? Its jobs need the server LLM, which is unavailable in the owner's main environment.
+- Keep the Jobs page? Its jobs need the server LLM, which is unavailable in the owner's main environment (see MM-025 Maintenance jobs revamp).
 
 ---
 
@@ -229,6 +229,35 @@ pages/
 
 ---
 
+## MM-026 Evaluation set for search and extraction: **Planned** (owner, 2026-12-26)
+
+**Goal.** Measure whether a change makes retrieval or extraction better or worse, instead of judging by a few manual tries. Needed for the fusion weights of MM-008 Full-text search, the `Also called:` prompt change, MM-024 Ranking the expanded neighbourhood, and any later prompt change.
+
+**Direction proposed.**
+
+- Retrieval cases: a question and the nodes it should find as entry points (and, for Ask, the facts the answer must contain). The report gives, per case and in total, how many expected nodes were found in the top N.
+- Extraction cases: a sample text and the records it should produce (node names and types, relations). The report gives what was found, missed and extra.
+- One command (for example `npm run kg:eval`), run against the configured stores and LLM on a throwaway graph built from fixture data, never the owner's graph. Results saved with the date and the config used, so two runs can be compared. Not part of `npm test` (it needs the LLM and costs calls).
+- Cases use the made-up field-service project in tracked files; real cases from the owner's work stay local and gitignored (core.md: tracked files never identify the owner's project). MM-010 Validate on a real story can supply the first real ones.
+
+**Open.** How many cases are enough to trust a difference; whether extraction cases compare exact names or allow near matches; how the LLM judges answer facts, if at all.
+
+---
+
+## MM-027 Client laptop readiness: **Planned** (owner, 2026-12-26)
+
+**Goal.** MindMesh starts safely and is easy to diagnose on a locked-down client laptop (one is expected soon), before a real environment exposes surprises.
+
+**Direction proposed.**
+
+- `kg:doctor`: one command that checks everything and prints one report with a clear fix per problem: Node version, `config.json` and replacements parse, each configured store (Neo4j database, Chroma, app data store file and whether `data/` is writable), the LLM and the embedding provider, the schema and prompt files. Builds on `kg:test-db` and `kg:test-llm` (which it may replace). Read-only; it writes nothing to the graph or the stores.
+- The web server listens on this machine only by default (`127.0.0.1`); listening on the network is an explicit config setting. Today it listens on all interfaces and the write API has no login, which a corporate security scan may flag. This brings forward the listen-address stopgap that MM-016 Users and roles and MM-017 Config revamp mention (owner, 2026-12-26; earlier the owner had chosen user management over a bind-address fix). Where the setting lives in `config.json` is decided here, so MM-017 Config revamp keeps it.
+- Check what the laptop allows before relying on it: `node --version`, `npm ci` (blocked registries or packages with compiled code), Neo4j and Chroma availability, LLM and embedding endpoints through the corporate network.
+
+**Open.** Whether `kg:doctor` also tries a tiny write and delete with throwaway ids (more certain, but no longer read-only).
+
+---
+
 ## MM-008 Full-text (BM25) search in hybrid retrieval: **Planned**
 
 **Goal.** Retrieval is vector-only today (Chroma entry nodes; MCP `search_nodes` text mode is a `CONTAINS` scan). Embeddings match exact identifiers badly: Apex class and component API names (`AccountHelper`), field names, error codes. Since node name prefixes, ingest must find an existing `apex_…` node to reuse its name, so missing it creates a duplicate. Marked very important in `TODO.md`.
@@ -245,11 +274,17 @@ pages/
 
 **Goal.** The other names a node is known by (an abbreviation, an old name, another team's word for it), so a search by any of them finds the node, and extraction reuses the existing node instead of creating a duplicate. Makes MM-008 Full-text search much more useful when embeddings are not available.
 
-**Direction proposed.** An `aliases` list on nodes: one more column in the node record, holding a list like scope (`a;b`), with its meaning in the schema's field guidance. Aliases go into the full-text index and into the text that is embedded. An alias equal to another node's name or alias is a review signal, so the proposal always reaches review. A merge (MM-022 Node merge and split) keeps the merged node's name as an alias. Never used as an id: the id stays `node:<name>`.
+**Direction (owner, 2026-12-26).** An `aliases` field on nodes in the graph, filled by MindMesh from the descriptions, never a column in the record syntax: the model only writes other names into the description in the fixed `Also called:` form (MM-008 Full-text search), so the prompt and the record syntax stay as they are.
 
-**Deferred (owner, 2026-12-26).** Not now: a separate field adds maintenance and lengthens the record syntax, and every extra rule and column gives the model more room to produce wrong output. Other names go into the description instead (MM-008 Full-text search, "Other names through descriptions"), where the full-text index finds them. Build the field only if that proves insufficient; the goal and direction above stay for that case.
+- Parsed in MindMesh, not by a database trigger (APOC triggers need a plugin and server config, would hold logic outside `GraphWriteService`, would not run on the in-memory test store or MM-009 SQLite lite store, and would act after review).
+- Parsed twice. When the proposal is prepared: the names show on the HITL card, and a name equal to another node's name or alias is a review signal. When the graph is written: the new names are added to the stored ones, and model writes never remove any, so a rewritten description cannot drop older names.
+- Only people shrink the list: a direct reviewer edit can remove a wrong or invented name. A merge (MM-022 Node merge and split) adds the merged node's name.
+- The field gets its own full-text index entry (it can be weighted above the description, so a name is not drowned in a long text) and is part of the embedded text; it allows an exact lookup by alias. Never used as an id: the id stays `node:<name>`.
+- Parsing rules: a fixed label and comma-separated names; a few label variants accepted ("Also known as"); a line that cannot be read is skipped, never guessed.
 
-**Open.** Whether relations get aliases.
+**Deferred (owner, 2026-12-26).** Not now: the field adds maintenance. A column in the record syntax was rejected outright: it lengthens the syntax, and every extra rule and column gives the model more room to produce wrong output. Until the field is built, other names live only in the description (MM-008 Full-text search, "Other names through descriptions"). Candidate timing: right after MM-008 Full-text search, since the prompt work for `Also called:` happens there and the field is only MindMesh code.
+
+**Open.** Whether relations get aliases; whether names with a comma need escaping; whether the `Also called:` line stays in the description once copied (simpler, and the model sees the names when it rewrites) or is removed (cleaner, but then the model needs the field in its context).
 
 ---
 
@@ -326,6 +361,24 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 
 ---
 
+## MM-025 Maintenance jobs revamp: **Idea** (owner, 2026-12-26)
+
+**Goal.** Jobs that keep the graph healthy as it grows: find problems and turn each one into something a person can act on. Today `/jobs` has two LLM jobs (scanner and nugget) over one neighbourhood; they need the server LLM, which the owner's main environment lacks, and their result is text that leads to no action.
+
+**Known so far.** Duplicate detection based on other names (owner, 2026-12-26): candidates where one node's name or alias equals another node's name or alias (MM-020 Node aliases), and later near matches by full-text or vector similarity. Each candidate becomes a merge proposal (MM-022 Node merge and split), never a direct change.
+
+**Direction proposed.**
+
+- Checks without an LLM first, so they run anywhere: duplicates (above); orphan nodes (no relations); nodes with no or a very short description; types no longer in the schema; relations that break the endpoint rules after a rule was tightened (MM-021 Relation endpoint rules); scope curation work (the "Scope review job" from the loose ideas, for example nodes to extend when a new business unit is added); proposals stuck in `approving` or pending for a long time (MM-004 App data store); vectors whose text differs from what Neo4j holds (finding B of MM-006 Concurrency review); the admin consistency check extended to compare the app data store's pending proposals with the proposal index (today it covers only the graph vectors, see `docs/knownIssues.md`).
+- Every finding is fixed through review: a proposal, a direct reviewer edit, or a dismissal. A job never writes the graph itself (core.md).
+- Findings are kept in the app data store (a `findings` area: job, target, status open / fixed / dismissed), so a dismissed finding does not come back on the next run.
+- The LLM checks (today's scanner) as an MCP workflow too, so the agent does the LLM work where no server LLM exists (MM-012 Agent skills).
+- On demand first. Scheduled runs are not implemented (core.md); add them only when the on-demand jobs prove useful.
+
+**Open.** Whether the nugget job stays (MM-003 Split `App()` asks the same about the Jobs page); thresholds for near-duplicate matches; whether decay detection (knowledge not confirmed for a long time) belongs here or in MM-023 Fact versioning.
+
+---
+
 ## MM-024 Ranking the expanded neighbourhood: **Idea** (owner, 2026-12-25)
 
 **Goal.** Rank the nodes of the expanded neighbourhood by importance, not only by their distance from the entry nodes, so a large neighbourhood is trimmed sensibly before it reaches the prompt. It only reads, so it fits the write rules.
@@ -391,7 +444,7 @@ From the v2 design ("sources as truth; graph is derived").
 
 **Direction from the v2 discussion.** Owner (ask, ingest, approve, edit, schema), contributor (ask and ingest; every ingest becomes a proposal; sees a pending marker on own submissions), agent (MCP; treated as a contributor, never owner, so agent writes always queue). Users with a role and a hashed password or token, kept in the app data store (`appData.users`; owner, 2026-12-23; the v2 discussion had them in config), one API middleware, no SSO or user-management UI; enforce at the API layer so MCP cannot bypass it. Record the proposer and role on every proposal. Needed for the team scale.
 
-Also closes architecture review bug 3: the write API has no auth and the server listens on all interfaces (the owner chose user management over a bind-address fix; the Config revamp's `server.host` gives a `127.0.0.1` stopgap). The admin panel already has its own password (scrypt hash, sessions, lockout); reuse that code. Users owning several spaces belongs to Spaces.
+Also closes architecture review bug 3: the write API has no auth and the server listens on all interfaces (the owner chose user management over a bind-address fix; the `127.0.0.1` default was then brought forward into MM-027 Client laptop readiness, owner 2026-12-26). The admin panel already has its own password (scrypt hash, sessions, lockout); reuse that code. Users owning several spaces belongs to Spaces.
 
 ---
 
@@ -405,7 +458,7 @@ Parked by the owner on 2026-12-12 until the refactor is complete: the current co
 
 - No validation: a mistyped key is ignored, a missing key crashes deep inside a service.
 - No defaults (an earlier decision), so the file lists every provider block, used or not, with placeholder text as values (`"leave-empty-to-use-llm-key"`).
-- Misplaced or missing settings: the port is an environment variable only and there is no listen address; retrieval settings are split between `rag` and `ingestion` (`contextTopK` falls back to `topK`); review settings are spread over `ingestion.mode` and `mcp.allowReviewDecisions`.
+- Misplaced or missing settings: the port is an environment variable only and there is no listen address (MM-027 Client laptop readiness adds one); retrieval settings are split between `rag` and `ingestion` (`contextTopK` falls back to `topK`); review settings are spread over `ingestion.mode` and `mcp.allowReviewDecisions`.
 - The app writes its own config: `kg:admin:password` writes `admin.passwordHash` into the hand-edited `config.json`.
 - No `version`, so shape changes cannot be migrated.
 
@@ -462,7 +515,7 @@ Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (t
 
 - **How Agentforce reaches the knowledge graph.** Agentforce for Developers in VS Code can use a local MCP server; an org-side Agentforce agent would need a hosted endpoint, which makes hosting a priority.
 - **Hosting for the team (P2).** No local server is reachable inside the owner's corporate network (port forwarding blocked); a VM accepting HTTP is possible but slow to get. The backend is already headless (HTTP API + MCP), so hosting is a deployment task plus Users and roles.
-- **Client VMs.** npm packages, database servers and embedding models may be unavailable; the SQLite lite store and the single-file bundle answer this, if the VM has a recent Node.
+- **Client VMs.** npm packages, database servers and embedding models may be unavailable; MM-009 SQLite lite store and the single-file bundle answer this, if the VM has a recent Node; MM-027 Client laptop readiness checks a new machine.
 - **OneNote ingestion.** The corporate Microsoft 365 tenant likely blocks Microsoft Graph app consent; the fallback is periodic export (PDF/Word) plus diff, handed to the MCP agent.
 
 ---
@@ -471,7 +524,6 @@ Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (t
 
 - **LLM query rewriting for Ask follow-ups.** Removed as dead code. If wanted, do it agent-side for MCP, or as an optional server step when an LLM is configured.
 - **Open scope marker.** A per-dimension "others possible" flag (record token such as `bu:roofing,more`), so a node known to be Roofing but maybe also Electrical still matches Electrical filters. Dropped on 2026-11-17 because an unscoped search covers it; build only if filtered searches keep missing such nodes.
-- **Scope review job.** An on-demand job on `/jobs` listing scope curation work (for example nodes to extend when a new business unit is added), each row fixed by a direct reviewer edit. Deferred on 2026-11-17.
 - **Source sentence per proposed record.** Shown next to the record in review. The owner judged name, type and description enough for now (more output tokens may hurt extraction); a later enhancement, or covered by Sources as truth.
 - **Read-only SQL tool for the SQLite store.** The `query_cypher` counterpart for stores without Cypher; enforce read-only through the database (read-only connection), not keyword checks.
 - **Agentic Ask on the server.** Covered by MCP (owner, 2026-12-11): the agent plans its own retrieval with `search_context`, `explore_graph`, `find_paths` and read-only `query_cypher`. Only if a server LLM is ever used for Ask: parameterized Cypher templates over free-form Cypher, GraphRAG techniques (Microsoft GraphRAG, AgentiGraph; community summaries, local and global search).

@@ -53,7 +53,7 @@ A change that arrives late (reviewer notes, a regeneration) is already safe: it 
 
 ### The admin consistency check covers only the graph vectors
 
-It compares Neo4j with the node and relation vectors, not the app data store with the proposal index. Reindex rebuilds the proposal index.
+It compares Neo4j with the node and relation vectors, not the app data store with the proposal index. Reindex rebuilds the proposal index. Extending the check is planned in MM-025 Maintenance jobs revamp.
 
 ### A relation to a node from another pending proposal cannot be approved first
 
