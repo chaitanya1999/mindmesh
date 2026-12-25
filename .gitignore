@@ -5,8 +5,10 @@ schema/graphSchema.json
 __pycache__/
 node_modules/
 package-lock.json
+# Chroma's data when `chroma run` is started from the repository root.
 /chroma/
-chroma_data/
+# Local app data: data/appdata (the SQLite app data store).
+/data/
 *.log
 npm-debug.log*
 my_chroma_db/chroma.sqlite3

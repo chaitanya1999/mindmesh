@@ -58,6 +58,66 @@ describe("GET /api/hitl/notes", () => {
 		}
 		assert.match(detail.llmResponse, /NODE_CREATE\|a_screen/);
 	});
+
+	it("gives each proposal one-line previews of its input and its records, cut at 240 characters", async () => {
+		await propose(`NODE_CREATE|a_screen|A|screen|${"long description ".repeat(20)}||`);
+
+		const [note] = (await http.get("/api/hitl/notes")).body.notes;
+
+		assert.equal(note.inputPreview.length, 240);
+		assert.ok(note.inputPreview.startsWith("input for NODE_CREATE|a_screen|A|screen|long description long"));
+		assert.ok(note.inputPreview.endsWith("..."));
+		assert.equal(note.llmPreview.length, 240);
+		assert.ok(note.llmPreview.startsWith("<start#$#$> NODE_CREATE|a_screen|A|screen|long description"), "line breaks become spaces");
+		assert.ok(note.llmPreview.endsWith("..."));
+	});
+});
+
+describe("Proposal index failures", () => {
+	it("store the proposal once with a warning, and approve still succeeds", async () => {
+		const warn = console.warn;
+		console.warn = () => {};
+		try {
+			services.vectorStore.failNext("test_proposals", "upsert", "embeddings down");
+			services.llmProvider.nextResponse = records("NODE_CREATE|a_screen|A|screen|||");
+			const ingest = await http.post("/api/ingest", { text: "A screen", userName: "author" });
+			services.vectorStore.clearFailures();
+
+			assert.equal(ingest.status, 200);
+			assert.equal(ingest.body.status, "pending_hitl");
+			assert.match(ingest.body.hitlNote.indexWarning, /embeddings down/);
+			assert.equal((await http.get("/api/hitl/notes")).body.total, 1, "stored once, so there is nothing to retry");
+
+			services.vectorStore.failNext("test_proposals", "delete", "chroma down");
+			const approved = await approve(ingest.body.hitlNote.id);
+			services.vectorStore.clearFailures();
+			assert.equal(approved.status, 200, JSON.stringify(approved.body));
+			assert.equal((await http.get("/api/hitl/notes")).body.total, 0);
+		} finally {
+			console.warn = warn;
+		}
+	});
+});
+
+describe("Ask with unverified knowledge", () => {
+	it("adds pending proposals to the answer prompt only when asked to", async () => {
+		const id = await propose("NODE_CREATE|crew_screen|Crew Screen|screen|Where crews are assigned||");
+		const askPrompt = async (body: object): Promise<string> => {
+			services.llmProvider.requests.length = 0;
+			services.llmProvider.nextResponse = "answer";
+			assert.equal((await http.post("/api/ask", { text: "Where are crews assigned?", ...body })).status, 200);
+			return services.llmProvider.requests.map((request) => `${request.systemPrompt}\n${request.prompt}`).join("\n");
+		};
+
+		const verifiedOnly = await askPrompt({});
+		const withProposals = await askPrompt({ includeUnverifiedKnowledge: true });
+
+		assert.ok(!verifiedOnly.includes("Unverified knowledge context"), "off by default");
+		assert.ok(withProposals.includes("Unverified knowledge context"));
+		assert.ok(withProposals.includes(`Note id: ${id}`), "the proposal found through the index and read from the app data store");
+		assert.ok(withProposals.includes("NODE_CREATE|crew_screen|Crew Screen|screen|Where crews are assigned||"), "its records");
+		assert.ok(withProposals.includes("Suggested by: author"));
+	});
 });
 
 describe("POST /api/hitl/notes/:id/approve", () => {
@@ -190,6 +250,29 @@ describe("Reviewer notes and regeneration", () => {
 		const prompt = services.llmProvider.requests.at(-1)!.systemPrompt;
 		assert.match(prompt, /It is an API\./);
 		assert.match(prompt, /input for NODE_CREATE\|a_screen/);
+	});
+
+	it("does not bring back a proposal approved while its regeneration waited for the model", async () => {
+		const id = await propose("NODE_CREATE|a_screen|A|screen|||");
+		const llm = services.llmProvider;
+		const generateText = llm.generateText;
+		llm.generateText = async function (request) {
+			// Another tab approves the proposal while the model is still answering.
+			assert.equal((await approve(id)).status, 200);
+			this.nextResponse = records("NODE_CREATE|a_api|A|api|||");
+			return generateText.call(this, request);
+		};
+		try {
+			const response = await http.post(noteUrl(id, "/regenerate"), { reviewedBy: "reviewer", reviewerNotes: "It is an API." });
+
+			assert.equal(response.status, 409);
+			assert.match(response.body.error, /no longer pending, so the change was not saved\. Refresh the list\./);
+		} finally {
+			llm.generateText = generateText;
+		}
+		assert.equal((await http.get(noteUrl(id))).status, 404, "the approved proposal stays gone");
+		assert.ok(services.graphStore.nodes.has("node:a_screen"), "the approved text is in the graph");
+		assert.ok(!services.graphStore.nodes.has("node:a_api"));
 	});
 
 	it("keeps the proposal when the regenerated output has no records", async () => {

@@ -1,6 +1,6 @@
 # MindMesh
 
-Prototype personal knowledge management system that extracts graph facts from text/documents, stores approved facts in Neo4j, indexes approved graph records and pending HITL proposals in ChromaDB, and answers questions with a hybrid vector + graph RAG flow.
+Prototype personal knowledge management system that extracts graph facts from text/documents, stores approved facts in Neo4j, keeps pending HITL proposals in a SQLite app data store, indexes the approved graph records and the pending proposals in ChromaDB, and answers questions with a hybrid vector + graph RAG flow.
 
 Its working rule is "LLMs suggest, humans approve, schema enforces": extracted facts become HITL proposals that a reviewer approves, edits, or regenerates with notes before they reach the graph (in `auto` mode, clean creates and updates are applied directly; anything with a schema violation, an ambiguity, a contradiction, or a delete still goes to review). The same pipeline is available three ways: the web UI, the CLIs, and an MCP server that lets any MCP-capable coding agent do the LLM reasoning without MindMesh needing its own LLM key.
 
@@ -14,10 +14,10 @@ User text
   -> IngestionService
   -> ChromaVectorStore.queryNodes() for existing context
   -> Neo4jGraphStore.expandFromNodes() for identity/disambiguation context
-  -> pending HITL notes are retrieved from Chroma for duplicate avoidance
+  -> pending HITL proposals are found through the Chroma proposal index for duplicate avoidance
   -> LLM provider extracts custom line-oriented graph records
   -> normalizeGraphPayload()
-  -> HITL proposal stored in Chroma in HITL mode or when reviewReasons() finds any
+  -> HITL proposal stored (SQLite app data store, then the Chroma proposal index) in HITL mode or when reviewReasons() finds any
   -> otherwise Neo4jGraphStore.applyGraph() (one transaction)
   -> ChromaVectorStore vector sync
 
@@ -39,7 +39,7 @@ Web UI
   -> graph preview from Neo4jGraphStore plus pending HITL overlays
 
 HITL review
-  -> pending proposal (Chroma HITL collection)
+  -> pending proposal (SQLite app data store, through ProposalStorage)
   -> reviewer edits / reviewer notes + regenerate (HitlService.regenerate)
   -> approve: HitlService.approve() -> GraphWriteService.applyPayload()
   -> Neo4jGraphStore.applyGraph() (one transaction) + ChromaVectorStore vector sync
@@ -62,6 +62,7 @@ MCP agent (no MindMesh LLM)
   - Hub: an OpenAI-compatible chat-completions proxy, default model `gpt-4.1-nano`.
 - Graph database: Neo4j using the official `neo4j-driver`. Requires Neo4j 5.23 or later (Community or Enterprise; calendar versions such as 2025.x and 2026.x included). Tested with Community 5.26 and Enterprise 2026.04.
 - Vector database: ChromaDB using `chromadb`.
+- App data: SQLite through Node's built-in `node:sqlite` (no npm package): HITL proposals today.
 - Embeddings: Gemini `gemini-embedding-001` by default; hub embeddings and Chroma's default embedder are also supported.
 - Web server: Express serving JSON APIs and the bundled Preact/CSS frontend.
 - Graph UI: Preact for UI state; graph rendering with NeoVis (`neovis.js`).
@@ -76,12 +77,12 @@ The code under `src/` has three layers, plus the code that wires them together a
 - `src/apps/`: the interfaces: `api/` (Express server, the web backend), `mcp/` (MCP server), `cli/` (commands), `web/` (Preact UI, runs in the browser).
 - `src/bootstrap/`: the composition root. `createMindMesh()` reads the config, creates the configured adapters, passes them into the core services, and returns the services; the apps call it once at startup.
 - `src/core/`: the engine: services, schema, prompts, ingestion, RAG, HITL proposals, admin, config. No database or HTTP code, and no adapter imports: services receive their stores and LLM as constructor arguments.
-- `src/adapters/`: the pluggable parts that talk to outside systems: `neo4j/`, `chroma/`, `llm/`, `embedding/`.
-- `src/shared/`: generic helpers with no MindMesh knowledge (`toSnakeCase()`, `writeFileAtomic()`, `isMainModule()`, `httpError()`); every layer and the browser bundle may import them.
+- `src/adapters/`: the pluggable parts that talk to outside systems: `neo4j/`, `chroma/`, `sqlite/`, `llm/`, `embedding/`.
+- `src/shared/`: generic helpers with no MindMesh knowledge (`toSnakeCase()`, `previewText()`, `writeFileAtomic()`, `isMainModule()`, `httpError()`); every layer and the browser bundle may import them.
 
 `test/layers.test.ts` enforces which layer may import which.
 
-Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer diagram and a file-level import graph.
+Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer diagram and a file-level import graph; `docs/knownIssues.md` lists the known limitations accepted for now.
 
 - `src/core/config.ts`: central config loader. Reads repo-root `config.json`, applies optional `{{KEY}}` placeholders from `config.replacements.json` or caller-supplied replacements, and returns the parsed runtime config.
 - `src/apps/cli/readInput.ts`: shared CLI argument parser for `--file`, `--interactive`, `--provider`, `--scope`, and positional text.
@@ -89,14 +90,16 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/apps/cli/ask.ts`: question-answering entry point.
 - `src/apps/cli/testConnections.ts`: Neo4j and Chroma connectivity plus write/query smoke tests.
 - `src/apps/cli/testLlm.ts`: provider reachability and graph extraction smoke test.
-- `test/`: `npm test` suite (`node:test`): the web API and MCP tools over in-memory stores (`test/helpers/`), plus checks that only `GraphWriteService` calls store write methods (`writeGate.test.ts`) and that no file imports a layer it must not (`layers.test.ts`). `contracts.typecheck.ts` is checked by `npm run typecheck` only: every adapter fits its contract.
+- `test/`: `npm test` suite (`node:test`): the web API and MCP tools over in-memory stores (`test/helpers/`), plus checks that only `GraphWriteService` calls store write methods and only `ProposalStorage` writes proposals (`writeGate.test.ts`) and that no file imports a layer it must not (`layers.test.ts`). `contracts.typecheck.ts` is checked by `npm run typecheck` only: every adapter fits its contract.
 - `src/bootstrap/createMindMesh.ts`: composition root. `createMindMesh(config, overrides)` builds the stores and services once for the web server, the MCP server, and the CLIs (tests pass in-memory stores and a scripted LLM as overrides).
-- `src/core/contracts/`: what the adapters implement. Store and provider interfaces with their optional capabilities (`stores.ts`, `providers.ts`), the record types (`records.ts`), and the scope rules every store follows (`scope.ts`).
+- `src/core/contracts/`: what the adapters implement. Store and provider interfaces with their optional capabilities (`stores.ts`, `appData.ts`, `providers.ts`), the record types (`records.ts`), and the scope rules every store follows (`scope.ts`).
 - `src/core/capabilities.ts`: which optional store features are present; MCP, the API and the admin panel offer only those (a missing one answers 501).
 - `src/core/llm/llmRequests.ts`: builds the extraction and answer requests and parses the model's records; the LLM providers only send and return text.
 - `src/shared/`: generic helpers that import nothing from the project (snake case, atomic file writes, optional package imports, the run-directly check, errors carrying an HTTP status).
 - `tsconfig.json`: type checking only (`npm run typecheck`, strict); Node runs the `.ts` files directly.
+- `.npmrc`: `engine-strict`, so `npm install` refuses a Node.js older than `engines` in `package.json` (see Setup).
 - `src/core/proposals/hitlService.ts`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
+- `src/core/proposals/proposalStorage.ts`: the one gate for proposal reads and writes. Saves to the app data store, then the proposal index (an index failure is a warning); search by meaning, rebuild of the index. `proposalDocument.ts` is the text that gets embedded.
 - `src/core/proposals/proposalViews.ts`, `proposalPreview.ts`, `manualRecords.ts`: plain helpers of the HITL service: list items and filters, pending proposals merged over the approved graph for review, and form fields turned into records.
 - `src/core/graph/graphWriteService.ts`: the one gate for graph writes. Graph check, one Neo4j transaction, Chroma vector sync, and the `VECTOR_SYNC_FAILED` error.
 - `src/core/ingestion/ingestionService.ts`: retrieval-augmented extraction: graph and pending-proposal context, the extraction prompt, the LLM call, and `prepareExtraction()` (reconcile, normalize, graph check).
@@ -107,7 +110,8 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `schema/graphSchema.json`: schema registry for allowed node types, relationship types, required properties, and LLM-facing descriptions.
 - `src/core/schema/graphSchema.ts`: loads the schema registry and formats the schema catalog injected into extraction prompts.
 - `src/adapters/neo4j/neo4jGraphStore.ts`: Neo4j persistence, search, graph expansion, direct CRUD, and smoke test implementation. `neo4jRecords.ts` beside it turns Neo4j values into records and holds the scope filter and merge as Cypher.
-- `src/adapters/chroma/chromaVectorStore.ts`: Chroma node/relation/HITL collections, vector query, and smoke test implementation.
+- `src/adapters/chroma/chromaVectorStore.ts`: Chroma node and relation collections, the proposal index, vector query, and smoke test implementation.
+- `src/adapters/sqlite/`: the SQLite app data store. `sqliteAppDataStore.ts` (opens the file, WAL, migrations on open), `migrations.ts` (numbered schema steps), `proposals.ts` (the proposals table).
 - `src/adapters/embedding/geminiEmbeddingProvider.ts`: Gemini embedding adapter used to precompute Chroma vectors without downloading Hugging Face models.
 - `src/adapters/embedding/hubEmbeddingProvider.ts`: OpenAI-compatible hub embedding adapter.
 - `src/core/rag/hybridRagService.ts`: vector entry-point retrieval, Neo4j expansion, context formatting, and final answer generation.
@@ -120,15 +124,15 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/core/prompts/promptRegistry.ts`: loads prompt files and renders the extraction prompt placeholders, including the HITL reviewer revision section.
 - `src/core/rag/graphContext.ts`: formats graph context for Ask (`formatGraphContext`) and for extraction (`formatExtractionGraphContext`).
 - `src/core/logging/debugLogger.ts`: opt-in, scope-filtered debug log files.
-- `src/adapters/{llm,embedding,neo4j,chroma}/providerFactory.ts`: pick the configured provider implementation and load only its npm package.
-- `src/apps/cli/reindexVectors.ts`: rebuilds Chroma node/relation vectors from Neo4j; `src/apps/cli/clearChroma.ts`: deletes Chroma collections.
+- `src/adapters/{llm,embedding,neo4j,chroma,sqlite}/providerFactory.ts`: pick the configured provider implementation and load only its npm package.
+- `src/apps/cli/reindexVectors.ts`: rebuilds Chroma node/relation vectors from Neo4j and the proposal index from the app data store; `src/apps/cli/clearChroma.ts`: deletes Chroma collections.
 - `src/core/admin/`: admin panel logic. `adminService.ts` (overview, consistency, backup, wipe, reindex, query console), `adminAuth.ts` (password hashing, sessions, lockout), `auditLog.ts`. Routes are in `src/apps/api/adminRoutes.ts`; `src/apps/cli/adminPassword.ts` sets the password.
 - `prompts/`: extraction, answer, context-format, and job prompt templates.
 - `MEMORY_BANK/`: compressed context for coding agents: `core.md` (purpose and hard rules), `codeMap.md` (where each pathway lives in the code), `activeContext.md` (the current task), `roadmap.md` (planned work). `CLAUDE.md` tells Claude Code how to use them. This README stays the single source for behavior.
 
 ## Setup
 
-MindMesh needs Node.js 22.18 or newer (developed on Node 24). The backend and the tests are TypeScript (strict mode); the browser code under `src/apps/web` stays JavaScript. Node runs the `.ts` files directly by stripping the types, with no build step and no generated JavaScript, and `npm run typecheck` checks the types. Only TypeScript that Node can strip is used (no enums, namespaces or constructor parameter properties; `tsconfig.json` enforces it).
+MindMesh needs Node.js 22.18 or newer (developed on Node 24; the tests also pass on 22.18.0). Run `node --version` to check. It needs two features that are built into Node from that version on: running `.ts` files directly (type stripping) and SQLite (`node:sqlite`, for the app data store). Node 20 has neither and is out of support. `npm install` refuses an older Node (`EBADENGINE`, from `engines` in `package.json` and `engine-strict` in `.npmrc`); `npm run` and `node` do not check, and an older Node started on a `.ts` file fails with `ERR_UNKNOWN_FILE_EXTENSION` (`Unknown file extension ".ts"`). On Node 22, SQLite prints `ExperimentalWarning: SQLite is an experimental feature` on stderr once per process; it is harmless (stdout, which carries the MCP protocol, stays clean). Node 24 prints no warning. The backend and the tests are TypeScript (strict mode); the browser code under `src/apps/web` stays JavaScript. Node runs the `.ts` files directly by stripping the types, with no build step and no generated JavaScript, and `npm run typecheck` checks the types. Only TypeScript that Node can strip is used (no enums, namespaces or constructor parameter properties; `tsconfig.json` enforces it).
 
 Install dependencies from the repo root:
 
@@ -146,7 +150,7 @@ Neo4j database: neo4j   (set graph.neo4j.database for a named database)
 Chroma: http://localhost:8000
 ```
 
-`npm run chroma:start` starts a local Chroma server with data in `./chroma_data` (requires the Python `chroma` CLI).
+Start a local Chroma server with the Python CLI (`pip install chromadb`) from the repository root: `chroma run` keeps its data in `./chroma` (gitignored; `--path <folder>` picks another folder). There is no npm script for it: inside npm scripts, `chroma` resolves to the CLI of the `chromadb` npm package, which on Windows runs only on ARM64. The app data store keeps its SQLite file in the gitignored `data/` folder, `data/appdata/mindmesh.db` by default (created on first start; set by `appData.sqlite.path`).
 
 Create a local POC config and graph schema if needed (`config.json`, `config.replacements.json`, and `schema/graphSchema.json` are gitignored, so a fresh clone only has the examples):
 
@@ -202,6 +206,8 @@ Replacement model:
 
 `scope.nodes` and `scope.relations` switch node and relation scopes on; both are off when not set. `config.example.json` turns node scopes on; see Scope.
 
+`appData.provider` (`sqlite`, the only one) and `appData.sqlite.path` (relative to the repository root whatever folder a process starts in, so the web server, the MCP server and the CLIs share one file; or absolute; `:memory:` keeps everything in memory and is for tests) say where the app data store keeps HITL proposals. Missing folders are created. When the file does not exist yet, the process creates it and says so on stderr (`[appdata] Created a new app data store at <full path>.`); a new empty database where one was expected usually means a wrong path. The file is opened with a 5-second busy timeout (set first) and in WAL mode, because the web server and the MCP server open it at the same time. On open, the store brings the database schema up to date (numbered steps in `src/adapters/sqlite/migrations.ts`, tracked in SQLite's `user_version`, each run in one transaction) and refuses a database written by a newer MindMesh. Back the file up with the admin backup (or copy it while no MindMesh process is running).
+
 `admin.passwordHash` (written by `npm run kg:admin:password`, empty by default, which disables the admin panel) and `admin.sessionMinutes` (default 30) configure the admin panel; see Admin Panel.
 
 Example:
@@ -222,7 +228,7 @@ Example:
 }
 ```
 
-Only the LLM provider names `gemini`, `ollama`, `custom`, and `hub`; graph/vector provider names `neo4j`/`chroma`; and embedding provider names `gemini`/`hub`/`chroma` are currently implemented.
+Only the LLM provider names `gemini`, `ollama`, `custom`, and `hub`; graph/vector/app data provider names `neo4j`/`chroma`/`sqlite`; and embedding provider names `gemini`/`hub`/`chroma` are currently implemented.
 
 ## Graph Schema
 
@@ -381,7 +387,7 @@ Start the MCP server:
 npm run kg:mcp
 ```
 
-stdout carries the MCP protocol, so the server sends all of its console output to stderr.
+stdout carries the MCP protocol, so the server sends all of its console output to stderr: every console method, including `console.debug`, `dir` and `table`, which Node writes to stdout without going through `console.log`. Code that writes to `process.stdout` directly is not redirected.
 
 ### Connecting an agent
 
@@ -494,22 +500,22 @@ Security:
 
 Tabs:
 
-- **Overview**: runtime (providers, models, Neo4j and Chroma addresses), the Neo4j version and edition, constraints and indexes, nodes outside `KnowledgeNode`, node and relation counts per type, every Chroma collection with its role (`nodes`, `relations`, `proposals`, or other) and count, and the number of pending proposals. Schema health lists types present in the graph but missing from the schema, and approved types no node or relation uses.
+- **Overview**: runtime (providers, models, Neo4j and Chroma addresses), the Neo4j version and edition, constraints and indexes, nodes outside `KnowledgeNode`, node and relation counts per type, every Chroma collection with its role (`nodes`, `relations`, `proposals` for the proposal index, or other) and count, and the number of pending proposals (from the app data store). The runtime list includes the app data provider and path. Schema health lists types present in the graph but missing from the schema, and approved types no node or relation uses.
 - **Maintenance**:
   - The consistency check compares Neo4j ids with the node and relation vectors and reports records without a vector and vectors without a record. **Repair** indexes the missing records and deletes the orphan vectors.
   - **Download backup** saves a JSON file (`format: "mindmesh-backup"`, `version: 2`) with the graph schema (the schema file's content: types, field guidance, scope dimensions), the graph (up to 10000 nodes; `truncated` says when there were more) and all pending proposals, the only data that cannot be rebuilt. Vectors are not included; they are rebuilt from the graph.
 - **Query console** (each part shows only when the stores support it: capabilities `cypher` and `vectorInspection`, see Provider Interfaces): read-only Cypher with JSON parameters and a row limit, under the same rules as MCP `query_cypher`, with the results in a table. Vector match runs one text query against the selected Chroma collections and lists the top matches per collection; a collection that fails (for example one built with another embedding) shows its error without stopping the others.
 - **Danger zone**:
-  - **Reindex** rebuilds `kg_nodes` and `kg_relationships` from Neo4j, like `npm run kg:reindex-vectors`.
+  - **Reindex** rebuilds `kg_nodes` and `kg_relationships` from Neo4j and the proposal index from the app data store, like `npm run kg:reindex-vectors`.
   - **Delete Neo4j data** removes every `KnowledgeNode` and its relations (in batches of 1000) and clears the graph vectors to keep the stores in sync. Other node labels, constraints, and indexes are kept.
-  - **Delete graph vectors** clears only `kg_nodes` and `kg_relationships`. Run Reindex or Repair afterwards.
-  - **Delete all proposals** clears the HITL collection.
+  - **Delete graph vectors** clears every derived vector: `kg_nodes`, `kg_relationships` and the proposal index. The proposals themselves are kept. Run Reindex afterwards (Repair restores only the graph vectors).
+  - **Delete all proposals** deletes every proposal from the app data store and clears the proposal index.
   - **Delete everything** does all of the above.
-  - **Restore from backup** replaces everything with a backup file. Choosing the file shows its export time, source database and counts (and a warning when it was truncated) before anything happens. On confirmation the server checks the whole file first (format, `version: 2`, schema, node ids `node:<name>` with a type, unique relation ids starting with `rel:` whose endpoints are nodes in the file, proposals with an id and text); a bad file is refused with the first problems listed and nothing is changed. Then it deletes the graph, its vectors and all proposals (like **Delete everything**), writes the schema file, writes the nodes and relations exactly as backed up (fields, scopes and timestamps) in one Neo4j transaction, indexes their vectors from what Neo4j stored, and writes the proposals back with their ids, authors, reviewer notes and regeneration history (list counts are recomputed from the text). Version 1 backups (without a schema) cannot be restored.
+  - **Restore from backup** replaces everything with a backup file. Choosing the file shows its export time, source database and counts (and a warning when it was truncated) before anything happens. On confirmation the server checks the whole file first (format, `version: 2`, schema, node ids `node:<name>` with a type, unique relation ids starting with `rel:` whose endpoints are nodes in the file, proposals with an id and text); a bad file is refused with the first problems listed and nothing is changed. Then it deletes the graph, its vectors and all proposals (like **Delete everything**), writes the schema file, writes the nodes and relations exactly as backed up (fields, scopes and timestamps) in one Neo4j transaction, indexes their vectors from what Neo4j stored, and writes the proposals back with their ids, authors, reviewer notes and regeneration history (list counts are recomputed from the text), all of them in one SQLite transaction, then indexes them in batches of 100. Version 1 backups (without a schema) cannot be restored.
   - Download a backup first.
 - **Audit log**: the newest admin actions.
 
-Graph and vector maintenance goes through `GraphWriteService` like every other graph write; the proposal wipe goes through `HitlService`.
+Graph and vector maintenance goes through `GraphWriteService` like every other graph write; proposal wipes and the proposal index go through `HitlService` and `ProposalStorage`.
 
 API (session required, except `status`, `login` and `logout`):
 
@@ -562,7 +568,7 @@ Clear Chroma data:
 npm run kg:clear-chroma -- --yes
 ```
 
-By default this deletes the three configured app collections, `kg_nodes`, `kg_relationships` and `fleeting_notes_hitl` (pending HITL proposals are lost) and does not require Chroma reset/admin permissions. It reads only the `vector.chroma` settings, so it still works when the schema, Neo4j or embedding settings are broken. To rebuild only the graph vectors, use `npm run kg:reindex-vectors` instead. The command refuses to run when the configured vector provider is not Chroma.
+By default this deletes the three configured app collections, `kg_nodes`, `kg_relationships` and `kg_proposals` (the proposal index; the proposals stay in the app data store, and `npm run kg:reindex-vectors` rebuilds every collection) and does not require Chroma reset/admin permissions. It reads only the `vector.chroma` settings, so it still works when the schema, Neo4j or embedding settings are broken. To rebuild the vectors without deleting the collections by hand, use `npm run kg:reindex-vectors` instead. The command refuses to run when the configured vector provider is not Chroma.
 
 If your Chroma server allows reset (`allow_reset: true` in the Chroma server config), you can reset the whole server; Chroma can take a few minutes for this:
 
@@ -582,7 +588,7 @@ Reindex Neo4j graph descriptions into Chroma vectors:
 npm run kg:reindex-vectors
 ```
 
-Neo4j is the source of truth; Chroma node and relation vectors are derived from it and share the same ids (`node:<name>`, `rel:<hash>`). The npm script runs `src/apps/cli/reindexVectors.ts` with `--fresh`: it empties `kg_nodes` and `kg_relationships` and rebuilds them exactly from Neo4j, so vectors of items deleted or re-identified directly in Neo4j disappear too. HITL proposals in `fleeting_notes_hitl` are not touched.
+Neo4j is the source of truth; Chroma node and relation vectors are derived from it and share the same ids (`node:<name>`, `rel:<hash>`). The npm script runs `src/apps/cli/reindexVectors.ts` with `--fresh`: it empties `kg_nodes` and `kg_relationships` and rebuilds them exactly from Neo4j, so vectors of items deleted or re-identified directly in Neo4j disappear too. It also rebuilds the proposal index (`kg_proposals`) from the pending proposals in the app data store, in batches of 100; `--fresh` empties it first, and without it entries are only written. The admin **Reindex** does the same with `--fresh`.
 
 `--fresh` refuses to run when the graph has at least `--limit` nodes (default 5000), since vectors beyond the limit would be dropped. To only upsert without emptying the collections first, run the script directly without the flag:
 
@@ -901,7 +907,7 @@ Default collections:
 
 - `kg_nodes`
 - `kg_relationships`
-- `fleeting_notes_hitl`
+- `kg_proposals` (`vector.chroma.proposalCollection`; optional, this is its default. It was `hitlCollection` / `fleeting_notes_hitl` before 2026-12-25, from when the collection held the proposals themselves. The old key is ignored and the old collection is no longer used; the admin overview lists it with the role `other`. Run Reindex once to fill `kg_proposals`. The old collection is harmless; to remove it, use `npm run kg:clear-chroma -- --yes --reset` (when the server allows reset) and Reindex, since everything in Chroma can be rebuilt.)
 
 Node documents concatenate:
 
@@ -943,18 +949,26 @@ Relationship metadata:
 
 Node and relationship vectors share their ids with Neo4j and are derived from it; `npm run kg:reindex-vectors` rebuilds them (see Commands).
 
-HITL note documents contain the pending proposal status, user/source metadata, original input, and LLM proposed graph mutations. Their metadata includes:
-
-- counts for proposed node/relation upserts, deletions, schema suggestions, ambiguity signals, and contradiction signals
-- `scope`: the ingest scope (empty for none); `queryHitlNotes` with a scope filter (Ask's unverified knowledge) keeps proposals whose ingest scope matches the filter like a node scope (a dimension the proposal does not name matches); it filters the stored text after the vector query, because proposals are not rebuildable
-- `reviewerNotes`: the latest reviewer notes, saved from the HITL UI or by an agent
-- `regenerated`, `regeneratedBy`, `regeneratedAt`, `regenerationOrigin` (`ui` or `agent`): set when the proposal was regenerated. The proposal is overwritten and no history is kept.
-
-HITL note ids look like `hitl:<base36-time>:<12 hex>`. The HITL UI also shows a short reference made of `#` plus the first 6 hex characters (e.g. `#d964db`), and the MCP tools accept it in place of the full id when it matches exactly one pending note.
+`kg_proposals` is the proposal index: one entry per pending proposal, with the proposal's id. HITL proposals themselves live in the app data store (see Proposal Storage); the index only finds them by meaning and is rebuilt from the app data store by `npm run kg:reindex-vectors`. The document is `proposalDocument()`: status, author, source, ingest scope and creation time, the original input, and the proposed records. Metadata: `kind: "hitl_ingestion"` and `scope` (the ingest scope).
 
 When `embedding.provider` is `gemini`, the app sends document/query text to Gemini, stores explicit embeddings in Chroma, and queries with explicit query embeddings. This avoids Chroma's JavaScript default embedding function and its Hugging Face model download.
 
-The current RAG flow queries only `kg_nodes`; relationship vectors are indexed for future retrieval paths. HITL notes are queried separately when ingestion needs pending context or ASK opts into unverified knowledge.
+The current RAG flow queries only `kg_nodes`; relationship vectors are indexed for future retrieval paths. The proposal index is queried separately when ingestion needs pending context or Ask opts into unverified knowledge.
+
+## Proposal Storage
+
+HITL proposals live in the app data store (SQLite, `appData` in the config), one row per proposal in the `proposals` table: id, status, author (`user_name`), source, ingest scope, creation time, the original input, the pipe-delimited records (`llm_response`), the list counts (proposed node/relation upserts, deletes, schema suggestions, ambiguity and contradiction signals), and:
+
+- `reviewer_notes`: the latest reviewer notes, saved from the HITL UI or by an agent.
+- `regenerated`, `regenerated_by`, `regenerated_at`, `regeneration_origin` (`ui` or `agent`): set when the proposal was regenerated. The proposal is overwritten and no history is kept.
+
+Approving or rejecting a proposal deletes its row. A change to a proposal (reviewer notes, a regeneration) is saved only while the proposal is still pending: the update and the check are one SQL statement. A change that arrives after the proposal was approved or rejected (another tab, an agent, or a regeneration that was still waiting for the model) fails with `PROPOSAL_NOT_PENDING` (409, "Proposal <id> is no longer pending, so the change was not saved. Refresh the list.") and does not bring the proposal back.
+
+`ProposalStorage` (`src/core/proposals/proposalStorage.ts`) is the only code that writes proposals (`test/writeGate.test.ts` enforces it). A create, update or delete writes the row first and then the proposal index. A proposal change always wins: when only the index step fails, the change is kept and the request still succeeds, with a warning on stderr that names `npm run kg:reindex-vectors`. A new or changed proposal also carries it as `hitlNote.indexWarning` in the web response (`warning` in MCP `submit_ingest`), so nobody resubmits and stores it twice; until the next reindex, that proposal is in the review lists but not found by meaning. An approve or reject whose index cleanup fails still succeeds. Only the admin wipe of the proposal index (**Delete graph vectors**) fails with `PROPOSAL_INDEX_SYNC_FAILED` (503) when Chroma refuses. Search by meaning (ingestion's pending context, Ask's unverified knowledge, MCP `search_proposals`) asks the index for four times `topK` ids and reads those proposals from the app data store. An index entry with no row behind it (left by a failed index delete, or from before the app data store) is skipped and deleted from the index. With a scope filter, search keeps proposals whose ingest scope matches it like a node scope (a dimension the proposal does not name matches). Lists are sorted by creation time across all pending proposals before the page is cut.
+
+Proposals that were stored in Chroma before the app data store existed are not moved; they disappear from the lists.
+
+HITL note ids look like `hitl:<base36-time>:<12 hex>`. The HITL UI also shows a short reference made of `#` plus the first 6 hex characters (e.g. `#d964db`), and the MCP tools accept it in place of the full id when it matches exactly one pending note.
 
 ## Ingestion Context Flow
 
@@ -962,7 +976,7 @@ The current RAG flow queries only `kg_nodes`; relationship vectors are indexed f
 
 1. Query Chroma node collection with `ingestion.contextTopK`. The ingest scope does not filter retrieval (see Scope).
 2. Expand Neo4j graph from returned node IDs with `ingestion.contextDepth`.
-3. Query/list pending HITL notes and parse their proposed mutations as unverified pending context.
+3. Search pending HITL proposals (proposal index, then the app data store) and parse their proposed mutations as unverified pending context.
 4. Format approved graph and pending HITL context as human-readable node/fact lists while preserving exact `node:*` IDs.
 5. Render the extraction prompt template with schema, existing graph context, the ingest scope, and new user input.
 6. Ask the selected LLM to extract graph records from the new input while using existing/pending context for identity resolution only.
@@ -994,7 +1008,7 @@ If ingestion context config is omitted, `contextTopK` and `contextDepth` fall ba
 3. Query Chroma node collection with `topK` from config.
 4. Use returned node IDs as entry points.
 5. Expand Neo4j graph from those entry points to configured `depth`.
-6. Optionally retrieve pending HITL notes as unverified knowledge.
+6. Optionally retrieve pending HITL proposals as unverified knowledge.
 7. Format graph context as compact node and relation lists.
 8. Ask the selected LLM to answer using verified graph context, with chat memory only for follow-up reference resolution.
 
@@ -1029,6 +1043,7 @@ Layout and behavior:
 - The graph preview renders with NeoVis: pan/zoom, hover focus with a tooltip, click-to-select focus, and compact relationship labels. (A second renderer, Graphology + Sigma, was removed on 2026-12-19.)
 - The graph panel includes instant client-side search over the loaded preview and full Neo4j search on submit. Search results focus a loaded node or fetch its neighborhood.
 - The main workspace side panel has **Ask** and **Ingest** tabs, with one set of **Scope** pickers for both when node scopes are on (one select per scope dimension, None plus its values, kept for the browser session): Ask answers from knowledge matching each chosen dimension (see Scope); Ingest sends it as the ingest scope.
+- Under the Ask box, **Include unapproved HITL information?** (off by default; sent as `includeUnverifiedKnowledge`) adds the pending proposals closest to the question to the answer prompt, under a separate unverified heading (RAG Flow, step 6).
 - Node and relation forms (main page and HITL) have a Scope field with a row of toggles per dimension when that kind of scope is switched on (a text field when the schema declares no dimensions). The graph hover tooltip shows the scope.
 - Clicking a node or relation opens a details modal to edit or delete it. The Name field is read-only for nodes that already exist in the graph, because the name is part of the node id; change the label instead.
 - Graph action buttons open modals to create nodes and relationships manually. Node and relation forms start with an empty type, which must be filled with a schema type; the Name placeholder shows the name derived from the label, which becomes the permanent id if Name is left empty.
@@ -1065,14 +1080,14 @@ API endpoints:
 - `POST /api/jobs/nugget`: runs the nugget job over a selected/random graph neighborhood.
 - `GET /api/schema`: returns the editable graph schema and its `contentHash`.
 - `PUT /api/schema`: saves editable graph schema JSON (`schema` or `rawJson`). `expectedHash` (the loaded `contentHash`) is required: without it 428, a file changed since it was loaded 409, an invalid schema 400.
-- `GET /api/hitl/notes`: lists pending HITL notes, each with its counts, review-signal counts, reviewer notes, regeneration fields, and `llmResponse` (used for per-operation card counts), oldest first, plus `total` (all pending notes) and `limit`. When `total` is larger than the page, the HITL list says how many are hidden.
+- `GET /api/hitl/notes`: lists pending HITL notes, each with its counts, review-signal counts, reviewer notes, regeneration fields, one-line previews of the input and the records (`inputPreview`, `llmPreview`, up to 240 characters), and `llmResponse` (used for per-operation card counts), oldest first, plus `total` (all pending notes) and `limit`. When `total` is larger than the page, the HITL list says how many are hidden.
 - `GET /api/hitl/notes/:id`: returns one HITL proposal: its counts and review fields, the pipe-delimited `llmResponse`, and `records` (the same proposal parsed into `nodes`, `relations`, `nodeDeletes`, `relationDeletes`, `schemaSuggestions`, `schemaViolations`, `schemaWarnings`). List items carry `records` too.
 - `GET /api/hitl/notes/:id/graph`: previews one HITL proposal over graph context.
 - `POST /api/hitl/notes/:id/graph`: previews edited HITL proposal text.
 - `GET /api/hitl/graph`: returns approved graph overlaid with pending HITL proposals. The preview endpoints also return `schema` and `scopeSettings`, like `/api/graph`. In both preview endpoints, pending items carry `pendingHitl`, `pendingOperation`, `hitlNoteId`, and `approved` (the DB version before the proposal, absent for items not yet in the graph).
 - `POST /api/hitl/nodes`, `PUT /api/hitl/nodes/:id`, `DELETE /api/hitl/nodes/:id`: direct reviewer node mutations, or pending proposals when schema validation fails.
 - `POST /api/hitl/relations`, `PUT /api/hitl/relations/:id`, `DELETE /api/hitl/relations/:id`: direct reviewer relation mutations, or pending proposals when schema validation fails.
-- `PUT /api/hitl/notes/:id/reviewer-notes`: saves reviewer notes on a pending proposal.
+- `PUT /api/hitl/notes/:id/reviewer-notes`: saves reviewer notes on a pending proposal (404 when it does not exist, 409 `PROPOSAL_NOT_PENDING` when it was decided meanwhile).
 - `POST /api/hitl/notes/:id/regenerate`: accepts `{ reviewerNotes, llmResponse, reviewedBy }`, re-runs extraction on the original input with the notes and the current draft as baseline, and overwrites the proposal. Fails without changing the note if the LLM output has no records.
 - `POST /api/hitl/notes/:id/approve`: validates and applies an edited HITL proposal, merges its approved type suggestions into the schema only after the graph apply succeeds, then removes the pending note.
 - `DELETE /api/hitl/notes/:id`: rejects and deletes a HITL proposal.
@@ -1105,8 +1120,8 @@ Core builds the extraction and answer requests, logs the raw response, and parse
 Stores implement the interfaces in `src/core/contracts/stores.ts`, which list every method with its parameters:
 
 - `GraphStore`: the graph, the source of truth (Neo4j): writes through `applyGraph()` and the single-record upserts and deletes, reads, expansion, maintenance (`deleteAllKnowledge()`, `restoreGraph()`, `listIds()`, `getDatabaseInfo()`), `close()`.
-- `SearchStore`: the node and relation search index, derived from the graph and rebuildable (Chroma): `upsertGraphIndex()`, `queryNodes()`, the deletes, `listIndexIds()` (admin consistency check), `clearGraphIndex()` (`kg:reindex-vectors`).
-- `ProposalStore`: HITL proposals, which live only here (Chroma today): `upsertHitlNote()`, `listHitlNotePage({ status, limit, offset, order })` (sorted by `createdAt` across all matching notes before the page is cut; `limit` 0 returns all), `listHitlNotes()`, `getHitlNote()`, `deleteHitlNotes()`, `queryHitlNotes()`, `clearHitlCollection()`.
+- `SearchStore` (also exported as `VectorStore`): derived search indexes, all rebuildable (Chroma). The node and relation index, derived from the graph: `upsertGraphIndex()`, `queryNodes()`, the deletes, `listIndexIds()` (admin consistency check), `clearGraphIndex()` (`kg:reindex-vectors`). The proposal index, derived from the app data store: `upsertProposalIndex()`, `deleteProposalIndex()`, `queryProposalIndex(query, topK)` (ids and distances only), `clearProposalIndex()`.
+- `AppDataStore` (`src/core/contracts/appData.ts`): the app's own data, the source of truth for it (SQLite): `proposals` (`create()`, which fails on an existing id; `createMany()`, all or none; `update()`, which changes only a pending proposal and returns whether it did; `get()`, `getMany()` in the order of the ids, `list({ status, limit, offset, order })` sorted by `createdAt` then id before the page is cut (`limit` 0 returns all), `delete()`, `clear()`), `verifyConnectivity()`, `close()`. Later areas (users, spaces) become further members next to `proposals`.
 
 Optional features. A store declares the ones it supports in its `capabilities` property; a feature counts only when it is declared and its methods exist (`src/core/capabilities.ts`). The services expose the result as `capabilities`, and the admin overview (`GET /api/admin/overview`) reports it.
 
@@ -1125,9 +1140,9 @@ To add a provider, create the adapter and update the relevant `providerFactory.t
 
 ## Agent Notes
 
-- This is a POC, not a hardened service. There is no migration system and no delete/update reconciliation for removed facts. `npm test` covers the web API, MCP tools and services over in-memory stores; the database and LLM smoke tests need the real services.
+- This is a POC, not a hardened service. Only the app data store has schema migrations (Neo4j and Chroma need none), and there is no delete/update reconciliation for removed facts. `npm test` covers the web API, MCP tools and services over in-memory stores; the database and LLM smoke tests need the real services. Known limitations accepted for now are listed in `docs/knownIssues.md`.
 - `config.json` may contain local placeholders or local secrets. Inspect `config.example.json` for shape, and keep real replacement values in local-only `config.replacements.json` or another private source.
 - Prompt behavior is part of the application contract. Update prompt files and README together when changing extraction or answer semantics.
-- Chroma retrieval depends on its configured embedding implementation. If you switch embedding providers or dimensions, run `npm run kg:reindex-vectors` to rebuild the node and relation collections. HITL proposals are embedded too and cannot be rebuilt from Neo4j, so approve or reject pending proposals first, then recreate the HITL collection (`kg:clear-chroma` deletes it).
+- Chroma retrieval depends on its configured embedding implementation. If you switch embedding providers or dimensions, run `npm run kg:reindex-vectors` to rebuild the node and relation collections and the proposal index. With different dimensions, delete the collections first (`npm run kg:clear-chroma -- --yes`); the proposals stay in the app data store.
 - Neo4j relationship type is always `RELATES_TO`; the semantic relation is stored in the `relation` property.
 - The fallback ingestion text in `src/apps/cli/ingest.ts` is intentionally large and domain-specific. It is sample data, not a schema definition.

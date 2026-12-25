@@ -6,6 +6,7 @@ import { createMindMesh } from "../src/bootstrap/createMindMesh.ts";
 import type { MindMeshConfig } from "../src/core/contracts/config.ts";
 import { describeRuntime } from "../src/core/config.ts";
 import type { Prompts } from "../src/core/prompts/promptRegistry.ts";
+import { SqliteAppDataStore } from "../src/adapters/sqlite/sqliteAppDataStore.ts";
 import { MemoryGraphStore, createMemoryVectorStore } from "./helpers/memoryStores.ts";
 
 async function contextSettings(settings: Pick<MindMeshConfig, "rag" | "ingestion">) {
@@ -15,6 +16,7 @@ async function contextSettings(settings: Pick<MindMeshConfig, "rag" | "ingestion
 		prompts: {} as Prompts,
 		graphStore: new MemoryGraphStore(),
 		vectorStore: createMemoryVectorStore(),
+		appDataStore: new SqliteAppDataStore(":memory:"),
 	});
 	const { contextTopK, contextDepth } = services.ingestionService.ingestion;
 	const runtime = describeRuntime(config);

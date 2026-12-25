@@ -3,6 +3,9 @@
 	"version": "0.1.0",
 	"private": true,
 	"type": "module",
+	"engines": {
+		"node": ">=22.18.0"
+	},
 	"scripts": {
 		"test": "node --test \"test/*.test.ts\"",
 		"test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=\"test/**\" \"test/*.test.ts\"",
@@ -16,8 +19,7 @@
 		"kg:clear-chroma": "node src/apps/cli/clearChroma.ts",
 		"kg:reindex-vectors": "node src/apps/cli/reindexVectors.ts -- --fresh",
 		"kg:admin:password": "node src/apps/cli/adminPassword.ts",
-		"kg:mcp": "node src/apps/mcp/server.ts",
-		"chroma:start": "chroma run --path ./chroma_data"
+		"kg:mcp": "node src/apps/mcp/server.ts"
 	},
 	"dependencies": {
 		"@modelcontextprotocol/sdk": "^1.30.0",

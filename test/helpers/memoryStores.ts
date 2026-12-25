@@ -538,7 +538,7 @@ export const TEST_CHROMA_CONFIG: ChromaConfig = {
 	path: "http://localhost:1",
 	nodeCollection: "test_nodes",
 	relationCollection: "test_relations",
-	hitlCollection: "test_hitl",
+	proposalCollection: "test_proposals",
 };
 
 // The real ChromaVectorStore over the fake client. `failNext(collection, operation, message)` makes that

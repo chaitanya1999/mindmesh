@@ -167,7 +167,7 @@ export class AdminService {
 			this.graphReadService.getSchemaOverview(),
 			// The capability check guarantees the method.
 			this.capabilities.vectorInspection ? this.vectorStore.listCollectionsWithCounts!() : [],
-			this.vectorStore.listHitlNotePage({ status: "pending", limit: 1 }),
+			this.hitlService.proposals.list({ status: "pending", limit: 1 }),
 		]);
 		const chroma: Partial<ChromaConfig> = this.config.vector?.chroma ?? {};
 
@@ -238,7 +238,7 @@ export class AdminService {
 			source: {
 				neo4jDatabase: this.config.graph?.neo4j?.database,
 				chromaDatabase: this.config.vector?.chroma?.database,
-				hitlCollection: this.config.vector?.chroma?.hitlCollection,
+				proposalCollection: this.config.vector?.chroma?.proposalCollection,
 			},
 			graph: {
 				nodes: graph.nodes,
@@ -285,8 +285,11 @@ export class AdminService {
 		if (target === "graph" || target === "all") {
 			result.graph = await this.graphWriteService.wipeGraph();
 		}
+		// Every derived vector: the graph index and the proposal index. Reindex rebuilds both.
 		if (target === "vectors") {
-			result.vectors = await this.graphWriteService.clearGraphVectors();
+			const graph = await this.graphWriteService.clearGraphVectors();
+			const proposals = await this.hitlService.proposals.clearIndex();
+			result.vectors = { clearedCollections: [...graph.clearedCollections, ...proposals] };
 		}
 		if (target === "proposals" || target === "all") {
 			result.proposals = await this.hitlService.clearAllProposals();
@@ -295,7 +298,9 @@ export class AdminService {
 	}
 
 	async reindexVectors() {
-		return this.graphWriteService.reindexVectors({ fresh: true });
+		const graph = await this.graphWriteService.reindexVectors({ fresh: true });
+		const proposals = await this.hitlService.proposals.rebuildIndex();
+		return { ...graph, clearedCollections: [...graph.clearedCollections, ...proposals.clearedCollections], proposals: proposals.proposals };
 	}
 
 	async queryCypher({ cypher, params, limit }: { cypher: string; params?: unknown; limit?: number }) {

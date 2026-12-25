@@ -1,3 +1,5 @@
+import { Console } from "node:console";
+
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
@@ -61,11 +63,29 @@ export function createMcpServer(services: MindMesh): McpServer {
 // Startup / shutdown
 // ---------------------------------------------------------------------------
 
+// Why: over stdio, stdout IS the MCP connection. The agent reads every line on it as a JSON protocol message, so
+// one stray line (a service logging "Indexing 3 vectors", a library's debug output) breaks the message or the
+// connection, and the cause is hard to see from the agent's side. stderr is the agent's log, safe for anything.
+//
+// How: every console method of this process is replaced by the same method of a console whose output and errors
+// both go to stderr. Replacing only console.log is not enough: in Node, console.debug, dir, table, trace, group,
+// count and time write to stdout on their own, without going through console.log. The methods are copied onto
+// the existing console object rather than replacing globalThis.console, so code that kept a reference to it is
+// covered too. The MCP SDK writes protocol messages to process.stdout directly, which this does not touch.
+// Not covered: code that writes to process.stdout itself, or saved a console method before this runs.
+export function routeConsoleToStderr(): void {
+	const stderrConsole = new Console({ stdout: process.stderr, stderr: process.stderr });
+	const target = console as unknown as Record<string, unknown>;
+	for (const [name, method] of Object.entries(stderrConsole)) {
+		if (typeof method === "function") {
+			target[name] = method;
+		}
+	}
+}
+
 async function main() {
-	// stdout carries the MCP protocol; anything else printed there would corrupt it. Services log steps with
-	// console.log, so all console output goes to stderr in this process.
-	console.log = (...args) => console.error(...args);
-	console.info = (...args) => console.error(...args);
+	// First, before any service or driver can print anything.
+	routeConsoleToStderr();
 
 	const services = await createMindMesh(getConfig(), { withLlm: false });
 	const server = createMcpServer(services);

@@ -6,7 +6,8 @@ import type { MindMeshConfig } from "./contracts/config.ts";
 export type { MindMeshConfig };
 export type Replacements = Record<string, unknown>;
 
-const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+// The repository root: config.json lives here, and relative store paths (appData.sqlite.path) resolve against it.
+export const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CONFIG_PATH = path.join(PROJECT_ROOT, "config.json");
 const DEFAULT_REPLACEMENTS_PATH = path.join(PROJECT_ROOT, "config.replacements.json");
 
@@ -121,7 +122,9 @@ export function describeRuntime(config: Partial<MindMeshConfig>): Record<string,
 		chromaUrl: config.vector?.chroma?.path,
 		chromaTenant: config.vector?.chroma?.tenant,
 		chromaDatabase: config.vector?.chroma?.database,
-		chromaHitlCollection: config.vector?.chroma?.hitlCollection,
+		chromaProposalCollection: config.vector?.chroma?.proposalCollection,
+		appDataProvider: config.appData?.provider,
+		appDataPath: config.appData?.sqlite?.path,
 		ingestMode: config.ingestion?.mode,
 		ingestContextEnabled: config.ingestion?.contextEnabled,
 		// What ingestion uses: its own setting, else the rag one (createMindMesh()), else the IngestionService default.

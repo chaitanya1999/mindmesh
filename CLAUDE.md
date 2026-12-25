@@ -24,6 +24,7 @@ Keep the docs single-sourced. Never copy the same fact into two files:
 | A hard rule or a design reason | `MEMORY_BANK/core.md` |
 | Task progress | `MEMORY_BANK/activeContext.md` |
 | Future work with an agreed direction | `MEMORY_BANK/roadmap.md` |
+| A known limitation accepted for now (and its removal once fixed) | `docs/knownIssues.md` |
 
 `TODO.md` is the user's personal scratch list. Do not edit it.
 

@@ -143,6 +143,7 @@ export function registerIngestTools({ services, scopes, readTool, registerTool }
 				applied: status === "applied",
 				ref: hitlShortRef(pending?.hitlNote.id),
 				id: pending?.hitlNote.id ?? null,
+				...(pending?.hitlNote.indexWarning ? { warning: pending.hitlNote.indexWarning } : {}),
 				reviewReasons: pending?.reviewReasons ?? [],
 				counts: payloadCounts(result),
 				nodeIds: (result.nodes ?? []).map((node) => node.id),

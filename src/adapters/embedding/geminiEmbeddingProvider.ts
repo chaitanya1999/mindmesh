@@ -2,6 +2,8 @@ import { GoogleGenAI } from "@google/genai";
 import type { GeminiEmbeddingConfig } from "../../core/contracts/config.ts";
 import type { EmbeddingProvider } from "../../core/contracts/providers.ts";
 
+const GEMINI_BATCH_SIZE = 100;
+
 function optionalPositiveNumber(value: unknown): number | undefined {
 	const numberValue = Number(value);
 	return Number.isFinite(numberValue) && numberValue > 0 ? numberValue : undefined;
@@ -22,25 +24,26 @@ export class GeminiEmbeddingProvider implements EmbeddingProvider {
 		this.ai = new GoogleGenAI({ apiKey });
 	}
 
+	// One request per GEMINI_BATCH_SIZE texts: Gemini accepts at most 100 inputs per embedding request.
 	async embedTexts(texts: string[], taskType: string): Promise<number[][]> {
-		if (texts.length === 0) {
-			return [];
-		}
-
 		const config: { taskType: string; outputDimensionality?: number } = { taskType };
 		if (this.outputDimensionality) {
 			config.outputDimensionality = this.outputDimensionality;
 		}
 
-		const response = await this.ai.models.embedContent({
-			model: this.model,
-			contents: texts,
-			config,
-		});
-		const embeddings = response.embeddings?.map((embedding) => embedding.values ?? []) ?? [];
-
-		if (embeddings.length !== texts.length) {
-			throw new Error(`Gemini embedding response count mismatch. Expected ${texts.length}, received ${embeddings.length}.`);
+		const embeddings: number[][] = [];
+		for (let start = 0; start < texts.length; start += GEMINI_BATCH_SIZE) {
+			const batch = texts.slice(start, start + GEMINI_BATCH_SIZE);
+			const response = await this.ai.models.embedContent({
+				model: this.model,
+				contents: batch,
+				config,
+			});
+			const batchEmbeddings = response.embeddings?.map((embedding) => embedding.values ?? []) ?? [];
+			if (batchEmbeddings.length !== batch.length) {
+				throw new Error(`Gemini embedding response count mismatch. Expected ${batch.length}, received ${batchEmbeddings.length}.`);
+			}
+			embeddings.push(...batchEmbeddings);
 		}
 
 		return embeddings;

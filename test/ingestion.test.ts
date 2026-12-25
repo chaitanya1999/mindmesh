@@ -6,11 +6,35 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { TextRequest } from "../src/core/contracts/providers.ts";
-import type { GraphSlice, Proposal } from "../src/core/contracts/records.ts";
+import type { GraphSlice } from "../src/core/contracts/records.ts";
 import type { Prompts } from "../src/core/prompts/promptRegistry.ts";
 import { buildExtractionPrompt } from "../src/core/prompts/promptRegistry.ts";
 import { formatExtractionGraphContext } from "../src/core/rag/graphContext.ts";
-import { PARSER_SCHEMA, asTextLlm, createServicePrompts, hitlFor, ingestionWith, pendingOf, storedFrom, storedProposal } from "./helpers/fakeServices.ts";
+import { PARSER_SCHEMA, asTextLlm, createServicePrompts, hitlFor, ingestionWith, memoryProposals, pendingOf, storedFrom } from "./helpers/fakeServices.ts";
+import type { ProposalStorage } from "../src/core/proposals/proposalStorage.ts";
+
+const PENDING_ID = "hitl:pending_sales_journey";
+
+// Proposals holding one pending proposal that creates sales_journey_flow; the proposal index finds it for every
+// query and records the last query in `queries`.
+async function proposalsWithPendingSalesJourney(type: string): Promise<{ proposals: ProposalStorage; queries: { query: string; topK: number }[] }> {
+	const queries: { query: string; topK: number }[] = [];
+	const proposals = memoryProposals({
+		async queryProposalIndex(query, topK) {
+			queries.push({ query, topK });
+			return [{ id: PENDING_ID, distance: 0.1 }];
+		},
+	});
+	await proposals.create({
+		id: PENDING_ID,
+		status: "pending",
+		userName: "Frontend User",
+		userInput: "",
+		createdAt: "2026-01-01T00:00:00.000Z",
+		llmResponse: ["<start#$#$>", `NODE_CREATE|sales_journey_flow|Sales Journey Flow|${type}|||`, "</end#$#$>"].join("\n"),
+	});
+	return { proposals, queries };
+}
 
 let prompts: Prompts;
 let cleanUp: () => Promise<void>;
@@ -120,8 +144,9 @@ describe("ingestion context", () => {
 
 	it("includes pending proposals as context with their node ids", async () => {
 		let pendingContextExtractionRequest = null as TextRequest | null;
-		let pendingQuery = null as { query: string; topK: number } | null;
+		const { proposals, queries } = await proposalsWithPendingSalesJourney("flow");
 		const pendingContextService = ingestionWith({
+			proposals,
 			llmProvider: asTextLlm({
 				async extractGraph(request) {
 					pendingContextExtractionRequest = request;
@@ -147,21 +172,6 @@ describe("ingestion context", () => {
 				async queryNodes() {
 					return [];
 				},
-				async queryHitlNotes(query, topK) {
-					pendingQuery = { query, topK };
-					return [{
-						id: "hitl:pending_sales_journey",
-						status: "pending",
-						userName: "Frontend User",
-						userInput: "",
-						createdAt: "",
-						llmResponse: [
-							"<start#$#$>",
-							"NODE_CREATE|sales_journey_flow|Sales Journey Flow|flow|||",
-							"</end#$#$>",
-						].join("\n"),
-					}];
-				},
 				async upsertGraphIndex() {},
 			},
 			prompts,
@@ -172,8 +182,8 @@ describe("ingestion context", () => {
 			},
 		});
 		await hitlFor(pendingContextService).ingestText({ text: "Sales Journey Flow contains apple stage", source: "test" });
-		assert.equal(pendingQuery?.query, "Sales Journey Flow contains apple stage", "Pending HITL context should query with input text.");
-		assert.equal(pendingQuery?.topK, 2, "Pending HITL context should reuse ingestion context topK.");
+		assert.equal(queries[0]?.query, "Sales Journey Flow contains apple stage", "Pending HITL context should query with input text.");
+		assert.equal(queries[0]?.topK, 2 * 4, "Pending HITL context should reuse ingestion context topK (the index is asked for four times as many, to skip stale entries).");
 		assert.ok(pendingContextExtractionRequest?.systemPrompt.includes("Pending HITL context"), "Ingestion prompt should include pending HITL context.");
 		assert.ok(pendingContextExtractionRequest?.systemPrompt.includes("[node:sales_journey_flow] Sales Journey Flow"), "Pending HITL context should expose pending node IDs for reuse.");
 	});
@@ -181,9 +191,10 @@ describe("ingestion context", () => {
 
 describe("HITL mode", () => {
 	it("stores the raw response as a proposal and leaves the graph alone", async () => {
-		let hitlStoredNote = null as Proposal | null;
+		const proposals = memoryProposals();
 		let hitlGraphTouched = false;
 		const hitlService = ingestionWith({
+			proposals,
 			llmProvider: asTextLlm({
 				async extractGraphWithRawResponse() {
 					return {
@@ -212,10 +223,6 @@ describe("HITL mode", () => {
 				async queryNodes() {
 					return [];
 				},
-				async upsertHitlNote(note) {
-					hitlStoredNote = note;
-					return storedProposal(note);
-				},
 			},
 			prompts,
 			ingestion: {
@@ -228,6 +235,7 @@ describe("HITL mode", () => {
 		});
 		const hitlResult = pendingOf(await hitlFor(hitlService).ingestText({ text: "Draft screen exists.", source: "test", userName: "Frontend User" }));
 		assert.equal(hitlResult.status, "pending_hitl", "HITL ingestion should return a pending status.");
+		const hitlStoredNote = await proposals.get(hitlResult.hitlNote.id);
 		assert.equal(hitlStoredNote?.userName, "Frontend User", "HITL ingestion should store the request user name.");
 		assert.equal(hitlStoredNote?.userInput, "Draft screen exists.", "HITL ingestion should store the human input.");
 		assert.ok(hitlStoredNote?.llmResponse.includes("NODE_CREATE|draft_screen"), "HITL ingestion should store the raw LLM response.");
@@ -235,8 +243,9 @@ describe("HITL mode", () => {
 	});
 
 	it("rewrites a create of a node another pending proposal creates as an update", async () => {
-		let duplicatePendingHitlStoredNote = null as Proposal | null;
+		const { proposals } = await proposalsWithPendingSalesJourney("screen");
 		const duplicatePendingHitlService = ingestionWith({
+			proposals,
 			llmProvider: asTextLlm({
 				async extractGraphWithRawResponse() {
 					return {
@@ -275,24 +284,6 @@ describe("HITL mode", () => {
 				async queryNodes() {
 					return [];
 				},
-				async queryHitlNotes() {
-					return [{
-						id: "hitl:pending_sales_journey",
-						status: "pending",
-						userName: "Frontend User",
-						userInput: "",
-						createdAt: "",
-						llmResponse: [
-							"<start#$#$>",
-							"NODE_CREATE|sales_journey_flow|Sales Journey Flow|screen|||",
-							"</end#$#$>",
-						].join("\n"),
-					}];
-				},
-				async upsertHitlNote(note) {
-					duplicatePendingHitlStoredNote = note;
-					return storedProposal(note);
-				},
 			},
 			prompts,
 			ingestion: {
@@ -302,7 +293,8 @@ describe("HITL mode", () => {
 				contextDepth: 1,
 			},
 		});
-		await hitlFor(duplicatePendingHitlService).ingestText({ text: "Sales Journey Flow contains apple stage", source: "test", userName: "Frontend User" });
+		const duplicateResult = pendingOf(await hitlFor(duplicatePendingHitlService).ingestText({ text: "Sales Journey Flow contains apple stage", source: "test", userName: "Frontend User" }));
+		const duplicatePendingHitlStoredNote = await proposals.get(duplicateResult.hitlNote.id);
 		assert.ok(duplicatePendingHitlStoredNote?.llmResponse.includes("NODE_UPDATE|sales_journey_flow"), "Pending duplicate node creates should be rewritten as updates.");
 		assert.ok(!duplicatePendingHitlStoredNote?.llmResponse.includes("NODE_CREATE|sales_journey_flow"), "Pending duplicate node creates should not remain in stored HITL response.");
 		assert.ok(duplicatePendingHitlStoredNote?.llmResponse.includes("NODE_CREATE|apple_stage"), "New nodes should remain creates after pending duplicate reconciliation.");

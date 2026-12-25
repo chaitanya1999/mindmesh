@@ -159,34 +159,31 @@ export interface SearchStore {
 	listIndexIds(): Promise<{ nodeIds: string[]; relationIds: string[] }>;
 	// Drops only the node and relation index (kg:reindex-vectors); returns the names of the dropped collections.
 	clearGraphIndex(): Promise<string[]>;
+	// The proposal index: one embedding per pending proposal, of its text (core's proposalDocument()). Derived from
+	// the app data store, where the proposals live, and rebuilt by kg:reindex-vectors. A hit carries only the id;
+	// the proposal itself is read from the app data store.
+	upsertProposalIndex(entries: ProposalIndexEntry[]): Promise<void>;
+	deleteProposalIndex(ids: string[]): Promise<void>;
+	queryProposalIndex(query: string, topK: number): Promise<ProposalIndexHit[]>;
+	// Drops the proposal index; returns the names of the dropped collections.
+	clearProposalIndex(): Promise<string[]>;
 	// Capability "vectorInspection".
 	listCollectionsWithCounts?(): Promise<CollectionInfo[]>;
 	queryCollections?(names: string[], query: string, topK?: number): Promise<CollectionMatches[]>;
 }
 
-// What upsertHitlNote() reports back (the debug log shows it).
-export interface ProposalReceipt {
+// One pending proposal for the proposal index: its id, the text to embed, and its ingest scope.
+export interface ProposalIndexEntry {
 	id: string;
-	collection: string;
 	document: string;
-	metadata: Record<string, unknown>;
+	scope?: string;
 }
 
-// A proposal found by meaning, with its distance to the query.
-export type ProposalHit = Proposal & { distance?: number | null };
-
-// HITL proposals. Not derived from anything: they live only here.
-export interface ProposalStore {
-	upsertHitlNote(note: Proposal): Promise<ProposalReceipt>;
-	// Sorted by createdAt across all matching notes before the page is cut; limit 0 returns all.
-	listHitlNotePage(options?: ProposalListOptions): Promise<ProposalPage>;
-	listHitlNotes(options?: ProposalListOptions): Promise<Proposal[]>;
-	getHitlNote(id: string): Promise<Proposal | null>;
-	deleteHitlNotes(ids: string[]): Promise<void>;
-	queryHitlNotes(query: string, topK: number, options?: { scope?: ScopeInput }): Promise<ProposalHit[]>;
-	// Deletes every proposal (admin wipe); returns the names of the dropped collections.
-	clearHitlCollection(): Promise<string[]>;
+// A proposal index hit: the proposal's id and its distance to the query (smaller is closer).
+export interface ProposalIndexHit {
+	id: string;
+	distance?: number | null;
 }
 
-// Today one adapter (Chroma) serves both; the SQLite proposal store will split them.
-export type VectorStore = SearchStore & ProposalStore;
+// The name the services use for the search store (it holds every vector: nodes, relations, proposals).
+export type VectorStore = SearchStore;

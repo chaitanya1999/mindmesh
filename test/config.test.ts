@@ -4,7 +4,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
-import { applyPlaceholders, readReplacementsFile } from "../src/core/config.ts";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { PROJECT_ROOT, applyPlaceholders, readReplacementsFile } from "../src/core/config.ts";
 
 describe("applyPlaceholders", () => {
 	it("replaces placeholders in parsed values and keeps special characters and types", () => {
@@ -63,5 +65,33 @@ describe("readReplacementsFile", () => {
 
 	it("allows a missing file", () => {
 		assert.equal(Object.keys(readReplacementsFile(path.join(replacementsDir, "missing.json"))).length, 0, "A missing replacements file is allowed.");
+	});
+});
+
+// PROJECT_ROOT is two folders up from src/core/config.ts (docs/knownIssues.md). Moving config.ts to another depth
+// would point config.json and the app data store at the wrong folder; this test fails instead.
+describe("PROJECT_ROOT", () => {
+	it("is the repository root", () => {
+		const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+		assert.equal(PROJECT_ROOT, repositoryRoot);
+		assert.ok(existsSync(path.join(PROJECT_ROOT, "package.json")), "package.json sits in PROJECT_ROOT");
+	});
+});
+
+// The minimum Node.js version is stated in the README and enforced by npm install (engines + engine-strict).
+// MindMesh's own code cannot check it: a Node too old to strip types never loads a .ts file.
+describe("Node.js version requirement", () => {
+	it("package.json, .npmrc and the README agree, and this Node meets it", async () => {
+		const { engines } = JSON.parse(await fs.readFile(path.join(PROJECT_ROOT, "package.json"), "utf8"));
+		const minimum = /^>=(\d+)\.(\d+)\.0$/.exec(engines?.node ?? "");
+		assert.ok(minimum, `engines.node is ">=<major>.<minor>.0" (got ${engines?.node})`);
+		const [major, minor] = [Number(minimum[1]), Number(minimum[2])];
+
+		assert.match(await fs.readFile(path.join(PROJECT_ROOT, ".npmrc"), "utf8"), /^engine-strict=true$/m);
+		const readme = await fs.readFile(path.join(PROJECT_ROOT, "README.md"), "utf8");
+		assert.ok(readme.includes(`MindMesh needs Node.js ${major}.${minor} or newer`), "the README states the same minimum");
+
+		const [runningMajor = 0, runningMinor = 0] = process.versions.node.split(".").map(Number);
+		assert.ok(runningMajor > major || (runningMajor === major && runningMinor >= minor), `Node ${process.versions.node} is below ${major}.${minor}`);
 	});
 });

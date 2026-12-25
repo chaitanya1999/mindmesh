@@ -1,15 +1,18 @@
+import { previewText } from "../../shared/text.ts";
 import { formatGraphContext } from "./graphContext.ts";
 import type { LoggingConfig } from "../contracts/config.ts";
 import type { DebugLogger, LlmProvider } from "../contracts/providers.ts";
-import type { GraphNode, GraphRelation } from "../contracts/records.ts";
+import type { GraphNode, GraphRelation, ProposalHit } from "../contracts/records.ts";
 import type { ScopeInput } from "../contracts/scope.ts";
-import type { GraphStore, IndexHit, ProposalHit, VectorStore } from "../contracts/stores.ts";
+import type { GraphStore, IndexHit, VectorStore } from "../contracts/stores.ts";
 import type { Prompts } from "../prompts/promptRegistry.ts";
 import { createDebugLogger } from "../logging/debugLogger.ts";
 import { loadGraphSchema } from "../schema/graphSchema.ts";
 import { normalizeScopeFilter } from "../contracts/scope.ts";
 import { buildAnswerSystemPrompt } from "../prompts/promptRegistry.ts";
 import { generateAnswer } from "../llm/llmRequests.ts";
+import { proposalDocument } from "../proposals/proposalDocument.ts";
+import type { ProposalStorage } from "../proposals/proposalStorage.ts";
 
 export interface MemoryMessage {
 	role: "user" | "assistant";
@@ -88,9 +91,8 @@ function formatUnverifiedKnowledgeContext(notes: ProposalHit[] = []): string {
 	}
 	
 	return notes.map((note, index) => {
-		const metadata: Record<string, unknown> = note.metadata ?? {};
-		const suggestedBy = metadata.userName || "unknown";
-		const status = metadata.status || "pending";
+		const suggestedBy = note.userName || "unknown";
+		const status = note.status || "pending";
 		
 		return [
 			`Unverified note ${index + 1}:`,
@@ -98,7 +100,7 @@ function formatUnverifiedKnowledgeContext(notes: ProposalHit[] = []): string {
 			`Status: ${status} verification`,
 			`Note id: ${note.id}`,
 			"",
-			String(note.document),
+			proposalDocument(note),
 		].join("\n");
 	}).join("\n\n");
 }
@@ -123,11 +125,6 @@ function buildAnswerPrompt({ context, conversation, query, unverifiedContext = "
 		"Use the current chat session context only to resolve follow-up references, not as a source of truth. Use verified graph context as the factual source for verified claims. If unverified knowledge context is supplied and relevant, include it only under a separate unverified heading. Cite node IDs and relation IDs for graph-backed claims.",
 		"Answer:",
 	].filter(Boolean).join("\n\n");
-}
-
-function previewText(value: unknown, maxLength = 180): string {
-	const text = String(value ?? "").replace(/\s+/g, " ").trim();
-	return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
 }
 
 function logAsk(debugLogger: DebugLogger, message: string): void {
@@ -159,6 +156,7 @@ export class HybridRagService {
 	llmProvider: LlmProvider | null;
 	graphStore: GraphStore;
 	vectorStore: VectorStore;
+	proposals: ProposalStorage;
 	prompts: Prompts;
 	topK: number;
 	depth: number;
@@ -172,6 +170,7 @@ export class HybridRagService {
 		llmProvider,
 		graphStore,
 		vectorStore,
+		proposals,
 		prompts,
 		topK = 5,
 		depth = 1,
@@ -183,6 +182,7 @@ export class HybridRagService {
 		llmProvider: LlmProvider | null;
 		graphStore: GraphStore;
 		vectorStore: VectorStore;
+		proposals: ProposalStorage;
 		prompts: Prompts;
 		topK?: number;
 		depth?: number;
@@ -194,6 +194,7 @@ export class HybridRagService {
 		this.llmProvider = llmProvider;
 		this.graphStore = graphStore;
 		this.vectorStore = vectorStore;
+		this.proposals = proposals;
 		this.prompts = prompts;
 		this.topK = topK;
 		this.depth = depth;
@@ -248,8 +249,8 @@ export class HybridRagService {
 		const nodeIds = [...new Set(entryNodes.map((node) => node.id).filter(Boolean))];
 		
 		let unverifiedNotes: ProposalHit[] = [];
-		if (includeUnverifiedKnowledge && typeof this.vectorStore.queryHitlNotes === "function") {
-			unverifiedNotes = await this.vectorStore.queryHitlNotes(retrievalQuery, this.topK, { scope });
+		if (includeUnverifiedKnowledge) {
+			unverifiedNotes = await this.proposals.search(retrievalQuery, this.topK, { scope });
 		}
 		
 		const graph: RetrievedGraph = nodeIds.length > 0
@@ -295,7 +296,7 @@ export class HybridRagService {
 			const conversation = formatConversationHistory(memoryMessages);
 			
 			logAsk(debugLogger, `[ask] Started answer flow${source ? ` from ${source}` : ""}.`);
-			logAsk(debugLogger, `[ask] Query: ${previewText(query)}`);
+			logAsk(debugLogger, `[ask] Query: ${previewText(query, 180)}`);
 			if (sessionId) {
 				logAsk(debugLogger, `[ask] Session: ${sessionId}`);
 			}
@@ -334,14 +335,10 @@ export class HybridRagService {
 			
 			let unverifiedNotes: ProposalHit[] = [];
 			if (includeUnverifiedKnowledge) {
-				if (typeof this.vectorStore.queryHitlNotes === "function") {
-					logAsk(debugLogger, "[ask] Querying pending HITL notes for unverified knowledge...");
-					unverifiedNotes = await this.vectorStore.queryHitlNotes(retrievalQuery, this.topK, { scope });
-					debugLogger.json("Unverified HITL Notes", unverifiedNotes);
-					logAsk(debugLogger, `[ask] Unverified knowledge search returned ${unverifiedNotes.length} pending note(s).`);
-				} else {
-					logAsk(debugLogger, "[ask] Vector store does not support pending HITL note search; skipping unverified knowledge.");
-				}
+				logAsk(debugLogger, "[ask] Querying pending HITL notes for unverified knowledge...");
+				unverifiedNotes = await this.proposals.search(retrievalQuery, this.topK, { scope });
+				debugLogger.json("Unverified HITL Notes", unverifiedNotes);
+				logAsk(debugLogger, `[ask] Unverified knowledge search returned ${unverifiedNotes.length} pending note(s).`);
 			}
 			
 			logAsk(debugLogger, nodeIds.length > 0

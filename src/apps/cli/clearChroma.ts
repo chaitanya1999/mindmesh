@@ -39,7 +39,7 @@ async function main() {
 
 	// Only the Chroma settings are read, so this recovery command works when other settings are broken.
 	const store = await createChromaMaintenanceStore(config);
-	const { tenant, database, nodeCollection, relationCollection, hitlCollection = "fleeting_notes_hitl" } = store.config;
+	const { tenant, database, nodeCollection, relationCollection } = store.config;
 
 	if (options.deleteDatabases) {
 		const { deletedDatabases, emptiedCollections } = await store.deleteOtherDatabases();
@@ -56,8 +56,9 @@ async function main() {
 		return;
 	}
 
-	// The configured collections: node and relation vectors (rebuildable) and the HITL proposals (not rebuildable).
-	const names = [nodeCollection, relationCollection, hitlCollection];
+	// The configured collections: node and relation vectors and the proposal index, all rebuildable by
+	// kg:reindex-vectors (the proposals themselves live in the app data store).
+	const names = [nodeCollection, relationCollection, store.proposalCollectionName()];
 	const deleted = await store.deleteCollections(names);
 	for (const name of names) {
 		console.log(deleted.includes(name) ? `Deleted collection ${name}` : `Collection ${name} did not exist; skipped.`);

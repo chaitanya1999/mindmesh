@@ -3,6 +3,7 @@ import { GraphReadService } from "../core/graph/graphReadService.ts";
 import { GraphWriteService } from "../core/graph/graphWriteService.ts";
 import { createGraphStore } from "../adapters/neo4j/providerFactory.ts";
 import { HitlService } from "../core/proposals/hitlService.ts";
+import { ProposalStorage } from "../core/proposals/proposalStorage.ts";
 import { IngestionService } from "../core/ingestion/ingestionService.ts";
 import { KgJobsService } from "../core/jobs/kgJobsService.ts";
 import { createLlmProvider } from "../adapters/llm/providerFactory.ts";
@@ -11,6 +12,9 @@ import { HybridRagService } from "../core/rag/hybridRagService.ts";
 import { setScopeSettings } from "../core/contracts/scope.ts";
 import { storeCapabilities } from "../core/capabilities.ts";
 import { createVectorStore } from "../adapters/chroma/providerFactory.ts";
+import { createAppDataStore } from "../adapters/sqlite/providerFactory.ts";
+import { PROJECT_ROOT } from "../core/config.ts";
+import type { AppDataStore } from "../core/contracts/appData.ts";
 import type { MindMeshConfig } from "../core/contracts/config.ts";
 import type { LlmProvider } from "../core/contracts/providers.ts";
 import type { GraphStore, VectorStore } from "../core/contracts/stores.ts";
@@ -26,6 +30,7 @@ export interface MindMeshOverrides {
 	llmProvider?: LlmProvider | null;
 	graphStore?: GraphStore;
 	vectorStore?: VectorStore;
+	appDataStore?: AppDataStore;
 }
 
 // Composition root: the one place that knows both the engine (src/core) and the adapters (src/adapters). It
@@ -45,12 +50,15 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 	const graphStore = overrides.graphStore ?? await createGraphStore(config);
 	const vectorStore = overrides.vectorStore ?? await createVectorStore(config);
 	const graphWriteService = new GraphWriteService({ graphStore, vectorStore });
+	const appDataStore = overrides.appDataStore ?? await createAppDataStore(config, { baseDir: PROJECT_ROOT });
+	const proposalStorage = new ProposalStorage({ appData: appDataStore, index: vectorStore });
 	const graphReadService = new GraphReadService({ graphStore, vectorStore, schemaConfig: config });
 
 	const ingestionService = new IngestionService({
 		llmProvider,
 		graphStore,
 		vectorStore,
+		proposals: proposalStorage,
 		prompts,
 		logging: config.logging,
 		// Ingestion context settings that are not configured fall back to the Ask (rag) settings.
@@ -64,6 +72,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 		ingestionService,
 		graphStore,
 		vectorStore,
+		proposals: proposalStorage,
 		graphWriter: graphWriteService,
 		schemaConfig: config,
 		logging: config.logging,
@@ -73,6 +82,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 		llmProvider,
 		graphStore,
 		vectorStore,
+		proposals: proposalStorage,
 		prompts,
 		topK: config.rag?.topK,
 		depth: config.rag?.depth,
@@ -93,10 +103,12 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 		llmProvider,
 		graphStore,
 		vectorStore,
+		appDataStore,
 		// Optional features the configured stores support (src/core/capabilities.ts).
 		capabilities: storeCapabilities(graphStore, vectorStore),
 		graphReadService,
 		graphWriteService,
+		proposalStorage,
 		ingestionService,
 		hitlService,
 		adminService,
@@ -105,6 +117,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 		async close(): Promise<void> {
 			await graphStore.close?.();
 			await vectorStore.close?.();
+			await appDataStore.close();
 		},
 	};
 }

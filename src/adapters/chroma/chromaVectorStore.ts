@@ -1,21 +1,25 @@
 import { AdminClient, ChromaClient } from "chromadb";
 import type { Collection, Metadata, Where } from "chromadb";
 import type { ChromaConfig } from "../../core/contracts/config.ts";
+import { previewText } from "../../shared/text.ts";
 import type { EmbeddingProvider } from "../../core/contracts/providers.ts";
-import type { GraphNode, GraphRelation, GraphSlice, Proposal, ProposalListOptions, ProposalPage } from "../../core/contracts/records.ts";
-import { formatScope, knownScopeDimensions, matchesScope, parseScope, scopeByDimension, scopeFilterEntries } from "../../core/contracts/scope.ts";
+import type { GraphNode, GraphRelation, GraphSlice } from "../../core/contracts/records.ts";
+import { formatScope, knownScopeDimensions, parseScope, scopeByDimension, scopeFilterEntries } from "../../core/contracts/scope.ts";
 import type { ScopeInput, ScopeKind } from "../../core/contracts/scope.ts";
+
+// The proposal index collection when `vector.chroma.proposalCollection` is not set; named like kg_nodes and
+// kg_relationships. (Before 2026-12-25 it was `hitlCollection`, default `fleeting_notes_hitl`, from when the
+// collection held the proposals themselves.)
+export const DEFAULT_PROPOSAL_COLLECTION = "kg_proposals";
 import type {
 	CollectionInfo,
 	CollectionMatches,
 	IndexHit,
-	ProposalHit,
-	ProposalReceipt,
+	ProposalIndexEntry,
+	ProposalIndexHit,
 	SearchStoreCapabilities,
 	VectorStore,
 } from "../../core/contracts/stores.ts";
-
-type StoredMetadata = Record<string, unknown>;
 
 function nodeDocument(node: GraphNode): string {
 	return [
@@ -77,93 +81,6 @@ function combineWhere(...conditions: (Where | null | undefined)[]): Where | unde
 		return undefined;
 	}
 	return parts.length === 1 ? parts[0] : { $and: parts };
-}
-
-function previewText(value: unknown, maxLength = 240): string {
-	const text = String(value ?? "").replace(/\s+/g, " ").trim();
-	return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
-}
-
-function hitlNoteDocument(note: Proposal): string {
-	return [
-		"Pending HITL ingestion proposal",
-		`Status: ${note.status || "pending"}`,
-		`User: ${note.userName || "unknown"}`,
-		`Source: ${note.source || "unknown"}`,
-		`Scope: ${note.scope || "none"}`,
-		`Created at: ${note.createdAt || ""}`,
-		"",
-		"Human input:",
-		String(note.userInput ?? "").trim(),
-		"",
-		"LLM proposed graph mutations:",
-		String(note.llmResponse ?? "").trim(),
-	].join("\n").trim();
-}
-
-function firstMatch(text: unknown, pattern: RegExp, fallback = ""): string {
-	const match = String(text ?? "").match(pattern);
-	return match?.[1]?.trim() || fallback;
-}
-
-function sectionBetween(text: unknown, startMarker: string, endMarker = ""): string {
-	const raw = String(text ?? "");
-	const startIndex = raw.indexOf(startMarker);
-	if (startIndex === -1) {
-		return "";
-	}
-
-	const contentStart = startIndex + startMarker.length;
-	const endIndex = endMarker ? raw.indexOf(endMarker, contentStart) : -1;
-	return raw.slice(contentStart, endIndex === -1 ? undefined : endIndex).trim();
-}
-
-function hitlNoteFromRecord(id: string, document: string, metadata: StoredMetadata = {}): Proposal {
-	const text = (key: string) => (metadata[key] ? String(metadata[key]) : "");
-	const userInput = sectionBetween(document, "Human input:", "LLM proposed graph mutations:");
-	const llmResponse = sectionBetween(document, "LLM proposed graph mutations:");
-	const userName = text("userName") || firstMatch(document, /^User:\s*(.+)$/m, "unknown");
-	const createdAt = text("createdAt") || firstMatch(document, /^Created at:\s*(.+)$/m, "");
-	const status = text("status") || firstMatch(document, /^Status:\s*(.+)$/m, "pending");
-	const source = text("source") || firstMatch(document, /^Source:\s*(.+)$/m, "unknown");
-
-	return {
-		id,
-		status,
-		userName,
-		source,
-		scope: text("scope"),
-		createdAt,
-		userInput,
-		llmResponse,
-		document,
-		inputPreview: text("inputPreview") || previewText(userInput),
-		llmPreview: text("llmPreview") || previewText(llmResponse),
-		nodeCount: Number(metadata.nodeCount ?? 0),
-		relationCount: Number(metadata.relationCount ?? 0),
-		nodeDeleteCount: Number(metadata.nodeDeleteCount ?? 0),
-		relationDeleteCount: Number(metadata.relationDeleteCount ?? 0),
-		schemaSuggestionCount: Number(metadata.schemaSuggestionCount ?? 0),
-		ambiguityCount: Number(metadata.ambiguityCount ?? 0),
-		contradictionCount: Number(metadata.contradictionCount ?? 0),
-		reviewerNotes: text("reviewerNotes"),
-		regenerated: metadata.regenerated === true,
-		regeneratedBy: text("regeneratedBy"),
-		regeneratedAt: text("regeneratedAt"),
-		regenerationOrigin: text("regenerationOrigin"),
-		metadata,
-	};
-}
-
-// Oldest first; ties (or missing createdAt) fall back to the id, which starts with a base36 timestamp.
-function compareHitlEntries(left: { id: string; createdAt: string }, right: { id: string; createdAt: string }): number {
-	function timestamp(entry: { createdAt: string }) {
-		const value = Date.parse(entry.createdAt || "");
-		return Number.isFinite(value) ? value : 0;
-	}
-
-	return timestamp(left) - timestamp(right)
-		|| String(left.id).localeCompare(String(right.id));
 }
 
 function uniqueById<T extends { id: string }>(records: T[] = []): T[] {
@@ -280,14 +197,18 @@ export class ChromaVectorStore implements VectorStore {
 		return deleted;
 	}
 
-	// Drops only the graph index collections (nodes, relations). HITL notes are never touched.
+	// Drops only the graph index collections (nodes, relations); the proposal index is left alone.
 	async clearGraphIndex(): Promise<string[]> {
 		return this.deleteCollections([this.config.nodeCollection, this.config.relationCollection]);
 	}
 
-	// Drops the HITL proposal collection. Proposals cannot be rebuilt from Neo4j; admin wipe only.
-	async clearHitlCollection(): Promise<string[]> {
-		return this.deleteCollections([this.config.hitlCollection || "fleeting_notes_hitl"]);
+	// Drops the proposal index; kg:reindex-vectors rebuilds it from the app data store.
+	async clearProposalIndex(): Promise<string[]> {
+		return this.deleteCollections([this.proposalCollectionName()]);
+	}
+
+	proposalCollectionName(): string {
+		return this.config.proposalCollection || DEFAULT_PROPOSAL_COLLECTION;
 	}
 
 	// What each configured collection is used for, by name.
@@ -298,7 +219,7 @@ export class ChromaVectorStore implements VectorStore {
 		if (name === this.config.relationCollection) {
 			return "relations";
 		}
-		if (name === (this.config.hitlCollection || "fleeting_notes_hitl")) {
+		if (name === this.proposalCollectionName()) {
 			return "proposals";
 		}
 		return "other";
@@ -358,9 +279,9 @@ export class ChromaVectorStore implements VectorStore {
 		return results;
 	}
 
-	async getHitlCollection(): Promise<Collection> {
+	async getProposalCollection(): Promise<Collection> {
 		return this.client.getOrCreateCollection({
-			name: this.config.hitlCollection || "fleeting_notes_hitl",
+			name: this.proposalCollectionName(),
 			embeddingFunction: this.embeddingFunction(),
 		});
 	}
@@ -374,157 +295,43 @@ export class ChromaVectorStore implements VectorStore {
 		await this.client.listCollections();
 	}
 
-	async upsertHitlNote(note: Proposal): Promise<ProposalReceipt> {
-		if (!note?.id) {
-			throw new Error("HITL note id is required.");
+	// The proposal index (the proposalCollection): one embedding per pending proposal. The proposals themselves live in
+	// the app data store; entries left from before it (the old proposal documents) never match an id there.
+	async upsertProposalIndex(entries: ProposalIndexEntry[]): Promise<void> {
+		const valid = (entries ?? []).filter((entry) => entry?.id);
+		if (valid.length === 0) {
+			return;
 		}
 
-		const collection = await this.getHitlCollection();
-		const createdAt = note.createdAt || new Date().toISOString();
-		const document = hitlNoteDocument({ ...note, createdAt });
+		const collection = await this.getProposalCollection();
+		const documents = valid.map((entry) => entry.document);
 		await collection.upsert({
-			ids: [note.id],
-			documents: [document],
-			embeddings: this.embeddingProvider ? await this.embeddingProvider.embedDocuments([document]) : undefined,
-			metadatas: [{
-				kind: "hitl_ingestion",
-				status: note.status || "pending",
-				userName: note.userName || "unknown",
-				source: note.source || "unknown",
-				scope: String(note.scope ?? ""),
-				createdAt,
-				inputPreview: previewText(note.userInput),
-				llmPreview: previewText(note.llmResponse),
-				nodeCount: Number(note.nodeCount ?? 0),
-				relationCount: Number(note.relationCount ?? 0),
-				nodeDeleteCount: Number(note.nodeDeleteCount ?? 0),
-				relationDeleteCount: Number(note.relationDeleteCount ?? 0),
-				schemaSuggestionCount: Number(note.schemaSuggestionCount ?? 0),
-				ambiguityCount: Number(note.ambiguityCount ?? 0),
-				contradictionCount: Number(note.contradictionCount ?? 0),
-				reviewerNotes: String(note.reviewerNotes ?? ""),
-				regenerated: Boolean(note.regenerated),
-				regeneratedBy: String(note.regeneratedBy ?? ""),
-				regeneratedAt: String(note.regeneratedAt ?? ""),
-				regenerationOrigin: String(note.regenerationOrigin ?? ""),
-			}],
+			ids: valid.map((entry) => entry.id),
+			documents,
+			embeddings: this.embeddingProvider ? await this.embeddingProvider.embedDocuments(documents) : undefined,
+			metadatas: valid.map((entry) => ({ kind: "hitl_ingestion", scope: String(entry.scope ?? "") })),
 		});
-
-		return {
-			id: note.id,
-			collection: this.config.hitlCollection || "fleeting_notes_hitl",
-			document,
-			metadata: {
-				status: note.status || "pending",
-				userName: note.userName || "unknown",
-				source: note.source || "unknown",
-				createdAt,
-				ambiguityCount: Number(note.ambiguityCount ?? 0),
-				contradictionCount: Number(note.contradictionCount ?? 0),
-			},
-		};
 	}
 
-	// Chroma returns records in no fixed order, so sorting after a `limit` would show an arbitrary subset.
-	// Instead: read ids + metadata of every matching note (no documents, so this stays cheap), sort by
-	// createdAt, cut the page, then fetch full documents for that page only.
-	// `order` is "oldest" (default) or "newest"; `limit` of 0/null returns every matching note.
-	async listHitlNotePage({ status = "pending", limit = 100, offset = 0, order = "oldest" }: ProposalListOptions = {}): Promise<ProposalPage> {
-		const collection = await this.getHitlCollection();
-		const where = status ? { status } : undefined;
-		const index = await collection.get({ where, include: ["metadatas"] });
-		const entries = (index.ids ?? []).map((id, position) => ({
-			id,
-			createdAt: String(index.metadatas?.[position]?.createdAt || ""),
-		}));
-		entries.sort((left, right) => compareHitlEntries(left, right));
-		if (order === "newest") {
-			entries.reverse();
-		}
-
-		const start = Math.max(0, Number(offset) || 0);
-		const pageIds = entries
-			.slice(start, limit ? start + Number(limit) : undefined)
-			.map((entry) => entry.id);
-		if (pageIds.length === 0) {
-			return { notes: [], total: entries.length };
-		}
-
-		const result = await collection.get({ ids: pageIds });
-		const noteById = new Map((result.ids ?? []).map((id, position) => [id, hitlNoteFromRecord(
-			id,
-			result.documents?.[position] ?? "",
-			result.metadatas?.[position] ?? {},
-		)]));
-
-		return {
-			notes: pageIds.map((id) => noteById.get(id)).filter((note): note is Proposal => Boolean(note)),
-			total: entries.length,
-		};
-	}
-
-	async listHitlNotes(options: ProposalListOptions = {}): Promise<Proposal[]> {
-		return (await this.listHitlNotePage(options)).notes;
-	}
-
-	async getHitlNote(id: string): Promise<Proposal | null> {
-		if (!id) {
-			return null;
-		}
-
-		const collection = await this.getHitlCollection();
-		const result = await collection.get({ ids: [id] });
-		const noteId = result.ids?.[0];
-		if (!noteId) {
-			return null;
-		}
-
-		return hitlNoteFromRecord(
-			noteId,
-			result.documents?.[0] ?? "",
-			result.metadatas?.[0] ?? {},
-		);
-	}
-
-	async deleteHitlNotes(ids: string[]): Promise<void> {
+	async deleteProposalIndex(ids: string[]): Promise<void> {
 		const safeIds = (ids ?? []).filter(Boolean);
 		if (safeIds.length === 0) {
 			return;
 		}
 
-		const collection = await this.getHitlCollection();
-		if (typeof collection.delete === "function") {
-			await collection.delete({ ids: safeIds });
-		}
+		const collection = await this.getProposalCollection();
+		await collection.delete({ ids: safeIds });
 	}
 
-	// `scope` keeps proposals whose ingest scope matches it like a node scope (a dimension the proposal does
-	// not name matches). Proposals are not rebuildable, so this filters the ingest scope text after the query
-	// instead of relying on per-dimension flags; it over-fetches to keep up to `topK` results.
-	async queryHitlNotes(query: string, topK: number, { scope = "" }: { scope?: ScopeInput } = {}): Promise<ProposalHit[]> {
-		const collection = await this.getHitlCollection();
-		const filtered = scopeFilterEntries(scope).length > 0;
+	async queryProposalIndex(query: string, topK: number): Promise<ProposalIndexHit[]> {
+		const collection = await this.getProposalCollection();
 		const results = await collection.query({
 			queryTexts: this.embeddingProvider ? undefined : [query],
 			queryEmbeddings: this.embeddingProvider ? [await this.embeddingProvider.embedQuery(query)] : undefined,
-			nResults: filtered ? topK * 4 : topK,
-			where: { status: "pending" },
+			nResults: topK,
 		});
-
-		const ids = results.ids?.[0] ?? [];
-		const documents = results.documents?.[0] ?? [];
-		const metadatas = results.metadatas?.[0] ?? [];
 		const distances = results.distances?.[0] ?? [];
-
-		const notes: ProposalHit[] = ids.map((id, index) => ({
-			...hitlNoteFromRecord(
-				id,
-				documents[index] ?? "",
-				metadatas[index] ?? {},
-			),
-			distance: distances[index],
-		}));
-		return filtered ? notes.filter((note) => matchesScope(note.scope, scope)).slice(0, topK) : notes;
+		return (results.ids?.[0] ?? []).map((id, index) => ({ id, distance: distances[index] ?? null }));
 	}
 
 	async upsertGraphIndex(graphPayload: GraphSlice): Promise<void> {

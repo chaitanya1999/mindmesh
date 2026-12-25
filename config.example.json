@@ -49,7 +49,13 @@
 			"database": "default_database",
 			"nodeCollection": "kg_nodes",
 			"relationCollection": "kg_relationships",
-			"hitlCollection": "fleeting_notes_hitl"
+			"proposalCollection": "kg_proposals"
+		}
+	},
+	"appData": {
+		"provider": "sqlite",
+		"sqlite": {
+			"path": "data/appdata/mindmesh.db"
 		}
 	},
 	"embedding": {

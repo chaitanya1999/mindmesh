@@ -202,7 +202,7 @@ describe("admin overview", () => {
 		assert.ok(body.neo4j.nodeTypes.some((row: { type: string; count: number }) => row.type === "screen" && row.count === 1));
 		const roles = Object.fromEntries(body.chroma.collections.map((collection: { name: string; role: string }) => [collection.name, collection.role]));
 		assert.equal(roles.test_nodes, "nodes");
-		assert.equal(roles.test_hitl, "proposals");
+		assert.equal(roles.test_proposals, "proposals");
 		assert.equal(roles.old_smoke_leftover, "other");
 		assert.equal(body.proposals.pending, 1);
 		assert.deepEqual(body.schemaHealth.unapprovedTypesInGraph.nodeTypes, [{ type: "gadget", count: 1 }]);
@@ -326,7 +326,7 @@ describe("admin maintenance", () => {
 		it("replaces schema, graph, vectors and proposals with the backup", async () => {
 			const backup = await backedUpState();
 			const before = await graphState();
-			const [proposalBefore] = await services.vectorStore.listHitlNotes({ status: "pending", limit: 0 });
+			const [proposalBefore] = await services.proposalStorage.listNotes({ status: "pending", limit: 0 });
 			// Changes after the backup, which the restore must undo.
 			services.reset();
 			await seedGraph({ nodes: [node("later_screen", "screen")] });
@@ -340,7 +340,7 @@ describe("admin maintenance", () => {
 			assert.deepEqual(await graphState(), before, "same fields, scopes and timestamps");
 			assert.ok(services.readSchema().nodeTypes.some((type) => type.name === "flow"));
 			assert.equal((await http.get("/api/admin/consistency")).body.inSync, true, "vectors indexed from the restored graph");
-			const proposals = await services.vectorStore.listHitlNotes({ status: "pending", limit: 0 });
+			const proposals = await services.proposalStorage.listNotes({ status: "pending", limit: 0 });
 			assert.equal(proposals.length, 1);
 			for (const field of ["id", "userName", "source", "createdAt", "userInput", "llmResponse", "reviewerNotes"] as const) {
 				assert.equal(proposals[0]?.[field], proposalBefore?.[field], field);
@@ -375,7 +375,7 @@ describe("admin maintenance", () => {
 			}
 			assert.deepEqual(await graphState(), before);
 			assert.deepEqual(services.readSchema(), schemaBefore);
-			assert.equal((await services.vectorStore.listHitlNotes({ status: "pending", limit: 0 })).length, 1);
+			assert.equal((await services.proposalStorage.listNotes({ status: "pending", limit: 0 })).length, 1);
 		});
 	});
 
@@ -387,11 +387,11 @@ describe("admin maintenance", () => {
 		const cypher = await http.post("/api/admin/query/cypher", { cypher: "MATCH (n) RETURN count(n)" });
 		assert.equal(cypher.body.rows[0].n, "MATCH (n) RETURN count(n)".length);
 
-		const vector = await http.post("/api/admin/query/vector", { query: "screen", collections: ["test_nodes", "test_hitl", "missing_collection"], topK: 3 });
+		const vector = await http.post("/api/admin/query/vector", { query: "screen", collections: ["test_nodes", "test_proposals", "missing_collection"], topK: 3 });
 		const byName = Object.fromEntries(vector.body.results.map((result: { collection: string }) => [result.collection, result]));
 		assert.equal(byName.test_nodes.matches[0].id, "node:a_screen");
 		assert.equal(byName.test_nodes.role, "nodes");
-		assert.equal(byName.test_hitl.matches.length, 1);
+		assert.equal(byName.test_proposals.matches.length, 1);
 		assert.match(byName.missing_collection.error, /not found/);
 		assert.equal((await http.post("/api/admin/query/vector", { query: "screen", collections: [] })).status, 400);
 	});
