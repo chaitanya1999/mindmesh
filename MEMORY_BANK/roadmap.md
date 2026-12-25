@@ -16,8 +16,8 @@ Status legend: **In progress** (started; see `activeContext.md`), **Next** (resu
 
 ## Background (from the October v2 planning)
 
-- **Primary use (P1): the owner's own impact analysis.** When a user story is groomed, the owner refreshes knowledge of the impacted area and asks a coding agent (for example Agentforce in VS Code, through MCP) for impact analysis using the graph, to catch indirect functional and technical dependencies they may have forgotten. **P2: the team**, blocked by hosting (no reachable server inside the owner's corporate network). The owner may later cover several business-unit projects.
-- **Why v1 went unused (diagnosis):** HITL friction (every fact gated, review on a separate page in small cards); precision (colloquial prose gives "commonly true, technically wrong" edges); fear of wipe-and-reingest on schema changes; source starvation (documentation lives in OneNote); vectors used only as an entry point; the owner did not understand the code. Since then the code was refactored, tested, documented and is owner-reviewed, so the planned Angular v2 rewrite is replaced by incremental work on v1 unless the owner reopens it (see UI revamp).
+- **Primary use (P1): the owner's own impact analysis.** When a user story is groomed, the owner refreshes knowledge of the impacted area and asks a coding agent (for example Agentforce in VS Code, through MCP) for impact analysis using the graph, to catch indirect functional and technical dependencies they may have forgotten. **P2: the team**, blocked by hosting (no shared server is available yet). The owner may later cover several business-unit projects.
+- **Why v1 went unused (diagnosis):** HITL friction (every fact gated, review on a separate page in small cards); precision (colloquial prose gives "commonly true, technically wrong" edges); fear of wipe-and-reingest on schema changes; source starvation (documentation lives in a separate note-taking tool); vectors used only as an entry point; the owner did not understand the code. Since then the code was refactored, tested, documented and is owner-reviewed, so the planned Angular v2 rewrite is replaced by incremental work on v1 unless the owner reopens it (see UI revamp).
 - **Usage split:** MCP is the main path (the agent does the LLM work; a server LLM key is hard to get in the owner's main environment). The UI is for seeing and deciding: graph, review, schema, maintenance.
 - **Two knowledge layers:** a technical layer (Apex, Aura, LWC, flows, objects, fields and their references) that should be parsed from Salesforce metadata, exact and shared across units; a functional layer (rules, journeys, rationale, defects, unit-specific behavior) extracted from prose with HITL. Functional nodes are unit-specific; technical nodes are shared because there is one artefact. One graph. Vector similarity never creates edges.
 - **Positioning (owner, 2026-12-11):** MindMesh is a hybrid GraphRAG product, not a vector RAG one; plenty of vector RAG tools exist. Vectors and full-text search find the entry points; the curated graph carries the knowledge. Retrieval work improves how entry points are found, not how much prose is retrieved.
@@ -32,7 +32,7 @@ Status legend: **In progress** (started; see `activeContext.md`), **Next** (resu
 
   So MindMesh's distinction is the combination in `core.md` Purpose. MCP alone is not a distinction (all of the above except GraphRAG and AGENTiGraph have one); needing no server LLM key is. Endpoint rules, relation limits, fact versioning and merge/unmerge exist elsewhere: MindMesh builds them too, and their items name the tools to learn from first.
 - **People use the graph too (owner, 2026-12-26).** Not only agents: opening the graph, searching a node and seeing its connections brings back a fact not revisited for a long time. The UI items (MM-028 Graph exploration, MM-014 UI revamp) serve this.
-- **Three deployment scales (owner, 2026-12-11). Individual (one machine, or a client VM where npm packages, database servers and embedding models may be unavailable), team (about 10 people on a corporate VM or server), global (a hosted product; distant). One engine for all three; only the store providers and their capabilities differ. Long-term vision: an evolving knowledge-management engine, open-source utility or platform (see Spaces).
+- **Three deployment scales (owner, 2026-12-11). Individual (one machine, or a locked-down machine where npm packages, database servers and embedding models may be unavailable), team (about 10 people on a shared server), global (a hosted product; distant). One engine for all three; only the store providers and their capabilities differ. Long-term vision: an evolving knowledge-management engine, open-source utility or platform (see Spaces).
 
 ## Order (agreed 2026-12-12)
 
@@ -56,7 +56,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 **Phase 3: by need**: MM-011 Lower HITL friction, MM-028 Graph exploration in the UI, MM-029 Source connectors, MM-022 Node merge and split, MM-025 Maintenance jobs revamp, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
 
-**Alongside, any time:** MM-027 Client laptop readiness: before the client laptop is used. MM-026 Evaluation set for search and extraction: before tuning MM-008 Full-text search. MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
+**Alongside, any time:** MM-027 Locked-down machine readiness: before MindMesh runs on such a machine. MM-026 Evaluation set for search and extraction: before tuning MM-008 Full-text search. MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
 
 ---
 
@@ -255,15 +255,15 @@ pages/
 
 ---
 
-## MM-027 Client laptop readiness: **Planned** (owner, 2026-12-26)
+## MM-027 Locked-down machine readiness: **Planned** (owner, 2026-12-26)
 
-**Goal.** MindMesh starts safely and is easy to diagnose on a locked-down client laptop (one is expected soon), before a real environment exposes surprises.
+**Goal.** MindMesh starts safely and is easy to diagnose on a locked-down machine where it is installed and run but not developed, before a real environment exposes surprises.
 
 **Direction proposed.**
 
 - `kg:doctor`: one command that checks everything and prints one report with a clear fix per problem: Node version, `config.json` and replacements parse, each configured store (Neo4j database, Chroma, app data store file and whether `data/` is writable), the LLM and the embedding provider, the schema and prompt files. Builds on `kg:test-db` and `kg:test-llm` (which it may replace). Read-only; it writes nothing to the graph or the stores.
-- The web server listens on this machine only by default (`127.0.0.1`); listening on the network is an explicit config setting. Today it listens on all interfaces and the write API has no login, which a corporate security scan may flag. This brings forward the listen-address stopgap that MM-016 Users and roles and MM-017 Config revamp mention (owner, 2026-12-26; earlier the owner had chosen user management over a bind-address fix). Where the setting lives in `config.json` is decided here, so MM-017 Config revamp keeps it.
-- Check what the laptop allows before relying on it: `node --version`, `npm ci` (blocked registries or packages with compiled code), Neo4j and Chroma availability, LLM and embedding endpoints through the corporate network.
+- The web server listens on this machine only by default (`127.0.0.1`); listening on the network is an explicit config setting. Today it listens on all interfaces and the write API has no login, which a security scan may flag. This brings forward the listen-address stopgap that MM-016 Users and roles and MM-017 Config revamp mention (owner, 2026-12-26; earlier the owner had chosen user management over a bind-address fix). Where the setting lives in `config.json` is decided here, so MM-017 Config revamp keeps it.
+- Check what the machine allows before relying on it: `node --version`, `npm ci` (blocked registries or packages with compiled code), Neo4j and Chroma availability, LLM and embedding endpoints through the machine's network (proxies, firewalls).
 
 **Open.** Whether `kg:doctor` also tries a tiny write and delete with throwaway ids (more certain, but no longer read-only).
 
@@ -321,7 +321,7 @@ pages/
 
 ## MM-009 SQLite lite store: **Planned**
 
-**Goal.** Run MindMesh with no database server, no npm database driver and no embedding model: the individual scale and client VMs (owner, 2026-12-11).
+**Goal.** Run MindMesh with no database server, no npm database driver and no embedding model: the individual scale and locked-down machines (owner, 2026-12-11).
 
 **Owner's note (2026-12-23).** What was meant: a small home-made graph database, nodes and relations in plain SQLite tables with no Cypher, implementing `GraphStore`, for an environment with neither a graph database nor a vector database. The design is still open and will be worked out when this item starts.
 
@@ -329,7 +329,7 @@ pages/
 
 **Direction.** One SQLite file through `node:sqlite`: nodes and relations tables (graph store; graph walks and paths through recursive CTEs, checked on v24.18.1), FTS5 for search (BM25, no embeddings), next to the app data store (same file or a separate one, to decide). Capabilities: no `cypher` (so no `query_cypher`; a read-only SQL tool may come later), no `semanticSearch` unless an embedding provider is configured. Chosen over JSON files with an in-memory cache: SQLite gives atomic writes and indexes without writing cache-sync and crash-safety code.
 
-**Deployment.** esbuild bundles the server and the MCP server into one JS file; the lazy driver loading keeps Neo4j and Chroma out of it. A client VM then needs Node (24 recommended; `node:sqlite` needs 22.13 or later), the bundle, the `public` folder, a config and the schema. Check the client VM's Node version early.
+**Deployment.** esbuild bundles the server and the MCP server into one JS file; the lazy driver loading keeps Neo4j and Chroma out of it. Such a machine then needs Node (24 recommended; `node:sqlite` needs 22.13 or later), the bundle, the `public` folder, a config and the schema. Check its Node version early.
 
 **Steps.** Implement `GraphStore` and `SearchStore` on SQLite against the contracts, run the store contract tests (Store contract tests and test revamp) and the existing test suite against it, the bundle script, a README section per deployment scale. Admin backup and restore work unchanged (they go through the contracts).
 
@@ -422,7 +422,7 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 - Documents are input to extraction, never searched as chunks at Ask time (Background: Positioning).
 - Learn from [Flexible GraphRAG](https://stevereiner.github.io/flexible-graphrag/DATA-SOURCES/INCREMENTAL-UPDATE-AUTO-SYNC/)'s incremental sync first.
 
-**Open.** Which channel first; how a large changed page becomes reviewable proposals (split by section?); credentials per channel on locked-down machines (see Open Risks: OneNote ingestion).
+**Open.** Which channel first; how a large changed page becomes reviewable proposals (split by section?); credentials per channel on locked-down machines (see Open Risks: note-tool ingestion).
 
 ---
 
@@ -454,7 +454,7 @@ From the v2 design ("sources as truth; graph is derived").
 
 **Dropped (owner, 2026-12-11).** "Start with vector RAG over documents, thumbs-up promotes facts into the graph" (`TODO.md`): MindMesh is hybrid GraphRAG, and answering from document chunks is what existing vector RAG tools do. Better entry-point retrieval is Full-text (BM25) search.
 
-**Open questions.** Where sources come from (see OneNote below); how much of the replay idea is still needed now that backups and restore exist. Proposal-level provenance comes first, with the App data store.
+**Open questions.** Where sources come from (see MM-029 Source connectors); how much of the replay idea is still needed now that backups and restore exist. Proposal-level provenance comes first, with the App data store.
 
 ---
 
@@ -495,7 +495,7 @@ From the v2 design ("sources as truth; graph is derived").
 
 **Direction from the v2 discussion.** Owner (ask, ingest, approve, edit, schema), contributor (ask and ingest; every ingest becomes a proposal; sees a pending marker on own submissions), agent (MCP; treated as a contributor, never owner, so agent writes always queue). Users with a role and a hashed password or token, kept in the app data store (`appData.users`; owner, 2026-12-23; the v2 discussion had them in config), one API middleware, no SSO or user-management UI; enforce at the API layer so MCP cannot bypass it. Record the proposer and role on every proposal. Needed for the team scale.
 
-Also closes architecture review bug 3: the write API has no auth and the server listens on all interfaces (the owner chose user management over a bind-address fix; the `127.0.0.1` default was then brought forward into MM-027 Client laptop readiness, owner 2026-12-26). The admin panel already has its own password (scrypt hash, sessions, lockout); reuse that code. Users owning several spaces belongs to Spaces.
+Also closes architecture review bug 3: the write API has no auth and the server listens on all interfaces (the owner chose user management over a bind-address fix; the `127.0.0.1` default was then brought forward into MM-027 Locked-down machine readiness, owner 2026-12-26). The admin panel already has its own password (scrypt hash, sessions, lockout); reuse that code. Users owning several spaces belongs to Spaces.
 
 ---
 
@@ -509,13 +509,13 @@ Parked by the owner on 2026-12-12 until the refactor is complete: the current co
 
 - No validation: a mistyped key is ignored, a missing key crashes deep inside a service.
 - No defaults (an earlier decision), so the file lists every provider block, used or not, with placeholder text as values (`"leave-empty-to-use-llm-key"`).
-- Misplaced or missing settings: the port is an environment variable only and there is no listen address (MM-027 Client laptop readiness adds one); retrieval settings are split between `rag` and `ingestion` (`contextTopK` falls back to `topK`); review settings are spread over `ingestion.mode` and `mcp.allowReviewDecisions`.
+- Misplaced or missing settings: the port is an environment variable only and there is no listen address (MM-027 Locked-down machine readiness adds one); retrieval settings are split between `rag` and `ingestion` (`contextTopK` falls back to `topK`); review settings are spread over `ingestion.mode` and `mcp.allowReviewDecisions`.
 - The app writes its own config: `kg:admin:password` writes `admin.passwordHash` into the hand-edited `config.json`.
 - No `version`, so shape changes cannot be migrated.
 
 **Direction.** A TypeScript type plus zod validation at startup (zod is already a dependency of the MCP server), failing with the key path and the problem. Sections along the lines of `version`, `server` (port, host), `stores` (`graph`, `search`, `appData`, each `{ provider, ...options }`), `llm`, `embedding`, `retrieval` (`ask`, `ingest`), `review` (mode, MCP decisions), `scope`, `paths` (schema, prompts), `logging`, `admin`. Keep the `{{KEY}}` replacements model; secrets only through placeholders. A one-off migration converts an existing `config.json` (or startup names each old key and its new place). README Configuration rewritten.
 
-**Identified: rename the `hub` provider (owner, 2026-12-23).** `hub` (LLM and embedding) is named after the owner's hackathon LLM endpoint, where the project started; it is a general OpenAI-compatible provider (it calls `/v1/chat/completions` and `/v1/embeddings`), so it becomes something like `openaiCompatible`: provider name, config blocks `llm.hub` / `embedding.hub`, the adapter files and README. Its connectivity check calls `/health?model=`, which is not part of the OpenAI API; the renamed provider needs a standard check (for example `GET /v1/models`) or none. The old name migrates with the rest of the config. (`custom-http` is different: it posts to a relay endpoint that forwards to the real provider.)
+**Identified: rename the `hub` provider (owner, 2026-12-23).** `hub` (LLM and embedding) is named after the LLM endpoint the project was first built against; it is a general OpenAI-compatible provider (it calls `/v1/chat/completions` and `/v1/embeddings`), so it becomes something like `openaiCompatible`: provider name, config blocks `llm.hub` / `embedding.hub`, the adapter files and README. Its connectivity check calls `/health?model=`, which is not part of the OpenAI API; the renamed provider needs a standard check (for example `GET /v1/models`) or none. The old name migrates with the rest of the config. (`custom-http` is different: it posts to a relay endpoint that forwards to the real provider.)
 
 **Open questions.** Defaults in code for optional settings (reverses the "no hardcoded defaults" rule, but a minimal config becomes about ten lines)? Where the admin password hash lives (a separate local file the CLI owns)? Per-space config belongs to Spaces.
 
@@ -565,9 +565,9 @@ Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (t
 ## Open Risks
 
 - **How Agentforce reaches the knowledge graph.** Agentforce for Developers in VS Code can use a local MCP server; an org-side Agentforce agent would need a hosted endpoint, which makes hosting a priority.
-- **Hosting for the team (P2).** No local server is reachable inside the owner's corporate network (port forwarding blocked); a VM accepting HTTP is possible but slow to get. The backend is already headless (HTTP API + MCP), so hosting is a deployment task plus Users and roles.
-- **Client VMs.** npm packages, database servers and embedding models may be unavailable; MM-009 SQLite lite store and the single-file bundle answer this, if the VM has a recent Node; MM-027 Client laptop readiness checks a new machine.
-- **OneNote ingestion** (a channel of MM-029 Source connectors). The corporate Microsoft 365 tenant likely blocks Microsoft Graph app consent; the fallback is periodic export (PDF/Word) plus diff, handed to the MCP agent.
+- **Hosting for the team (P2).** No shared server is available yet, and getting one may be slow. The backend is already headless (HTTP API + MCP), so hosting is a deployment task plus Users and roles.
+- **Locked-down machines.** npm packages, database servers and embedding models may be unavailable; MM-009 SQLite lite store and the single-file bundle answer this, if the machine has a recent Node; MM-027 Locked-down machine readiness checks a new machine.
+- **Note-tool ingestion** (a channel of MM-029 Source connectors). Organisation-managed accounts often block consent for third-party API apps; the fallback is periodic export (PDF/Word) plus diff, handed to the MCP agent.
 
 ---
 
