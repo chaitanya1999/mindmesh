@@ -6,6 +6,8 @@ Compressed briefing for coding agents. Behavior details live in `README.md`; cod
 
 MindMesh is a HITL-gated, schema-governed knowledge graph for institutional knowledge, not a generic RAG pipeline. Contract: **LLMs suggest, humans approve, schema enforces.** Extracted facts become HITL proposals that a reviewer approves, edits, or regenerates with notes before they reach the graph; `auto` mode applies only clean creates and updates.
 
+What sets it apart (owner, 2026-12-26; the comparison with similar tools is in roadmap Background): a person approves every write; the schema grows only through review; the MCP server needs no LLM key, because the agent does the reasoning (organisations give employees coding agents, not API keys); and people use the graph directly (search a node, see what it connects to, recall a forgotten fact), not only agents. Test for every new feature: does it help build or use the reviewed graph? Answering from raw document chunks, or writing facts without review, belongs to other tools.
+
 Implemented: hybrid vector + graph RAG (Ask), retrieval-augmented extraction (Ingest), HITL review with reviewer notes and LLM regeneration, an editable schema, scope (business-unit) tagging and filtering, an MCP server for external coding agents, a password-protected admin panel (maintenance, query console, backup), and two on-demand graph jobs (scanner, nugget).
 
 Not implemented (do not assume they exist): scheduled/CRON jobs, knowledge synthesis, decay detection.

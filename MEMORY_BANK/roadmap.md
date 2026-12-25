@@ -21,7 +21,18 @@ Status legend: **In progress** (started; see `activeContext.md`), **Next** (resu
 - **Usage split:** MCP is the main path (the agent does the LLM work; a server LLM key is hard to get in the owner's main environment). The UI is for seeing and deciding: graph, review, schema, maintenance.
 - **Two knowledge layers:** a technical layer (Apex, Aura, LWC, flows, objects, fields and their references) that should be parsed from Salesforce metadata, exact and shared across units; a functional layer (rules, journeys, rationale, defects, unit-specific behavior) extracted from prose with HITL. Functional nodes are unit-specific; technical nodes are shared because there is one artefact. One graph. Vector similarity never creates edges.
 - **Positioning (owner, 2026-12-11):** MindMesh is a hybrid GraphRAG product, not a vector RAG one; plenty of vector RAG tools exist. Vectors and full-text search find the entry points; the curated graph carries the knowledge. Retrieval work improves how entry points are found, not how much prose is retrieved.
-- **Three deployment scales (owner, 2026-12-11).** Individual (one machine, or a client VM where npm packages, database servers and embedding models may be unavailable), team (about 10 people on a corporate VM or server), global (a hosted product; distant). One engine for all three; only the store providers and their capabilities differ. Long-term vision: an evolving knowledge-management engine, open-source utility or platform (see Spaces).
+- **Similar tools (checked 2026-12-26, owner asked).** Graph building that grows piece by piece is becoming common; human approval before writing is not. None of these was found to have a review step before writes:
+  - [SelfGraph](https://github.com/hydra-db/selfgraph) (HydraDB): versioned knowledge graphs for AI agents on any graph database (HydraDB, Neo4j, Kuzu); relation limits (`max_count`), contradiction modes (warn by default; `supersede` retires the older fact and keeps its history for as-of queries), recorded and reversible merges (unmerge), ontology terms with synonyms; MCP server.
+  - [Graphiti](https://github.com/getzep/graphiti) (Zep): temporal graph for agent memory, built episode by episode; custom entity types and `edge_type_map` (allowed relation types per pair of entity types); MCP server, which as far as known runs its own LLM for extraction.
+  - [Cognee](https://docs.cognee.ai/cognee-mcp/): agent memory engine (graph plus vectors, remember / recall / forget), ontologies; MCP server.
+  - [Flexible GraphRAG](https://stevereiner.github.io/flexible-graphrag/): document platform (many graph and vector databases, ontologies, connectors with incremental sync); MCP server.
+  - [Microsoft GraphRAG](https://microsoft.github.io/graphrag/cli): document indexing with community summaries; an `update` command merges new documents, and community detection then reruns on the whole graph.
+  - [AGENTiGraph](https://arxiv.org/abs/2508.02999): research system for building and refining a graph by talking to it, with a visual graph UI (Neo4j).
+  - Human-in-the-loop curation exists in research, not as installable tools: [CleanGraph](https://arxiv.org/pdf/2405.03932), [SciKGDash](https://arxiv.org/pdf/2611.41782), E3 Atlas.
+
+  So MindMesh's distinction is the combination in `core.md` Purpose. MCP alone is not a distinction (all of the above except GraphRAG and AGENTiGraph have one); needing no server LLM key is. Endpoint rules, relation limits, fact versioning and merge/unmerge exist elsewhere: MindMesh builds them too, and their items name the tools to learn from first.
+- **People use the graph too (owner, 2026-12-26).** Not only agents: opening the graph, searching a node and seeing its connections brings back a fact not revisited for a long time. The UI items (MM-028 Graph exploration, MM-014 UI revamp) serve this.
+- **Three deployment scales (owner, 2026-12-11). Individual (one machine, or a client VM where npm packages, database servers and embedding models may be unavailable), team (about 10 people on a corporate VM or server), global (a hosted product; distant). One engine for all three; only the store providers and their capabilities differ. Long-term vision: an evolving knowledge-management engine, open-source utility or platform (see Spaces).
 
 ## Order (agreed 2026-12-12)
 
@@ -43,7 +54,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 7. MM-021 Relation endpoint rules.
 8. MM-009 SQLite lite store.
 
-**Phase 3: by need**: MM-011 Lower HITL friction, MM-022 Node merge and split, MM-025 Maintenance jobs revamp, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
+**Phase 3: by need**: MM-011 Lower HITL friction, MM-028 Graph exploration in the UI, MM-029 Source connectors, MM-022 Node merge and split, MM-025 Maintenance jobs revamp, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
 
 **Alongside, any time:** MM-027 Client laptop readiness: before the client laptop is used. MM-026 Evaluation set for search and extraction: before tuning MM-008 Full-text search. MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
 
@@ -302,6 +313,8 @@ pages/
 - A typed graph, not yet a type hierarchy. A hierarchy is a separate, later addition: a `parent` on node types, so a rule that allows a parent type accepts its subtypes.
 - Limits are checked inside the graph write's transaction, so two proposals that each add one relation cannot both pass (see MM-006 Concurrency review).
 
+**Learn from first.** Graphiti's `edge_type_map` (allowed relation types per pair of entity types) and SelfGraph's `max_count` limits and contradiction modes (Background: similar tools).
+
 **Open.** Limits per source only, or per target too; what approve does when a limit is reached (a violation, or an offer to replace the existing relation); showing these violations in the HITL preview (it does not show `relationEndpoint` today, see `docs/knownIssues.md`).
 
 ---
@@ -357,6 +370,8 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 - Merge B into A: B's relations move to A (their ids are recomputed, because an endpoint changes), the descriptions and scopes are combined for the reviewer to edit, B is deleted, and B's name is kept as another name of A (in A's description, as in MM-008 Full-text search, or in the aliases field if MM-020 Node aliases is ever built). A new record type (for example `NODE_MERGE|<A>|<B>`) that always reaches review, because it deletes a node; vectors follow through `GraphWriteService`.
 - Split: a manual screen first (create the new node, pick the relations that move to it). Undoing a merge from history comes later, with provenance (MM-004 App data store) or MM-023 Fact versioning.
 
+**Learn from first.** SelfGraph records every merge and can undo it (`unmerge_entity`), and its merges respect its contradiction mode (Background: similar tools).
+
 **Open.** Whether agents may propose merges over MCP; what happens to relations that become duplicates after a merge (same type and same endpoints).
 
 ---
@@ -375,7 +390,39 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 - The LLM checks (today's scanner) as an MCP workflow too, so the agent does the LLM work where no server LLM exists (MM-012 Agent skills).
 - On demand first. Scheduled runs are not implemented (core.md); add them only when the on-demand jobs prove useful.
 
-**Open.** Whether the nugget job stays (MM-003 Split `App()` asks the same about the Jobs page); thresholds for near-duplicate matches; whether decay detection (knowledge not confirmed for a long time) belongs here or in MM-023 Fact versioning.
+**Open.** Whether the nugget job stays (MM-003 Split `App()` asks the same about the Jobs page; MM-028 Graph exploration's "remind me" view may replace it); thresholds for near-duplicate matches; whether decay detection (knowledge not confirmed for a long time) belongs here or in MM-023 Fact versioning.
+
+---
+
+## MM-028 Graph exploration in the UI: **Planned** (owner, 2026-12-26)
+
+**Goal.** Explore the graph by starting small and growing it, instead of loading a capped full graph. Today the graph view loads up to 150 of the newest nodes (`getGraphPreview`), and a search fetches one node's neighbourhood. Serves the memory-aid use in Background.
+
+**Direction proposed.**
+
+- Start from a node (search, or a pinned node) with the number of nodes and the depth chosen on screen; the full graph view stays available with its cap.
+- Double-click a node to add its neighbours to the view; collapse a node to remove what its expansion added. Double-click opens the edit dialog today, so editing moves to the side panel or a right-click menu.
+- Uses the existing `GET /api/nodes/:id/neighborhood?depth=`; a node limit per expansion keeps a busy node from flooding the view.
+- **"Remind me" view**: neighbourhoods not looked at for a long time, to bring back forgotten facts (today's nugget job does something similar; see MM-025 Maintenance jobs revamp). Needs a "last viewed" time per node, kept in the app data store (app data, not knowledge).
+- **"What's new" feed**: recently approved changes, built on the changelog view of MM-004 App data store.
+
+**Open.** Whether expansion state survives a reload; how "last viewed" is counted (opened in the panel, or only shown).
+
+---
+
+## MM-029 Source connectors: **Idea** (owner, 2026-12-26)
+
+**Goal.** Ingest from where knowledge lives (Confluence, Jira, OneNote, more document formats) without building each channel up front: the design supports channels, and each one is built when it is needed. PDF, DOCX and DOC uploads exist today.
+
+**Direction proposed.**
+
+- A connector contract: list items, fetch an item's content, report what changed since the last sync, and give a link back to the source. Each channel is an adapter (`src/adapters/<channel>/`).
+- Content goes through normal ingest, so everything becomes proposals for review; a connector never writes the graph. Syncing only what changed fits a graph that grows piece by piece.
+- The source link is kept with the proposal, for provenance (MM-004 App data store, MM-013 Sources as truth).
+- Documents are input to extraction, never searched as chunks at Ask time (Background: Positioning).
+- Learn from [Flexible GraphRAG](https://stevereiner.github.io/flexible-graphrag/DATA-SOURCES/INCREMENTAL-UPDATE-AUTO-SYNC/)'s incremental sync first.
+
+**Open.** Which channel first; how a large changed page becomes reviewable proposals (split by section?); credentials per channel on locked-down machines (see Open Risks: OneNote ingestion).
 
 ---
 
@@ -419,6 +466,8 @@ From the v2 design ("sources as truth; graph is derived").
 
 **Direction proposed.** In steps. Provenance (MM-004 App data store) keeps approved proposals with the values before and after each change, which already gives the recorded history and the changelog view. Then an optional effective date on nodes and relations. Full as-of queries only if a real need appears.
 
+**Learn from first.** SelfGraph's `supersede` mode (a newer fact retires the older one, which keeps its history and what replaced it) and Graphiti's temporal validity on relations (Background: similar tools).
+
 ---
 
 ## MM-014 UI revamp: **Idea**
@@ -427,6 +476,8 @@ From the v2 design ("sources as truth; graph is derived").
 
 - **Review**: table-first proposal review grouped by batch (approve, edit inline, merge into an existing node, reject, send back with notes, approve all clean), with an optional "show in graph" split for relation batches. Collapses to one column for live review next to VS Code.
 - **Explore**: dependency-focused view (pick an entity such as Mobile Number; dependents grouped by relation type and layer, depth, scope filter), plus an **entity page** (description, grouped relations, backlinks, source excerpts, pending changes), wiki-style. A free force graph becomes a hairball past ~50 nodes, so it stays a secondary toggle.
+
+**More for people using the graph (owner, 2026-12-26).** The entity page could come before the rest of the revamp. Filters and a legend (show or hide node and relation types and scopes, colours by type). A path between two nodes ("how is A connected to B?"; MCP has `find_paths`, the UI does not). Bookmarks: pinned nodes and saved views. Start-small exploration and the "remind me" view are MM-028 Graph exploration in the UI.
 
 **Open questions.** Framework: stay on Preact, or Lit / Angular / LWC open source (the owner prefers separated HTML/CSS/JS files as in LWC; Lit maps closely to LWC but keeps templates in the class). The October plan was a full Angular v2 rewrite; since then v1 was refactored and is owner-reviewed, so decide whether the revamp is a rewrite or an incremental change, after using the current UI more. Decides whether Frontend TypeScript is worth doing.
 
@@ -516,7 +567,7 @@ Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (t
 - **How Agentforce reaches the knowledge graph.** Agentforce for Developers in VS Code can use a local MCP server; an org-side Agentforce agent would need a hosted endpoint, which makes hosting a priority.
 - **Hosting for the team (P2).** No local server is reachable inside the owner's corporate network (port forwarding blocked); a VM accepting HTTP is possible but slow to get. The backend is already headless (HTTP API + MCP), so hosting is a deployment task plus Users and roles.
 - **Client VMs.** npm packages, database servers and embedding models may be unavailable; MM-009 SQLite lite store and the single-file bundle answer this, if the VM has a recent Node; MM-027 Client laptop readiness checks a new machine.
-- **OneNote ingestion.** The corporate Microsoft 365 tenant likely blocks Microsoft Graph app consent; the fallback is periodic export (PDF/Word) plus diff, handed to the MCP agent.
+- **OneNote ingestion** (a channel of MM-029 Source connectors). The corporate Microsoft 365 tenant likely blocks Microsoft Graph app consent; the fallback is periodic export (PDF/Word) plus diff, handed to the MCP agent.
 
 ---
 
