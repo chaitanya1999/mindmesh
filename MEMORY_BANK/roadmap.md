@@ -1,16 +1,18 @@
 # MindMesh Roadmap
 
-Planned work that is not started. Each item is written so a fresh session can resume it: goal, why, the design agreed so far, steps, open questions. When an item starts, copy its plan into `activeContext.md`; when it ships, delete it here and document the result in `README.md` / `codeMap.md`.
+Planned work that is not started. Each item is written so a fresh session can resume it: goal, why, the design agreed so far, steps, open questions. When an item starts, copy its plan into `activeContext.md`; when it ships, mark it **Done** with its branch and date, and document the result in `README.md` / `codeMap.md`.
 
-The user's own brainstorm list is `TODO.md` (scratch, user-owned; do not edit it). This file collects every planned item and idea from it, from the October v2 planning chat, and from the October architecture review (`AI-Review-2026-10-12.md`, committed for reference), so those notes are not needed to resume work. Refer to items by title, not number; numbers change when the file is reordered.
+The user's own brainstorm list is `TODO.md` (scratch, user-owned; do not edit it). This file collects every planned item and idea from it, from the October v2 planning chat, and from the October architecture review (`AI-Review-2026-10-12.md`, committed for reference), so those notes are not needed to resume work. Refer to items by their id.
 
 Status legend: **In progress** (started; see `activeContext.md`), **Next** (resume this first), **Planned** (direction agreed), **Idea** (needs a decision before planning), **Deferred** (owner chose to wait).
+
+**Item ids (owner, 2026-12-25).** Every item has an id in its heading, `MM-001` onward. Ids are given in the order items are added and are never reused or renumbered; a finished item keeps its id, and an item's place in the file says nothing about its id. Name the id in the branch (`feature/MM-008-bm25`), in commit messages (`feat(search): ... (MM-008)`) and in `activeContext.md`'s Current Task, so `git log --grep MM-008` lists the work for an item. Loose ideas in "Ideas Without A Plan Yet" get an id only when they become an item. The numbers in Order are positions, not ids.
 
 ---
 
 ## Background (from the October v2 planning)
 
-- **Primary use (P1): the owner's own impact analysis.** When a user story is groomed, the owner refreshes knowledge of the impacted area and asks a coding agent (for example Agentforce in VS Code, through MCP) for impact analysis using the graph, to catch indirect functional and technical dependencies he may have forgotten. **P2: the team**, blocked by hosting (no reachable server inside the owner's corporate network). The owner may later cover several business-unit projects.
+- **Primary use (P1): the owner's own impact analysis.** When a user story is groomed, the owner refreshes knowledge of the impacted area and asks a coding agent (for example Agentforce in VS Code, through MCP) for impact analysis using the graph, to catch indirect functional and technical dependencies they may have forgotten. **P2: the team**, blocked by hosting (no reachable server inside the owner's corporate network). The owner may later cover several business-unit projects.
 - **Why v1 went unused (diagnosis):** HITL friction (every fact gated, review on a separate page in small cards); precision (colloquial prose gives "commonly true, technically wrong" edges); fear of wipe-and-reingest on schema changes; source starvation (documentation lives in OneNote); vectors used only as an entry point; the owner did not understand the code. Since then the code was refactored, tested, documented and is owner-reviewed, so the planned Angular v2 rewrite is replaced by incremental work on v1 unless the owner reopens it (see UI revamp).
 - **Usage split:** MCP is the main path (the agent does the LLM work; a server LLM key is hard to get in the owner's main environment). The UI is for seeing and deciding: graph, review, schema, maintenance.
 - **Two knowledge layers:** a technical layer (Apex, Aura, LWC, flows, objects, fields and their references) that should be parsed from Salesforce metadata, exact and shared across units; a functional layer (rules, journeys, rationale, defects, unit-specific behavior) extracted from prose with HITL. Functional nodes are unit-specific; technical nodes are shared because there is one artefact. One graph. Vector similarity never creates edges.
@@ -24,25 +26,26 @@ Status legend: **In progress** (started; see `activeContext.md`), **Next** (resu
 **Phase 1: restructure and TypeScript** (no new features; tests green after every step)
 
 1. ~~Folder restructure (moves only)~~: done.
-2. ~~Backend TypeScript and store contracts~~: done.
-3. ~~Modularize the backend~~: done.
-4. Split `App()` into hooks and pages (only if Preact stays; see UI revamp).
+2. ~~MM-001 Backend TypeScript and store contracts~~: done.
+3. ~~MM-002 Modularize the backend~~: done.
+4. MM-003 Split `App()` into hooks and pages (only if Preact stays; see MM-014 UI revamp).
 
 Why this order (owner, 2026-12-12): the moves come first because they are mechanical and git keeps each file's history through a pure move. TypeScript comes before the deeper refactor, so the compiler catches broken call sites while services are split; refactoring first and converting afterwards would touch every file twice, the risky time without the safety net.
 
 **Phase 2: features on the new base**
 
-5. App data store (SQLite), starting with proposals: first version done (proposals in SQLite); the follow-ups listed in the item remain.
-6. Full-text (BM25) search in hybrid retrieval.
-7. SQLite lite store.
+5. MM-004 App data store (SQLite), starting with proposals: first version done (proposals in SQLite); the follow-ups listed in the item remain.
+6. MM-008 Full-text (BM25) search in hybrid retrieval, with MM-020 Node aliases.
+7. MM-021 Relation endpoint rules.
+8. MM-009 SQLite lite store.
 
-**Phase 3: by need**: Lower HITL friction, Agent skills, Sources as truth, UI revamp (with Frontend TypeScript), Users and roles. **Later, low priority**: Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: Edge ordering, Spaces.
+**Phase 3: by need**: MM-011 Lower HITL friction, MM-022 Node merge and split, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces.
 
-**Alongside, any time:** Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
+**Alongside, any time:** MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
 
 ---
 
-## Backend TypeScript and store contracts: **Done** (branch `refactor/typescript`, merged into `master` 2026-12-21)
+## MM-001 Backend TypeScript and store contracts: **Done** (branch `refactor/typescript`, merged into `master` 2026-12-21)
 
 **Goal.** The whole backend in TypeScript: server, services, stores, MCP server, CLIs and tests. The frontend is a separate decision tied to the UI framework (see Frontend TypeScript). Store contracts come first, and stores declare what they can do, so new stores (SQLite, JSON) can be written safely and the MCP server, API and UI offer only what the configured stores support.
 
@@ -64,7 +67,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 ---
 
-## Modularize the backend: **Done** (branch `refactor/modularize`, merged into `master` 2026-12-22; steps and checks in `activeContext.md`)
+## MM-002 Modularize the backend: **Done** (branch `refactor/modularize`, merged into `master` 2026-12-22; steps and checks in `activeContext.md`)
 
 **Goal.** Split the large backend files into smaller modules with one job each, with the compiler's help. `MODULARIZE EVERYTHING` in `TODO.md`.
 
@@ -86,7 +89,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 ---
 
-## Split `App()` into hooks and pages: **Planned**
+## MM-003 Split `App()` into hooks and pages: **Planned**
 
 **Goal.** `src/apps/web/app.js` (before the folder restructure `src/apps/web/app.js`) still holds a ~1,700-line `App()` with about 40 `useState` hooks and 50 handlers for every route. Components were already moved into one file each (commit `5a1fefd`); this is the second phase. `MODULARIZE EVERYTHING` in `TODO.md`.
 
@@ -139,17 +142,15 @@ pages/
 
 ---
 
-## App data store (SQLite), starting with proposals: **First version done** (branch `feature/app-data-store`, 2026-12-24; steps and checks in `activeContext.md`)
+## MM-004 App data store (SQLite), starting with proposals: **First version done** (branch `feature/app-data-store`, merged into `master` 2026-12-25; steps and checks in `activeContext.md`)
 
 **Goal.** One store for the data the app itself needs, separate from the knowledge: proposals first, later users, spaces and everything else the app keeps (owner, 2026-12-23). Today proposals live as Chroma documents parsed by section markers, with flat metadata. That is awkward for batches, provenance, history, and agent feedback, and proposals cannot be rebuilt if the collection is lost. Also the LLM's pipe text is the storage format: every read parses it again, and any change to the record syntax becomes a data migration (review finding B).
 
 **Three stores (owner, 2026-12-23).** `GraphStore`: the knowledge graph, source of truth for knowledge. `AppDataStore`: source of truth for app data. `VectorStore`: derived embeddings only (nodes, relations, and pending proposals for the pending-context retrieval), so everything in it can be rebuilt from the other two; optional later when the graph database has its own vector index (separate decision). This replaces the `ProposalStore` half of today's `VectorStore` (`SearchStore & ProposalStore`, both Chroma) and ends core.md's exception that proposals live only in Chroma and cannot be rebuilt (update core.md with it).
 
-**Direction.** An `AppDataStore` contract with one small interface per area, so the contract grows area by area instead of becoming one large interface: `appData.proposals` now; later `users` (Users and roles), `spaces`, per-space schema and prompts (Spaces), and possibly the admin audit log (a JSONL file today) and admin sessions (in memory today, so a restart logs out). One SQLite file through Node's built-in `node:sqlite` (no npm package, no server; works on v24.18.1, check its stability status). Only the SQLite implementation is built (owner, 2026-12-23); the contract stays an interface so another database can be added later. Store structured records; render pipe text only for prompts and display. Versioned migrations from the first version (`PRAGMA user_version` plus numbered migration steps), because users and spaces will add tables and MindMesh has no migration system yet. Backups already carry proposals (backup v2); the restore path writes to the new store. No space id for now (see Spaces).
+**Direction.** An `AppDataStore` contract with one small interface per area, so the contract grows area by area instead of becoming one large interface: `appData.proposals` now; later `users` (Users and roles), `spaces`, per-space schema and prompts (Spaces), and possibly the admin audit log (a JSONL file today) and admin sessions (in memory today, so a restart logs out). One SQLite file through Node's built-in `node:sqlite` (no npm package, no server; no warning on Node 24, an experimental warning on Node 22, see README Setup). Only the SQLite implementation is built (owner, 2026-12-23); the contract stays an interface so another database can be added later. Structured records are the next step (the first version keeps the pipe text): render pipe text only for prompts and display. Versioned migrations from the first version (`PRAGMA user_version` plus numbered migration steps), because users and spaces will add tables and MindMesh has no migration system yet. Backups already carry proposals (backup v2); the restore path writes to the new store. No space id for now (see Spaces).
 
-**Tests.** A test file that calls the store directly (migrations from an empty and from an older database, list order and paging, filters, provenance links, delete) on a SQLite `:memory:` database, so it runs in `npm test` with no service and runs the real SQL. The existing web API and MCP tests switch their proposals from the fake Chroma client to SQLite `:memory:` in `createTestServices()`, so they cover the new store too. Written with the store, as part of its done-when; the harness of Store contract tests and test revamp can be reused for it.
-
-**Steps.** The contract and the SQLite store with its migrations and tests; migrate existing proposals from Chroma; switch `HitlService` (web and MCP go through it); backup and restore; pending-proposal embeddings rebuilt by `kg:reindex-vectors`; README, codeMap, core.md.
+**Tests.** Done with the first version, except the provenance links, which come with provenance. A test file that calls the store directly (migrations from an empty and from an older database, list order and paging, filters, provenance links, delete) on a SQLite `:memory:` database, so it runs in `npm test` with no service and runs the real SQL. The existing web API and MCP tests switch their proposals from the fake Chroma client to SQLite `:memory:` in `createTestServices()`, so they cover the new store too. Written with the store, as part of its done-when; the harness of Store contract tests and test revamp can be reused for it.
 
 **First version (2026-12-24).** Done: the contract, the SQLite store with migrations, `ProposalStorage` as the one gate (SQLite first, then the Chroma proposal index), backup and restore, the index rebuilt by `kg:reindex-vectors` and the admin reindex, `data/appdata` (Chroma stays in `./chroma`, started with plain `chroma run`), docs. Owner decisions for it (2026-12-23): the body stays the pipe text (structured records are the next step of this item, with the HITL editor); no migration of existing Chroma proposals (the owner had none worth keeping; old entries are skipped); approved and rejected proposals are still deleted (provenance below decides whether to keep them). Still open: structured records (review finding B), and the list below.
 
@@ -157,6 +158,7 @@ pages/
 
 - **Provenance** (agreed direction, owner 2026-12-11 and 2026-12-24): approving a proposal keeps it in the app data store (status `approved`, with the reviewer and time; rejected ones possibly kept with the reason) instead of deleting it, and every node and relation it created or changed records that proposal's id, so the app data store holds where each fact came from and "which ingestion produced this node" can be answered. Needs: a link table in the app data store (proposal id <-> node / relation id, the operation), the lists and search filtering on `pending`, the proposal index keeping only pending ones, backup and restore carrying approved proposals, and a decision on what a graph delete does to the links. The first version still deletes approved and rejected proposals (owner, 2026-12-23).
   - **Claim before deciding** (owner, 2026-12-25; fixes the known issue "Approving and rejecting the same proposal at the same time"). Approve and reject first move the proposal out of `pending` with one conditional update (`UPDATE ... SET status = 'approving' WHERE id = ? AND status = 'pending'`; SQLite has no row locks, so the condition in the same statement is the lock). Only the request whose update changed a row goes on; the other gets 409 `PROPOSAL_NOT_PENDING`. Approve then writes the graph and sets `approved`; when the graph write fails it sets the proposal back to `pending`, so the reviewer can fix and retry. A proposal left in `approving` by a crash is shown to reviewers as stuck, with a way to retry or release it. A claim by delete (`DELETE ... WHERE status = 'pending'`) was considered for the first version and not used: a failed or crashed graph write would then lose the proposal.
+  - **Changelog view** (owner, 2026-12-25): a screen listing the changes to the graph with their diffs, built on the kept proposals. Needs the values before each change stored at approve time, and direct reviewer edits and maintenance recorded too. Also the first step of fact versioning (MM-023).
 - Regeneration history (original + latest variant was discussed) and the reject reason kept (MCP `reject_proposal` logs it to stderr only).
 - **Batches**: a source document and topic label per submission, grouped in review.
 - **Seeding modes** on MCP `submit_ingest`: `nodes` / `relations` / `full`, rejecting records that do not match. A skill can ask for nodes only, but the tool must enforce it. Supports nodes-first seeding: first what exists, later how it connects.
@@ -165,7 +167,7 @@ pages/
 
 ---
 
-## Store contract tests and test revamp: **Planned**
+## MM-005 Store contract tests and test revamp: **Planned**
 
 **Why.** `npm test` (269 tests on 2026-12-24) runs the whole app on an in-memory graph store, and nothing checks that it behaves like Neo4j; if the two drift apart, the tests pass while the real app is wrong. The Neo4j store itself (`neo4jGraphStore.ts`, `neo4jRecords.ts`, about 1,070 lines) is never loaded by `npm test`; only the live checks (`kg:test-db`, `node test/mcpSmokeTest.ts`) touch it. Coverage on 2026-12-22 (`npm run test:coverage`): 87.8% of lines in the files the tests load, about 75% of the backend.
 
@@ -186,7 +188,7 @@ pages/
 
 ---
 
-## Concurrency review: **Planned** (owner, 2026-12-25)
+## MM-006 Concurrency review: **Planned** (owner, 2026-12-25)
 
 **Why.** The app data store design review (2026-12-25) found races where two requests touch the same data: a late reviewer-notes save or regeneration could bring back a decided proposal (fixed: `update()` writes only while pending), and approve plus reject at the same time can both succeed (known issue, fixed by the claim design under Provenance above). The web server and the MCP server are separate processes, and two tabs, two reviewers or a reviewer and an agent can act at once, so the same patterns exist elsewhere. A quick check found:
 
@@ -211,7 +213,7 @@ pages/
 
 ---
 
-## Logging revamp: **Planned** (owner, 2026-12-25)
+## MM-007 Logging revamp: **Planned** (owner, 2026-12-25)
 
 **Why.** The owner does not like the current design. There are two mechanisms: `console.log` progress lines (`logStep()`; stderr only in the MCP process, through `routeConsoleToStderr()`), and a `DebugLogger` object that writes one trace file per request (`ingest-*.log`, `ask-*.log`, `ingest-regenerate-*.log`), created at the entry point and passed by hand through the services (115 references in 9 files on 2026-12-25). It is passed because each request has its own file: one shared logger instance could not tell which of two concurrent requests a line belongs to.
 
@@ -223,7 +225,7 @@ pages/
 
 ---
 
-## Full-text (BM25) search in hybrid retrieval: **Planned**
+## MM-008 Full-text (BM25) search in hybrid retrieval: **Planned**
 
 **Goal.** Retrieval is vector-only today (Chroma entry nodes; MCP `search_nodes` text mode is a `CONTAINS` scan). Embeddings match exact identifiers badly: Apex class and component API names (`AccountHelper`), field names, error codes. Since node name prefixes, ingest must find an existing `apex_…` node to reuse its name, so missing it creates a duplicate. Marked very important in `TODO.md`.
 
@@ -233,11 +235,41 @@ pages/
 
 ---
 
-## SQLite lite store: **Planned**
+## MM-020 Node aliases: **Planned** (owner, 2026-12-25)
+
+**Goal.** The other names a node is known by (an abbreviation, an old name, another team's word for it), so a search by any of them finds the node, and extraction reuses the existing node instead of creating a duplicate. Makes full-text search (MM-008) much more useful when embeddings are not available.
+
+**Direction proposed.** An `aliases` list on nodes: one more column in the node record, holding a list like scope (`a;b`), with its meaning in the schema's field guidance. Aliases go into the full-text index and into the text that is embedded. An alias equal to another node's name or alias is a review signal, so the proposal always reaches review. A merge (MM-022) keeps the merged node's name as an alias. Never used as an id: the id stays `node:<name>`.
+
+**Open.** Whether relations get aliases; whether the record column ships with full-text search or right after it.
+
+---
+
+## MM-021 Relation endpoint rules: **Idea** (owner, 2026-12-25)
+
+**Goal.** The schema says which node types each relation type may connect, and optionally how many relations of a type a node may have. Today the only check is that both endpoints exist (the `relationEndpoint` violation); their types are not checked.
+
+**Owner's idea.** Each relation type lists its allowed source and target node types, with a mode: loose (informative) or strict (checked when the graph is written). Ingest may suggest changes to these lists (overwrite or append). A limit such as "a node of type A has at most one relation of this type".
+
+**Direction proposed (agree when the item starts).**
+
+- Mode per relation type. `loose`: a mismatch is a review signal (the proposal always reaches review, like `AMBIGUITY:`). `strict`: a mismatch is a schema violation. A relation type with no lists is not checked, so existing schemas keep working.
+- No endpoint-type fields in the relation record: the types are already known from the node records in the payload or from the graph, and repeating them lets the model contradict itself.
+- The model may only suggest adding an allowed pair: a type suggestion in the proposal, merged into the schema on approval like new types today. Overwriting or removing allowed types is human-only, in the schema editor. Tightening a rule reports the existing relations that break it, as nodes with a removed type are reported.
+- A typed graph, not yet a type hierarchy. A hierarchy is a separate, later addition: a `parent` on node types, so a rule that allows a parent type accepts its subtypes.
+- Limits are checked inside the graph write's transaction, so two proposals that each add one relation cannot both pass (see MM-006).
+
+**Open.** Limits per source only, or per target too; what approve does when a limit is reached (a violation, or an offer to replace the existing relation); showing these violations in the HITL preview (it does not show `relationEndpoint` today, see `docs/knownIssues.md`).
+
+---
+
+## MM-009 SQLite lite store: **Planned**
 
 **Goal.** Run MindMesh with no database server, no npm database driver and no embedding model: the individual scale and client VMs (owner, 2026-12-11).
 
 **Owner's note (2026-12-23).** What was meant: a small home-made graph database, nodes and relations in plain SQLite tables with no Cypher, implementing `GraphStore`, for an environment with neither a graph database nor a vector database. The design is still open and will be worked out when this item starts.
+
+**Owner's notes (2026-12-25).** Designed with Spaces in mind: a `space` column in every table, or one file per space (decide when the item starts). A ready-made embedded graph database from npm would also do, but none is known to be well maintained (Kùzu, the best candidate, was archived in 2025 as far as known; check again when the item starts), and most ship compiled code that locked-down machines may block. That is why the direction uses the built-in `node:sqlite`.
 
 **Direction.** One SQLite file through `node:sqlite`: nodes and relations tables (graph store; graph walks and paths through recursive CTEs, checked on v24.18.1), FTS5 for search (BM25, no embeddings), next to the app data store (same file or a separate one, to decide). Capabilities: no `cypher` (so no `query_cypher`; a read-only SQL tool may come later), no `semanticSearch` unless an embedding provider is configured. Chosen over JSON files with an in-memory cache: SQLite gives atomic writes and indexes without writing cache-sync and crash-safety code.
 
@@ -247,7 +279,7 @@ pages/
 
 ---
 
-## Validate on one real groomed story: **Idea**
+## MM-010 Validate on one real groomed story: **Idea**
 
 **Goal.** Prove the knowledge graph catches indirect dependencies the owner would miss, before investing in the larger product items.
 
@@ -261,27 +293,50 @@ Needs no code change: the current MCP tools cover dependency walks (`explore_gra
 
 ---
 
-## Lower HITL friction: **Idea**
+## MM-011 Lower HITL friction: **Idea**
 
 From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL friction was the first reason v1 went unused). Pieces, each buildable alone:
 
 - **Tiered HITL (severity levels).** The first tier is done: `auto` mode applies only clean creates and updates; any ambiguity, contradiction, or delete goes to review. Next: the LLM emits a severity per signal (for example `AMBIGUITY:HIGH:<reason>`, levels HIGH / MEDIUM / LOW); HIGH and MEDIUM need HITL, LOW can auto-apply. Needs a prompt change, a parser for the level, and a rule change in `reviewReasons()`.
 - **Inline review where you ingest.** After an ingest, the chat panel shows the proposal as a compact diff (creates / updates / deletes / flags) with approve or reject per row, inline edit and "approve all clean"; the HITL page stays as the inbox for agent and contributor submissions and deferred items.
-- **Duplicate handling.** A possible-duplicate badge on a proposed node (closest existing nodes by name and meaning) and a **merge into existing node** action that rewrites the proposal's references to the existing name.
+- **Duplicate handling.** A possible-duplicate badge on a proposed node (closest existing nodes by name and meaning) and a **merge into existing node** action that rewrites the proposal's references to the existing name. Duplicates already in the graph: MM-022.
 - **AI-assisted review.** Regenerate with notes exists (UI and MCP). Further: successive prompts that add facts to, or modify, an open proposal instead of re-extracting it.
 - **Similarity hints.** Vector similarity may propose a relation as a HITL proposal, never create one.
 
 ---
 
-## Agent skills for MCP workflows: **Idea**
+## MM-022 Node merge and split: **Idea** (owner, 2026-12-25)
 
-**Goal.** Keep the MCP tools thin and put workflows into agent skills / prompt templates that call them: `seed-entities` (nodes only), `seed-relations` (relations between existing nodes), `impact-analysis` (dependency walk for a story), `rework-feedback` (pick up sent-back proposals, regenerate, resubmit), `ask`. Skills are cheap to change while the owner learns what he needs. A skill only suggests; enforcement stays in the tools (seeding modes, see App data store). Lives in `skills/` (see Folder restructure).
+**Goal.** Fix one entity stored as several nodes (merge), and the opposite, two entities stored as one node (split). The duplicate handling in MM-011 catches duplicates in proposals before they reach the graph; this fixes the graph itself.
+
+**Direction proposed.**
+
+- Merge B into A: B's relations move to A (their ids are recomputed, because an endpoint changes), the descriptions and scopes are combined for the reviewer to edit, B is deleted, and B's name becomes an alias of A (MM-020). A new record type (for example `NODE_MERGE|<A>|<B>`) that always reaches review, because it deletes a node; vectors follow through `GraphWriteService`.
+- Split: a manual screen first (create the new node, pick the relations that move to it). Undoing a merge from history comes later, with provenance (MM-004) or fact versioning (MM-023).
+
+**Open.** Whether agents may propose merges over MCP; what happens to relations that become duplicates after a merge (same type and same endpoints).
+
+---
+
+## MM-024 Ranking the expanded neighbourhood: **Idea** (owner, 2026-12-25)
+
+**Goal.** Rank the nodes of the expanded neighbourhood by importance, not only by their distance from the entry nodes, so a large neighbourhood is trimmed sensibly before it reaches the prompt. It only reads, so it fits the write rules.
+
+**Direction proposed.** Personalized PageRank started from the entry nodes, computed in MindMesh over the neighbourhood that was already fetched (it is small). No Neo4j Graph Data Science plugin, which locked-down machines may not allow; computing it in MindMesh also works with the SQLite lite store (MM-009). The top N nodes go to the prompt.
+
+**Open.** Needs a small set of real questions with expected answers first, to tell whether answers get better (MM-010 can provide them); weights per relation type.
+
+---
+
+## MM-012 Agent skills for MCP workflows: **Idea**
+
+**Goal.** Keep the MCP tools thin and put workflows into agent skills / prompt templates that call them: `seed-entities` (nodes only), `seed-relations` (relations between existing nodes), `impact-analysis` (dependency walk for a story), `rework-feedback` (pick up sent-back proposals, regenerate, resubmit), `ask`. Skills are cheap to change while the owner learns what they need. A skill only suggests; enforcement stays in the tools (seeding modes, see App data store). Lives in `skills/` (see Folder restructure).
 
 **Open question.** Which agent hosts them (Agentforce, Claude Code, others) and in what format each one loads skills.
 
 ---
 
-## Sources as truth and provenance: **Idea**
+## MM-013 Sources as truth and provenance: **Idea**
 
 From the v2 design ("sources as truth; graph is derived").
 
@@ -295,7 +350,17 @@ From the v2 design ("sources as truth; graph is derived").
 
 ---
 
-## UI revamp: **Idea**
+## MM-023 Fact versioning: **Idea** (owner, 2026-12-25; was a deferred loose idea)
+
+**Goal.** Facts with versions and two dates: the effective date (when the fact became true) and the recorded date (when MindMesh learned it), and search as of a given date ("what was true on 1 March").
+
+**Why it is large.** Every write closes the current version and adds a new one instead of changing it; every read, search and vector lookup filters by an as-of date; the model must extract effective dates (a new record field); ids today name one current node (`node:<name>`).
+
+**Direction proposed.** In steps. Provenance (MM-004) keeps approved proposals with the values before and after each change, which already gives the recorded history and the changelog view. Then an optional effective date on nodes and relations. Full as-of queries only if a real need appears.
+
+---
+
+## MM-014 UI revamp: **Idea**
 
 **Direction discussed.** Navigation rail (Review, Explore, Schema, Sources & Maintenance), entity search and scope filter on top. Two main views instead of a graph-plus-sidebar for everything:
 
@@ -306,7 +371,7 @@ From the v2 design ("sources as truth; graph is derived").
 
 ---
 
-## Frontend TypeScript: **Idea**
+## MM-015 Frontend TypeScript: **Idea**
 
 **Goal.** The UI in `.ts` / `.tsx`. esbuild already handles both; add the framework's types and include the frontend in `npm run typecheck`.
 
@@ -314,7 +379,7 @@ From the v2 design ("sources as truth; graph is derived").
 
 ---
 
-## Users and roles: **Idea**
+## MM-016 Users and roles: **Idea**
 
 **Direction from the v2 discussion.** Owner (ask, ingest, approve, edit, schema), contributor (ask and ingest; every ingest becomes a proposal; sees a pending marker on own submissions), agent (MCP; treated as a contributor, never owner, so agent writes always queue). Users with a role and a hashed password or token, kept in the app data store (`appData.users`; owner, 2026-12-23; the v2 discussion had them in config), one API middleware, no SSO or user-management UI; enforce at the API layer so MCP cannot bypass it. Record the proposer and role on every proposal. Needed for the team scale.
 
@@ -322,7 +387,7 @@ Also closes architecture review bug 3: the write API has no auth and the server 
 
 ---
 
-## Config revamp: **Later, low priority**
+## MM-017 Config revamp: **Later, low priority**
 
 Parked by the owner on 2026-12-12 until the refactor is complete: the current config works. Not discussed in detail yet; the notes below are a starting point, not an agreed design.
 
@@ -344,7 +409,7 @@ Parked by the owner on 2026-12-12 until the refactor is complete: the current co
 
 ---
 
-## Edge ordering: **Deferred**
+## MM-018 Edge ordering: **Deferred**
 
 From `TODO.md` ("edges ordering / sequence"): ordered steps such as flow step 1 -> 2 -> 3 or screen order in a journey. Deferred by the owner on 2026-12-11; build it only when a real need appears.
 
@@ -358,7 +423,7 @@ From `TODO.md` ("edges ordering / sequence"): ordered steps such as flow step 1 
 
 ---
 
-## Spaces: **Deferred**
+## MM-019 Spaces: **Deferred**
 
 Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (the app data store, users and roles, a database and architecture design). Kept here so the thinking is not lost.
 
@@ -371,6 +436,15 @@ Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (t
 - The schema and the customised prompts move into that SQL store too, customisable per space; the config may also be per space.
 - Spaces imply user management: each user (today only the owner) has several spaces (see Users and roles).
 - The whole database and architecture design needs to be thought through before building.
+
+**Implementation notes (2026-12-25).** Medium-sized: more than passing a space name everywhere.
+
+- Neo4j Community has one user database; one database per space needs Enterprise. On Community every node and relation carries its space and every query filters on it, and read-only `query_cypher` cannot enforce that filter on Cypher an agent writes.
+- Ids include the space (`node:<space>:<name>`), or uniqueness is checked per space; otherwise two spaces cannot both have a node with the same name.
+- Every entry point needs a space: web routes, MCP tools (chosen by the agent, or a default), CLIs, jobs, backup and restore, wipe and reindex. Which user may use which space comes with MM-016.
+- A design that keeps the engine almost unchanged: one set of services per space, `createMindMesh()` called with that space's stores, schema and prompts, and chosen per request. The services already receive their stores as constructor arguments.
+
+**Open: schema and prompts per space.** The schema could move into the app data store (change history, one per space). Prompts are tracked in git and part of the contract (changed together with the README), so the proposal is that the prompt files stay the default and the app data store holds only per-space overrides. Not decided.
 
 **Until then.** Nothing carries a space id; the stores stay behind the contracts so a space dimension can be added later. The migration that adds it later is accepted.
 
@@ -393,4 +467,3 @@ Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (t
 - **Source sentence per proposed record.** Shown next to the record in review. The owner judged name, type and description enough for now (more output tokens may hurt extraction); a later enhancement, or covered by Sources as truth.
 - **Read-only SQL tool for the SQLite store.** The `query_cypher` counterpart for stores without Cypher; enforce read-only through the database (read-only connection), not keyword checks.
 - **Agentic Ask on the server.** Covered by MCP (owner, 2026-12-11): the agent plans its own retrieval with `search_context`, `explore_graph`, `find_paths` and read-only `query_cypher`. Only if a server LLM is ever used for Ask: parameterized Cypher templates over free-form Cypher, GraphRAG techniques (Microsoft GraphRAG, AgentiGraph; community summaries, local and global search).
-- **Fact versioning: Deferred.** Past values queryable over time. Too complex for now; build only if needed.

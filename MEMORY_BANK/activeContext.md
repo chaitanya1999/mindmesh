@@ -15,7 +15,11 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-App data store (SQLite), starting with proposals (roadmap Phase 2, item 5). Decided by the owner 2026-12-23.
+None. Next in roadmap order: MM-008 Full-text (BM25) search, with MM-020 Node aliases.
+
+## Last Completed (2026-12-25, branch `feature/app-data-store`, merged into `master`)
+
+MM-004 App data store (SQLite), starting with proposals. Decided by the owner 2026-12-23.
 
 - Goal: proposals live in a new `AppDataStore` (SQLite through `node:sqlite`), the store for app data; the vector store keeps only their embeddings (derived, rebuildable). Same behavior as today otherwise.
 - Decisions (owner, 2026-12-23): the proposal body stays the pipe text (structured records come later in the item); approved and rejected proposals are still deleted; no migration of existing proposals (the app is not in use; the store starts empty); one `data/` folder, gitignored, with `data/appdata/mindmesh.db` and `data/chroma/`; SQLite is the only implementation; the name is `AppDataStore`.
