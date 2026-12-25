@@ -202,7 +202,7 @@ describe("admin overview", () => {
 		assert.ok(body.neo4j.nodeTypes.some((row: { type: string; count: number }) => row.type === "screen" && row.count === 1));
 		const roles = Object.fromEntries(body.chroma.collections.map((collection: { name: string; role: string }) => [collection.name, collection.role]));
 		assert.equal(roles.test_nodes, "nodes");
-		assert.equal(roles.test_hitl, "proposals");
+		assert.equal(roles.test_proposals, "proposals");
 		assert.equal(roles.old_smoke_leftover, "other");
 		assert.equal(body.proposals.pending, 1);
 		assert.deepEqual(body.schemaHealth.unapprovedTypesInGraph.nodeTypes, [{ type: "gadget", count: 1 }]);
@@ -387,11 +387,11 @@ describe("admin maintenance", () => {
 		const cypher = await http.post("/api/admin/query/cypher", { cypher: "MATCH (n) RETURN count(n)" });
 		assert.equal(cypher.body.rows[0].n, "MATCH (n) RETURN count(n)".length);
 
-		const vector = await http.post("/api/admin/query/vector", { query: "screen", collections: ["test_nodes", "test_hitl", "missing_collection"], topK: 3 });
+		const vector = await http.post("/api/admin/query/vector", { query: "screen", collections: ["test_nodes", "test_proposals", "missing_collection"], topK: 3 });
 		const byName = Object.fromEntries(vector.body.results.map((result: { collection: string }) => [result.collection, result]));
 		assert.equal(byName.test_nodes.matches[0].id, "node:a_screen");
 		assert.equal(byName.test_nodes.role, "nodes");
-		assert.equal(byName.test_hitl.matches.length, 1);
+		assert.equal(byName.test_proposals.matches.length, 1);
 		assert.match(byName.missing_collection.error, /not found/);
 		assert.equal((await http.post("/api/admin/query/vector", { query: "screen", collections: [] })).status, 400);
 	});

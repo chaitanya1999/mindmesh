@@ -83,7 +83,7 @@ HitlService / IngestionService / HybridRagService / AdminService / MCP resources
        migrate(db, MIGRATIONS)                     src/adapters/sqlite/migrations.ts (PRAGMA user_version, BEGIN IMMEDIATE)
        SqliteProposals                             src/adapters/sqlite/proposals.ts (proposals table, row <-> Proposal;
                                                    update() is UPDATE ... WHERE status = 'pending')
-  -> ChromaVectorStore upsert/delete/query/clearProposalIndex()   the hitlCollection
+  -> ChromaVectorStore upsert/delete/query/clearProposalIndex()   the proposalCollection (default kg_proposals)
 ```
 
 - A new area (users, spaces): a file beside `proposals.ts`, a new step at the end of `MIGRATIONS`, a member on `AppDataStore` (`src/core/contracts/appData.ts`).

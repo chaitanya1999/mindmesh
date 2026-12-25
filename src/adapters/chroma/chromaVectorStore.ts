@@ -6,6 +6,11 @@ import type { EmbeddingProvider } from "../../core/contracts/providers.ts";
 import type { GraphNode, GraphRelation, GraphSlice } from "../../core/contracts/records.ts";
 import { formatScope, knownScopeDimensions, parseScope, scopeByDimension, scopeFilterEntries } from "../../core/contracts/scope.ts";
 import type { ScopeInput, ScopeKind } from "../../core/contracts/scope.ts";
+
+// The proposal index collection when `vector.chroma.proposalCollection` is not set; named like kg_nodes and
+// kg_relationships. (Before 2026-12-25 it was `hitlCollection`, default `fleeting_notes_hitl`, from when the
+// collection held the proposals themselves.)
+export const DEFAULT_PROPOSAL_COLLECTION = "kg_proposals";
 import type {
 	CollectionInfo,
 	CollectionMatches,
@@ -199,7 +204,11 @@ export class ChromaVectorStore implements VectorStore {
 
 	// Drops the proposal index; kg:reindex-vectors rebuilds it from the app data store.
 	async clearProposalIndex(): Promise<string[]> {
-		return this.deleteCollections([this.config.hitlCollection || "fleeting_notes_hitl"]);
+		return this.deleteCollections([this.proposalCollectionName()]);
+	}
+
+	proposalCollectionName(): string {
+		return this.config.proposalCollection || DEFAULT_PROPOSAL_COLLECTION;
 	}
 
 	// What each configured collection is used for, by name.
@@ -210,7 +219,7 @@ export class ChromaVectorStore implements VectorStore {
 		if (name === this.config.relationCollection) {
 			return "relations";
 		}
-		if (name === (this.config.hitlCollection || "fleeting_notes_hitl")) {
+		if (name === this.proposalCollectionName()) {
 			return "proposals";
 		}
 		return "other";
@@ -270,9 +279,9 @@ export class ChromaVectorStore implements VectorStore {
 		return results;
 	}
 
-	async getHitlCollection(): Promise<Collection> {
+	async getProposalCollection(): Promise<Collection> {
 		return this.client.getOrCreateCollection({
-			name: this.config.hitlCollection || "fleeting_notes_hitl",
+			name: this.proposalCollectionName(),
 			embeddingFunction: this.embeddingFunction(),
 		});
 	}
@@ -286,7 +295,7 @@ export class ChromaVectorStore implements VectorStore {
 		await this.client.listCollections();
 	}
 
-	// The proposal index (the hitlCollection): one embedding per pending proposal. The proposals themselves live in
+	// The proposal index (the proposalCollection): one embedding per pending proposal. The proposals themselves live in
 	// the app data store; entries left from before it (the old proposal documents) never match an id there.
 	async upsertProposalIndex(entries: ProposalIndexEntry[]): Promise<void> {
 		const valid = (entries ?? []).filter((entry) => entry?.id);
@@ -294,7 +303,7 @@ export class ChromaVectorStore implements VectorStore {
 			return;
 		}
 
-		const collection = await this.getHitlCollection();
+		const collection = await this.getProposalCollection();
 		const documents = valid.map((entry) => entry.document);
 		await collection.upsert({
 			ids: valid.map((entry) => entry.id),
@@ -310,12 +319,12 @@ export class ChromaVectorStore implements VectorStore {
 			return;
 		}
 
-		const collection = await this.getHitlCollection();
+		const collection = await this.getProposalCollection();
 		await collection.delete({ ids: safeIds });
 	}
 
 	async queryProposalIndex(query: string, topK: number): Promise<ProposalIndexHit[]> {
-		const collection = await this.getHitlCollection();
+		const collection = await this.getProposalCollection();
 		const results = await collection.query({
 			queryTexts: this.embeddingProvider ? undefined : [query],
 			queryEmbeddings: this.embeddingProvider ? [await this.embeddingProvider.embedQuery(query)] : undefined,

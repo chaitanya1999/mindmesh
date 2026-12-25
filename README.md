@@ -568,7 +568,7 @@ Clear Chroma data:
 npm run kg:clear-chroma -- --yes
 ```
 
-By default this deletes the three configured app collections, `kg_nodes`, `kg_relationships` and `fleeting_notes_hitl` (the proposal index; the proposals stay in the app data store, and `npm run kg:reindex-vectors` rebuilds every collection) and does not require Chroma reset/admin permissions. It reads only the `vector.chroma` settings, so it still works when the schema, Neo4j or embedding settings are broken. To rebuild the vectors without deleting the collections by hand, use `npm run kg:reindex-vectors` instead. The command refuses to run when the configured vector provider is not Chroma.
+By default this deletes the three configured app collections, `kg_nodes`, `kg_relationships` and `kg_proposals` (the proposal index; the proposals stay in the app data store, and `npm run kg:reindex-vectors` rebuilds every collection) and does not require Chroma reset/admin permissions. It reads only the `vector.chroma` settings, so it still works when the schema, Neo4j or embedding settings are broken. To rebuild the vectors without deleting the collections by hand, use `npm run kg:reindex-vectors` instead. The command refuses to run when the configured vector provider is not Chroma.
 
 If your Chroma server allows reset (`allow_reset: true` in the Chroma server config), you can reset the whole server; Chroma can take a few minutes for this:
 
@@ -588,7 +588,7 @@ Reindex Neo4j graph descriptions into Chroma vectors:
 npm run kg:reindex-vectors
 ```
 
-Neo4j is the source of truth; Chroma node and relation vectors are derived from it and share the same ids (`node:<name>`, `rel:<hash>`). The npm script runs `src/apps/cli/reindexVectors.ts` with `--fresh`: it empties `kg_nodes` and `kg_relationships` and rebuilds them exactly from Neo4j, so vectors of items deleted or re-identified directly in Neo4j disappear too. It also rebuilds the proposal index (`fleeting_notes_hitl`) from the pending proposals in the app data store, in batches of 100; `--fresh` empties it first, and without it entries are only written. The admin **Reindex** does the same with `--fresh`.
+Neo4j is the source of truth; Chroma node and relation vectors are derived from it and share the same ids (`node:<name>`, `rel:<hash>`). The npm script runs `src/apps/cli/reindexVectors.ts` with `--fresh`: it empties `kg_nodes` and `kg_relationships` and rebuilds them exactly from Neo4j, so vectors of items deleted or re-identified directly in Neo4j disappear too. It also rebuilds the proposal index (`kg_proposals`) from the pending proposals in the app data store, in batches of 100; `--fresh` empties it first, and without it entries are only written. The admin **Reindex** does the same with `--fresh`.
 
 `--fresh` refuses to run when the graph has at least `--limit` nodes (default 5000), since vectors beyond the limit would be dropped. To only upsert without emptying the collections first, run the script directly without the flag:
 
@@ -907,7 +907,7 @@ Default collections:
 
 - `kg_nodes`
 - `kg_relationships`
-- `fleeting_notes_hitl`
+- `kg_proposals` (`vector.chroma.proposalCollection`; optional, this is its default. It was `hitlCollection` / `fleeting_notes_hitl` before 2026-12-25, from when the collection held the proposals themselves. The old key is ignored and the old collection is no longer used; the admin overview lists it with the role `other`. Run Reindex once to fill `kg_proposals`. The old collection is harmless; to remove it, use `npm run kg:clear-chroma -- --yes --reset` (when the server allows reset) and Reindex, since everything in Chroma can be rebuilt.)
 
 Node documents concatenate:
 
@@ -949,7 +949,7 @@ Relationship metadata:
 
 Node and relationship vectors share their ids with Neo4j and are derived from it; `npm run kg:reindex-vectors` rebuilds them (see Commands).
 
-`fleeting_notes_hitl` is the proposal index: one entry per pending proposal, with the proposal's id. HITL proposals themselves live in the app data store (see Proposal Storage); the index only finds them by meaning and is rebuilt from the app data store by `npm run kg:reindex-vectors`. The document is `proposalDocument()`: status, author, source, ingest scope and creation time, the original input, and the proposed records. Metadata: `kind: "hitl_ingestion"` and `scope` (the ingest scope).
+`kg_proposals` is the proposal index: one entry per pending proposal, with the proposal's id. HITL proposals themselves live in the app data store (see Proposal Storage); the index only finds them by meaning and is rebuilt from the app data store by `npm run kg:reindex-vectors`. The document is `proposalDocument()`: status, author, source, ingest scope and creation time, the original input, and the proposed records. Metadata: `kind: "hitl_ingestion"` and `scope` (the ingest scope).
 
 When `embedding.provider` is `gemini`, the app sends document/query text to Gemini, stores explicit embeddings in Chroma, and queries with explicit query embeddings. This avoids Chroma's JavaScript default embedding function and its Hugging Face model download.
 

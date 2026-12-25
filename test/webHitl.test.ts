@@ -78,7 +78,7 @@ describe("Proposal index failures", () => {
 		const warn = console.warn;
 		console.warn = () => {};
 		try {
-			services.vectorStore.failNext("test_hitl", "upsert", "embeddings down");
+			services.vectorStore.failNext("test_proposals", "upsert", "embeddings down");
 			services.llmProvider.nextResponse = records("NODE_CREATE|a_screen|A|screen|||");
 			const ingest = await http.post("/api/ingest", { text: "A screen", userName: "author" });
 			services.vectorStore.clearFailures();
@@ -88,7 +88,7 @@ describe("Proposal index failures", () => {
 			assert.match(ingest.body.hitlNote.indexWarning, /embeddings down/);
 			assert.equal((await http.get("/api/hitl/notes")).body.total, 1, "stored once, so there is nothing to retry");
 
-			services.vectorStore.failNext("test_hitl", "delete", "chroma down");
+			services.vectorStore.failNext("test_proposals", "delete", "chroma down");
 			const approved = await approve(ingest.body.hitlNote.id);
 			services.vectorStore.clearFailures();
 			assert.equal(approved.status, 200, JSON.stringify(approved.body));

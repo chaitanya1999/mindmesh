@@ -58,7 +58,8 @@ export interface ChromaConfig {
 	database?: string;
 	nodeCollection: string;
 	relationCollection: string;
-	hitlCollection?: string;
+	// The proposal index; default kg_proposals.
+	proposalCollection?: string;
 }
 
 export interface GeminiEmbeddingConfig {

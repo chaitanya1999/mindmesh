@@ -2,6 +2,7 @@
 // fake Chroma client: proposals live in SQLite, the index only finds their ids.
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
+import { ChromaVectorStore, DEFAULT_PROPOSAL_COLLECTION } from "../src/adapters/chroma/chromaVectorStore.ts";
 import { SqliteAppDataStore } from "../src/adapters/sqlite/sqliteAppDataStore.ts";
 import type { Proposal } from "../src/core/contracts/records.ts";
 import { setScopeSettings } from "../src/core/contracts/scope.ts";
@@ -9,7 +10,7 @@ import { proposalDocument } from "../src/core/proposals/proposalDocument.ts";
 import { ProposalStorage } from "../src/core/proposals/proposalStorage.ts";
 import { TEST_CHROMA_CONFIG, createMemoryVectorStore, type MemoryVectorStore } from "./helpers/memoryStores.ts";
 
-const INDEX = String(TEST_CHROMA_CONFIG.hitlCollection);
+const INDEX = String(TEST_CHROMA_CONFIG.proposalCollection);
 
 function proposal(id: string, extra: Partial<Proposal> = {}): Proposal {
 	return {
@@ -219,5 +220,17 @@ describe("ProposalStorage", () => {
 		assert.equal(result.proposals, 2);
 		assert.deepEqual(result.clearedCollections, [INDEX]);
 		assert.deepEqual(index.ids(INDEX).sort(), ["hitl:a", "hitl:b"]);
+	});
+});
+
+describe("proposal index collection name", () => {
+	it("is kg_proposals unless vector.chroma.proposalCollection names another", () => {
+		const { proposalCollection: _unused, ...withoutName } = TEST_CHROMA_CONFIG;
+		const unnamed = new ChromaVectorStore(withoutName);
+		assert.equal(DEFAULT_PROPOSAL_COLLECTION, "kg_proposals");
+		assert.equal(unnamed.proposalCollectionName(), "kg_proposals");
+		assert.equal(unnamed.collectionRole("kg_proposals"), "proposals");
+		assert.equal(unnamed.collectionRole("fleeting_notes_hitl"), "other", "the old name is no longer the proposal index");
+		assert.equal(new ChromaVectorStore(TEST_CHROMA_CONFIG).proposalCollectionName(), TEST_CHROMA_CONFIG.proposalCollection);
 	});
 });

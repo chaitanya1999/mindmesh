@@ -238,7 +238,7 @@ export class AdminService {
 			source: {
 				neo4jDatabase: this.config.graph?.neo4j?.database,
 				chromaDatabase: this.config.vector?.chroma?.database,
-				hitlCollection: this.config.vector?.chroma?.hitlCollection,
+				proposalCollection: this.config.vector?.chroma?.proposalCollection,
 			},
 			graph: {
 				nodes: graph.nodes,
