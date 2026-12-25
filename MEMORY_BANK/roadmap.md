@@ -6,7 +6,11 @@ The user's own brainstorm list is `TODO.md` (scratch, user-owned; do not edit it
 
 Status legend: **In progress** (started; see `activeContext.md`), **Next** (resume this first), **Planned** (direction agreed), **Idea** (needs a decision before planning), **Deferred** (owner chose to wait).
 
-**Item ids (owner, 2026-12-25).** Every item has an id in its heading, `MM-001` onward. Ids are given in the order items are added and are never reused or renumbered; a finished item keeps its id, and an item's place in the file says nothing about its id. Name the id in the branch (`feature/MM-008-bm25`), in commit messages (`feat(search): ... (MM-008)`) and in `activeContext.md`'s Current Task, so `git log --grep MM-008` lists the work for an item. Loose ideas in "Ideas Without A Plan Yet" get an id only when they become an item. The numbers in Order are positions, not ids.
+**Item ids (owner, 2026-12-25).** Every item has an id in its heading, `MM-001` onward. Ids are given in the order items are added and are never reused or renumbered; a finished item keeps its id, and an item's place in the file says nothing about its id. Loose ideas in "Ideas Without A Plan Yet" get an id only when they become an item. The numbers in Order are positions, not ids.
+
+- **Id and title together** (owner, 2026-12-26): wherever an item is named for a reader (replies to the owner, docs, `activeContext.md`), write both, for example "MM-008 Full-text (BM25) search". People do not remember which id is which.
+- **Branches and commits, from 2026-12-25 on:** the branch carries the id (`feature/MM-008-bm25`), and each commit message ends with a line `Roadmap: MM-008 Full-text (BM25) search` (before the attribution line). `git log --grep MM-008` then lists the item's commits.
+- **Work from before 2026-12-25** has no id in its commits. Find it through the branch named in the item's heading: `git log --merges --grep <branch>` gives the merge commit, and `git log <merge>^1..<merge>^2` lists the branch's commits.
 
 ---
 
@@ -35,11 +39,11 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 **Phase 2: features on the new base**
 
 5. MM-004 App data store (SQLite), starting with proposals: first version done (proposals in SQLite); the follow-ups listed in the item remain.
-6. MM-008 Full-text (BM25) search in hybrid retrieval, with MM-020 Node aliases.
+6. MM-008 Full-text (BM25) search in hybrid retrieval (other names through descriptions, not an aliases field).
 7. MM-021 Relation endpoint rules.
 8. MM-009 SQLite lite store.
 
-**Phase 3: by need**: MM-011 Lower HITL friction, MM-022 Node merge and split, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces.
+**Phase 3: by need**: MM-011 Lower HITL friction, MM-022 Node merge and split, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
 
 **Alongside, any time:** MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
 
@@ -158,7 +162,7 @@ pages/
 
 - **Provenance** (agreed direction, owner 2026-12-11 and 2026-12-24): approving a proposal keeps it in the app data store (status `approved`, with the reviewer and time; rejected ones possibly kept with the reason) instead of deleting it, and every node and relation it created or changed records that proposal's id, so the app data store holds where each fact came from and "which ingestion produced this node" can be answered. Needs: a link table in the app data store (proposal id <-> node / relation id, the operation), the lists and search filtering on `pending`, the proposal index keeping only pending ones, backup and restore carrying approved proposals, and a decision on what a graph delete does to the links. The first version still deletes approved and rejected proposals (owner, 2026-12-23).
   - **Claim before deciding** (owner, 2026-12-25; fixes the known issue "Approving and rejecting the same proposal at the same time"). Approve and reject first move the proposal out of `pending` with one conditional update (`UPDATE ... SET status = 'approving' WHERE id = ? AND status = 'pending'`; SQLite has no row locks, so the condition in the same statement is the lock). Only the request whose update changed a row goes on; the other gets 409 `PROPOSAL_NOT_PENDING`. Approve then writes the graph and sets `approved`; when the graph write fails it sets the proposal back to `pending`, so the reviewer can fix and retry. A proposal left in `approving` by a crash is shown to reviewers as stuck, with a way to retry or release it. A claim by delete (`DELETE ... WHERE status = 'pending'`) was considered for the first version and not used: a failed or crashed graph write would then lose the proposal.
-  - **Changelog view** (owner, 2026-12-25): a screen listing the changes to the graph with their diffs, built on the kept proposals. Needs the values before each change stored at approve time, and direct reviewer edits and maintenance recorded too. Also the first step of fact versioning (MM-023).
+  - **Changelog view** (owner, 2026-12-25): a screen listing the changes to the graph with their diffs, built on the kept proposals. Needs the values before each change stored at approve time, and direct reviewer edits and maintenance recorded too. Also the first step of MM-023 Fact versioning.
 - Regeneration history (original + latest variant was discussed) and the reject reason kept (MCP `reject_proposal` logs it to stderr only).
 - **Batches**: a source document and topic label per submission, grouped in review.
 - **Seeding modes** on MCP `submit_ingest`: `nodes` / `relations` / `full`, rejecting records that do not match. A skill can ask for nodes only, but the tool must enforce it. Supports nodes-first seeding: first what exists, later how it connects.
@@ -231,17 +235,21 @@ pages/
 
 **Direction (proposed).** The `fullTextSearch` capability. Neo4j: a full-text index (Lucene, BM25 scoring) on `KnowledgeNode` `label`, `name` and `description`, created with the constraints. SQLite lite store: FTS5 with `bm25()` (checked on v24.18.1). Merge full-text and vector hits (for example reciprocal rank fusion) for Ask entry nodes, ingest context, and MCP `search_context` / `search_nodes`; with full-text only (no embeddings), use it alone. Honour the scope filter.
 
+**Other names through descriptions** (owner, 2026-12-26, instead of MM-020 Node aliases). The extraction prompt asks the model to put the other names the source uses for a node into its description, in one fixed form at the end (for example `Also called: intake form, job request screen.`). The full-text index on `description` then finds them, and the record syntax stays unchanged; embeddings include the description, so vector search benefits too. Watch: an update replaces the whole description (and within one extraction the newer description wins), so the prompt must tell the model to keep the existing `Also called:` names when it rewrites a description. The fixed form also keeps them easy to move into a field if MM-020 Node aliases is ever built. Prompt files and README change together.
+
 **Open questions.** Fusion method and weights; whether relations get a full-text index too; whether the admin query console gets a full-text tab.
 
 ---
 
-## MM-020 Node aliases: **Planned** (owner, 2026-12-25)
+## MM-020 Node aliases: **Deferred** (owner, 2026-12-26)
 
-**Goal.** The other names a node is known by (an abbreviation, an old name, another team's word for it), so a search by any of them finds the node, and extraction reuses the existing node instead of creating a duplicate. Makes full-text search (MM-008) much more useful when embeddings are not available.
+**Goal.** The other names a node is known by (an abbreviation, an old name, another team's word for it), so a search by any of them finds the node, and extraction reuses the existing node instead of creating a duplicate. Makes MM-008 Full-text search much more useful when embeddings are not available.
 
-**Direction proposed.** An `aliases` list on nodes: one more column in the node record, holding a list like scope (`a;b`), with its meaning in the schema's field guidance. Aliases go into the full-text index and into the text that is embedded. An alias equal to another node's name or alias is a review signal, so the proposal always reaches review. A merge (MM-022) keeps the merged node's name as an alias. Never used as an id: the id stays `node:<name>`.
+**Direction proposed.** An `aliases` list on nodes: one more column in the node record, holding a list like scope (`a;b`), with its meaning in the schema's field guidance. Aliases go into the full-text index and into the text that is embedded. An alias equal to another node's name or alias is a review signal, so the proposal always reaches review. A merge (MM-022 Node merge and split) keeps the merged node's name as an alias. Never used as an id: the id stays `node:<name>`.
 
-**Open.** Whether relations get aliases; whether the record column ships with full-text search or right after it.
+**Deferred (owner, 2026-12-26).** Not now: a separate field adds maintenance and lengthens the record syntax, and every extra rule and column gives the model more room to produce wrong output. Other names go into the description instead (MM-008 Full-text search, "Other names through descriptions"), where the full-text index finds them. Build the field only if that proves insufficient; the goal and direction above stay for that case.
+
+**Open.** Whether relations get aliases.
 
 ---
 
@@ -257,7 +265,7 @@ pages/
 - No endpoint-type fields in the relation record: the types are already known from the node records in the payload or from the graph, and repeating them lets the model contradict itself.
 - The model may only suggest adding an allowed pair: a type suggestion in the proposal, merged into the schema on approval like new types today. Overwriting or removing allowed types is human-only, in the schema editor. Tightening a rule reports the existing relations that break it, as nodes with a removed type are reported.
 - A typed graph, not yet a type hierarchy. A hierarchy is a separate, later addition: a `parent` on node types, so a rule that allows a parent type accepts its subtypes.
-- Limits are checked inside the graph write's transaction, so two proposals that each add one relation cannot both pass (see MM-006).
+- Limits are checked inside the graph write's transaction, so two proposals that each add one relation cannot both pass (see MM-006 Concurrency review).
 
 **Open.** Limits per source only, or per target too; what approve does when a limit is reached (a violation, or an offer to replace the existing relation); showing these violations in the HITL preview (it does not show `relationEndpoint` today, see `docs/knownIssues.md`).
 
@@ -299,7 +307,7 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 
 - **Tiered HITL (severity levels).** The first tier is done: `auto` mode applies only clean creates and updates; any ambiguity, contradiction, or delete goes to review. Next: the LLM emits a severity per signal (for example `AMBIGUITY:HIGH:<reason>`, levels HIGH / MEDIUM / LOW); HIGH and MEDIUM need HITL, LOW can auto-apply. Needs a prompt change, a parser for the level, and a rule change in `reviewReasons()`.
 - **Inline review where you ingest.** After an ingest, the chat panel shows the proposal as a compact diff (creates / updates / deletes / flags) with approve or reject per row, inline edit and "approve all clean"; the HITL page stays as the inbox for agent and contributor submissions and deferred items.
-- **Duplicate handling.** A possible-duplicate badge on a proposed node (closest existing nodes by name and meaning) and a **merge into existing node** action that rewrites the proposal's references to the existing name. Duplicates already in the graph: MM-022.
+- **Duplicate handling.** A possible-duplicate badge on a proposed node (closest existing nodes by name and meaning) and a **merge into existing node** action that rewrites the proposal's references to the existing name. Duplicates already in the graph: MM-022 Node merge and split.
 - **AI-assisted review.** Regenerate with notes exists (UI and MCP). Further: successive prompts that add facts to, or modify, an open proposal instead of re-extracting it.
 - **Similarity hints.** Vector similarity may propose a relation as a HITL proposal, never create one.
 
@@ -307,12 +315,12 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 
 ## MM-022 Node merge and split: **Idea** (owner, 2026-12-25)
 
-**Goal.** Fix one entity stored as several nodes (merge), and the opposite, two entities stored as one node (split). The duplicate handling in MM-011 catches duplicates in proposals before they reach the graph; this fixes the graph itself.
+**Goal.** Fix one entity stored as several nodes (merge), and the opposite, two entities stored as one node (split). The duplicate handling in MM-011 Lower HITL friction catches duplicates in proposals before they reach the graph; this fixes the graph itself.
 
 **Direction proposed.**
 
-- Merge B into A: B's relations move to A (their ids are recomputed, because an endpoint changes), the descriptions and scopes are combined for the reviewer to edit, B is deleted, and B's name becomes an alias of A (MM-020). A new record type (for example `NODE_MERGE|<A>|<B>`) that always reaches review, because it deletes a node; vectors follow through `GraphWriteService`.
-- Split: a manual screen first (create the new node, pick the relations that move to it). Undoing a merge from history comes later, with provenance (MM-004) or fact versioning (MM-023).
+- Merge B into A: B's relations move to A (their ids are recomputed, because an endpoint changes), the descriptions and scopes are combined for the reviewer to edit, B is deleted, and B's name is kept as another name of A (in A's description, as in MM-008 Full-text search, or in the aliases field if MM-020 Node aliases is ever built). A new record type (for example `NODE_MERGE|<A>|<B>`) that always reaches review, because it deletes a node; vectors follow through `GraphWriteService`.
+- Split: a manual screen first (create the new node, pick the relations that move to it). Undoing a merge from history comes later, with provenance (MM-004 App data store) or MM-023 Fact versioning.
 
 **Open.** Whether agents may propose merges over MCP; what happens to relations that become duplicates after a merge (same type and same endpoints).
 
@@ -322,9 +330,9 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 
 **Goal.** Rank the nodes of the expanded neighbourhood by importance, not only by their distance from the entry nodes, so a large neighbourhood is trimmed sensibly before it reaches the prompt. It only reads, so it fits the write rules.
 
-**Direction proposed.** Personalized PageRank started from the entry nodes, computed in MindMesh over the neighbourhood that was already fetched (it is small). No Neo4j Graph Data Science plugin, which locked-down machines may not allow; computing it in MindMesh also works with the SQLite lite store (MM-009). The top N nodes go to the prompt.
+**Direction proposed.** Personalized PageRank started from the entry nodes, computed in MindMesh over the neighbourhood that was already fetched (it is small). No Neo4j Graph Data Science plugin, which locked-down machines may not allow; computing it in MindMesh also works with MM-009 SQLite lite store. The top N nodes go to the prompt.
 
-**Open.** Needs a small set of real questions with expected answers first, to tell whether answers get better (MM-010 can provide them); weights per relation type.
+**Open.** Needs a small set of real questions with expected answers first, to tell whether answers get better (MM-010 Validate on a real story can provide them); weights per relation type.
 
 ---
 
@@ -356,7 +364,7 @@ From the v2 design ("sources as truth; graph is derived").
 
 **Why it is large.** Every write closes the current version and adds a new one instead of changing it; every read, search and vector lookup filters by an as-of date; the model must extract effective dates (a new record field); ids today name one current node (`node:<name>`).
 
-**Direction proposed.** In steps. Provenance (MM-004) keeps approved proposals with the values before and after each change, which already gives the recorded history and the changelog view. Then an optional effective date on nodes and relations. Full as-of queries only if a real need appears.
+**Direction proposed.** In steps. Provenance (MM-004 App data store) keeps approved proposals with the values before and after each change, which already gives the recorded history and the changelog view. Then an optional effective date on nodes and relations. Full as-of queries only if a real need appears.
 
 ---
 
@@ -441,7 +449,7 @@ Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (t
 
 - Neo4j Community has one user database; one database per space needs Enterprise. On Community every node and relation carries its space and every query filters on it, and read-only `query_cypher` cannot enforce that filter on Cypher an agent writes.
 - Ids include the space (`node:<space>:<name>`), or uniqueness is checked per space; otherwise two spaces cannot both have a node with the same name.
-- Every entry point needs a space: web routes, MCP tools (chosen by the agent, or a default), CLIs, jobs, backup and restore, wipe and reindex. Which user may use which space comes with MM-016.
+- Every entry point needs a space: web routes, MCP tools (chosen by the agent, or a default), CLIs, jobs, backup and restore, wipe and reindex. Which user may use which space comes with MM-016 Users and roles.
 - A design that keeps the engine almost unchanged: one set of services per space, `createMindMesh()` called with that space's stores, schema and prompts, and chosen per request. The services already receive their stores as constructor arguments.
 
 **Open: schema and prompts per space.** The schema could move into the app data store (change history, one per space). Prompts are tracked in git and part of the contract (changed together with the README), so the proposal is that the prompt files stay the default and the app data store holds only per-space overrides. Not decided.

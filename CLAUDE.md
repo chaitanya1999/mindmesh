@@ -33,7 +33,7 @@ Before finishing, check that every doc you touched still matches the code.
 ## Git
 
 - Do not commit or push unless the user asks.
-- When the work belongs to a roadmap item, name its id (for example `MM-008`) in the branch name and in the commit messages; the convention is in `MEMORY_BANK/roadmap.md`.
+- When the work belongs to a roadmap item, put its id in the branch name and end each commit message with a `Roadmap:` line giving the id and title (for example `Roadmap: MM-008 Full-text (BM25) search`). In replies and docs, always write a roadmap item's id and title together. The convention is in `MEMORY_BANK/roadmap.md`.
 - Never stage `config.json`, `claude-chat.md`, or `mindmesh-v2-handoff.md`; they are local-only.
 - `src/apps/web/app.bundle.js` is a build output and gitignored; `npm run kg:web` builds it before starting the server. Run `npm run kg:web:build` to check that UI changes bundle.
 - `config.json` and `config.replacements.json` are gitignored local files; changes to the config shape go in `config.example.json`.

@@ -15,7 +15,7 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-None. Next in roadmap order: MM-008 Full-text (BM25) search, with MM-020 Node aliases.
+None. Next in roadmap order: MM-008 Full-text (BM25) search (other names through descriptions; MM-020 Node aliases is deferred).
 
 ## Last Completed (2026-12-25, branch `feature/app-data-store`, merged into `master`)
 
