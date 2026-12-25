@@ -2,6 +2,26 @@ import type { Proposal, ProposalListOptions, ProposalPage } from "./records.ts";
 
 // The app's own data, as opposed to the knowledge (GraphStore) and its embeddings (SearchStore): one area per
 // kind of data, all in one database. Proposals now; users, spaces and others join as areas of their own.
+//
+// The methods name what the app needs, not how a database does it, so a store other than SQLite (another SQL
+// database, or a remote system such as a Salesforce org) is a new adapter in src/adapters/<name>/ implementing
+// these interfaces, plus a case in its provider factory. Its own setup (tables, objects, migrations) stays in the
+// adapter. Any store must also guarantee what the comments below promise; these are the ones a store does not get
+// for free:
+//
+// 1. Conditional writes in one step. `update()` checks "still pending" and writes in the same operation, so two
+//    requests can never both pass the check (core.md, Working Conventions). Reading first and writing later is not
+//    enough. SQL: `UPDATE ... WHERE status = 'pending'` and the changed-row count. A store whose API cannot do
+//    that needs server-side code that locks the record (Salesforce: an Apex REST class with SELECT ... FOR UPDATE).
+// 2. All or none for a batch. `createMany()` stores every proposal or none (a transaction; Salesforce: the
+//    Composite API with allOrNone).
+// 3. Stable, complete paging. `list()` sorts by createdAt, then id, across all matches before cutting the page,
+//    and pages by `offset` with a total count. A store that limits offsets (SOQL stops at 2000) must page another
+//    way inside the adapter (after the last createdAt and id seen) and keep this behavior.
+// 4. Room for the data, and calls the app can afford. Text fields hold a whole input and LLM response with no
+//    length limit in the contract (a Salesforce Long Text Area stops at 131,072 characters, so longer text must be
+//    split or stored as a file), and each read is one call: a store with call limits (an org's daily API limit)
+//    must batch, as `getMany()` allows.
 
 // Proposals as stored: the fields a proposal is made of, nothing derived from them (no previews, no document).
 export interface ProposalRepository {
