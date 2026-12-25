@@ -228,7 +228,6 @@ To-dos only; accepted limitations are in `docs/knownIssues.md`.
 - The client-side parser `lib/hitlProposal.js` can now be replaced by the server's `records` (review finding F; roadmap: Split `App()`).
 - After the TypeScript merge: restart the web server and the MCP server (they run `.ts` files now); MCP clients start it with `npm run --silent --prefix <repo> kg:mcp`.
 - After the modularize merge: restart the web server and the MCP server so they load the moved files.
-- Change the Neo4j password that was exposed in public commit `8ab0051`.
 - The `auto`-mode branch of the MCP smoke-test cleanup is untested (only `hitl` mode was run).
 - The Neo4j graph and Chroma were wiped for the live checks of the app data store (backup of the 11 nodes in the session scratchpad); re-ingest when needed.
 - After the app data store merge: restart the web server and the MCP server; both need `appData` in `config.json`.
