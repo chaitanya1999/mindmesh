@@ -23,7 +23,8 @@ export function serverInstructions({ capabilities, scopes, allowReviewDecisions 
 		nodeScopes
 			? "Ingestion: `get_ingest_prompt` with the user's text and its scope (ask the user for the scope if they did not give it), look up any entity it did not retrieve, extract records, then `submit_ingest` with the same scope."
 			: "Ingestion: `get_ingest_prompt` with the user's text, look up any entity it did not retrieve, extract records, then `submit_ingest`.",
-		nodeScopes ? `Scope: nodes can carry a scope in independent dimensions${scopeSummary}, a list such as ["bu:roofing", "module:warranty"]; a dimension a node does not state is unknown and matches every filter. When the user works on one scope, pass it as \`scope\` to the search tools; search without it when filtered results miss something.` : "",
+		nodeScopes ? `Scope: nodes can carry a scope in independent dimensions${scopeSummary}, a list such as ["region:emea", "team:billing"]; a dimension a node does not state is unknown and matches every filter. When the user works on one scope, pass it as \`scope\` to the search tools; search without it when filtered results miss something.` : "",
+		"Graph jobs: `get_job_prompt` prepares a scanner (quality risks) or nugget (one piece of knowledge to revisit) prompt around a node; run it yourself and show the result.",
 		"Reviewing: `list_proposals` and `get_proposal`; `save_reviewer_notes`; regenerate with `get_regenerate_prompt` then `submit_regeneration`.",
 		allowReviewDecisions
 			? "Decisions: `approve_proposal` and `reject_proposal` are enabled. Use them only when the user explicitly asks for that proposal."

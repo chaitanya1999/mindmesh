@@ -6,6 +6,16 @@ import type { Prompts } from "../prompts/promptRegistry.ts";
 
 export type JobType = "scanner" | "nugget";
 
+// What a job sends to the LLM: the web job sends it to the server LLM, the MCP tool hands it to the agent.
+export interface PreparedJob {
+	jobType: JobType;
+	anchorNode: GraphNode;
+	depth: number;
+	graph: ExpandedGraph;
+	systemPrompt: string;
+	prompt: string;
+}
+
 export interface JobResult {
 	jobType: JobType;
 	anchorNode: GraphNode;
@@ -16,7 +26,7 @@ export interface JobResult {
 	completedAt: string;
 }
 
-const JOB_TYPES = new Set<unknown>(["scanner", "nugget"]);
+export const JOB_TYPES: readonly JobType[] = ["scanner", "nugget"];
 
 function jobLabel(jobType: JobType): string {
 	return jobType === "scanner" ? "Graph scanner" : "Knowledge nugget";
@@ -90,7 +100,7 @@ function buildJobPrompt({ anchorNode, depth, graph, jobType }: { anchorNode: Gra
 }
 
 function isJobType(value: unknown): value is JobType {
-	return JOB_TYPES.has(value);
+	return (JOB_TYPES as readonly unknown[]).includes(value);
 }
 
 function fallbackSystemPrompt(jobType: JobType): string {
@@ -142,6 +152,25 @@ export class KgJobsService {
 		return this.prompts.jobNuggetSystem || fallbackSystemPrompt(jobType);
 	}
 
+	// The anchor node (the given one, or a random one), its neighbourhood and the prompts, without calling an
+	// LLM. runJob() sends them to the server LLM; MCP get_job_prompt returns them to the agent.
+	async prepareJob({ jobType, depth = 2, nodeId = "" }: { jobType?: unknown; depth?: number; nodeId?: string } = {}): Promise<PreparedJob> {
+		if (!isJobType(jobType)) {
+			throw errorWithStatus(`Unsupported job type: ${jobType}.`, 400);
+		}
+
+		const anchorNode = await this.getAnchorNode(String(nodeId ?? "").trim());
+		const graph = await this.graphStore.expandFromNodes([anchorNode.id], depth);
+		return {
+			jobType,
+			anchorNode,
+			depth,
+			graph,
+			systemPrompt: this.systemPromptFor(jobType),
+			prompt: buildJobPrompt({ anchorNode, depth, graph, jobType }),
+		};
+	}
+
 	async runJob({ jobType, depth = 2, nodeId = "" }: { jobType?: unknown; depth?: number; nodeId?: string } = {}): Promise<JobResult> {
 		if (!isJobType(jobType)) {
 			throw errorWithStatus(`Unsupported job type: ${jobType}.`, 400);
@@ -151,17 +180,8 @@ export class KgJobsService {
 		}
 
 		const startedAt = new Date().toISOString();
-		const anchorNode = await this.getAnchorNode(String(nodeId ?? "").trim());
-		const graph = await this.graphStore.expandFromNodes([anchorNode.id], depth);
-		const outputMarkdown: string = await generateAnswer(this.llmProvider, {
-			systemPrompt: this.systemPromptFor(jobType),
-			prompt: buildJobPrompt({
-				anchorNode,
-				depth,
-				graph,
-				jobType,
-			}),
-		});
+		const { anchorNode, graph, systemPrompt, prompt } = await this.prepareJob({ jobType, depth, nodeId });
+		const outputMarkdown: string = await generateAnswer(this.llmProvider, { systemPrompt, prompt });
 		const completedAt = new Date().toISOString();
 
 		return {

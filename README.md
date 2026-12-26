@@ -115,11 +115,11 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/adapters/embedding/geminiEmbeddingProvider.ts`: Gemini embedding adapter used to precompute Chroma vectors without downloading Hugging Face models.
 - `src/adapters/embedding/hubEmbeddingProvider.ts`: OpenAI-compatible hub embedding adapter.
 - `src/core/rag/hybridRagService.ts`: vector entry-point retrieval, Neo4j expansion, context formatting, and final answer generation.
-- `src/core/jobs/kgJobsService.ts`: graph job runner for scanner and nugget prompts.
+- `src/core/jobs/kgJobsService.ts`: graph jobs: prepares the scanner and nugget prompts (`prepareJob()`, also used by MCP `get_job_prompt`) and runs them on the server LLM (`runJob()`).
 - `src/adapters/llm/geminiProvider.ts`, `src/adapters/llm/ollamaProvider.ts`, `src/adapters/llm/customHttpProvider.ts`, and `src/adapters/llm/hubChatProvider.ts`: LLM provider adapters with the same small interface.
 - `src/apps/api/server.ts`: Express web entry point (HTTP only: request parsing, uploads, response shapes) for ask, ingest, graph, schema, jobs, and HITL APIs. `createApp(services)` builds the app without listening; the file starts the server only when run directly. The graph, HITL and admin routes are in `graphRoutes.ts`, `hitlRoutes.ts` and `adminRoutes.ts` beside it, document uploads in `uploads.ts`, shared request helpers in `routeSupport.ts`.
 - `src/apps/web`: Preact UI. `app.js` (App state/handlers and routes), `components/` (one component per file: `common`, `graph`, `chat`, `entity`, `hitl`, `schema`, `jobs`), `lib/` (shared helpers, including the client-side HITL proposal parser `lib/hitlProposal.js`), `styles.css`, and the built `app.bundle.js` (gitignored build output).
-- `src/apps/mcp/server.ts`: MCP server (graph and proposal read tools, ingestion, regeneration, optional review decisions); `createMcpServer(services)` builds it without a transport, and the file connects stdio only when run directly. The tools live in `src/apps/mcp/tools/` (graph reads, proposals and review decisions, ingestion and regeneration), with `toolSupport.ts`, `instructions.ts` and `resources.ts` beside the server. `test/mcpSmokeTest.ts` is its smoke test.
+- `src/apps/mcp/server.ts`: MCP server (graph and proposal read tools, ingestion, regeneration, graph job prompts, optional review decisions); `createMcpServer(services)` builds it without a transport, and the file connects stdio only when run directly. The tools live in `src/apps/mcp/tools/` (graph reads, proposals and review decisions, ingestion and regeneration), with `toolSupport.ts`, `instructions.ts` and `resources.ts` beside the server. `test/mcpSmokeTest.ts` is its smoke test.
 - `src/core/graph/graphReadService.ts`: read-only graph views for agents: node and relation search, `getNode`, traversal, paths, read-only Cypher, and the schema overview.
 - `src/core/prompts/promptRegistry.ts`: loads prompt files and renders the extraction prompt placeholders, including the HITL reviewer revision section.
 - `src/core/rag/graphContext.ts`: formats graph context for Ask (`formatGraphContext`) and for extraction (`formatExtractionGraphContext`).
@@ -458,6 +458,10 @@ On Windows, if a client cannot start `npm`, use `npm.cmd` as the command. After 
 - `submit_regeneration` — `{ ref, records, notes?, author? }`. Overwrites the pending proposal with the revised records, saves the notes, and marks it regenerated with origin `agent`. A block with no records is rejected and the proposal is left unchanged.
 - `save_reviewer_notes` — `{ ref, notes }`. Saves (replaces) the reviewer notes on a proposal.
 
+### Graph jobs
+
+- `get_job_prompt` — `{ job, node?, depth? }`. Prepares a graph job for the agent to run: `scanner` (quality risks: contradictions, possible duplicates, missing or vague information) or `nugget` (one short piece of knowledge to revisit). Returns `systemPrompt` and `prompt`, the same prompts the web job sends to the server LLM, with the neighbourhood of `node` (or a random node) `depth` hops deep (0..4, default 2) filled in, plus `anchorNode`, the `neighbourhood` size, and `instructions`. The agent shows the result; nothing is stored. To act on a finding, the agent proposes a change through `get_ingest_prompt` / `submit_ingest`.
+
 ### Review decisions (off by default)
 
 Registered only when `mcp.allowReviewDecisions` is `true` in `config.json` (default `false`); otherwise the server cannot approve or reject, whatever the agent does.
@@ -480,6 +484,7 @@ The tool descriptions, the `instructions` returned by the prompt tools, and the 
 - Question: `search_context` first; then `search_nodes`, `get_node`, `explore_graph`, `find_paths`, or `query_cypher` when it misses something. Cite node and relation ids; keep pending knowledge separate.
 - Ingestion: ask the user for the scope if not given → `get_ingest_prompt` → check every entity in the text against `retrievedNodes` / `pendingNodes` and look up the missing ones (`search_nodes` text, then semantic; `get_node` to confirm) → extract, reusing exact names → `submit_ingest` → report the outcome and `ref`.
 - Regeneration: `get_regenerate_prompt` → apply the notes, keeping unchanged records → `submit_regeneration` → report the `ref`.
+- Graph job: `get_job_prompt` → run `systemPrompt` and `prompt` → show the result; propose fixes through ingestion.
 - Review: `list_proposals` / `search_proposals` → `get_proposal` → `save_reviewer_notes`; approval by a person in the HITL UI, or with `approve_proposal` / `reject_proposal` when enabled and the user explicitly asks.
 
 The MCP server never creates an LLM provider. `test/mcpSmokeTest.ts` (requires Neo4j and ChromaDB) starts the server over stdio, calls the main tools, checks that stdout carries only protocol messages, and removes its throwaway nodes or proposal afterwards. Tests: `test/mcpServer.test.ts`.
