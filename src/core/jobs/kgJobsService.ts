@@ -1,8 +1,12 @@
 import type { LlmProvider } from "../contracts/providers.ts";
 import type { GraphNode } from "../contracts/records.ts";
+import { formatScope, scopeEnabled } from "../contracts/scope.ts";
 import type { ExpandedGraph, GraphStore } from "../contracts/stores.ts";
 import { generateAnswer } from "../llm/llmRequests.ts";
+import { buildJobSystemPrompt } from "../prompts/promptRegistry.ts";
 import type { Prompts } from "../prompts/promptRegistry.ts";
+import { loadGraphSchema } from "../schema/graphSchema.ts";
+import type { GraphSchema, SchemaSource } from "../schema/graphSchema.ts";
 
 export type JobType = "scanner" | "nugget";
 
@@ -62,6 +66,7 @@ function formatJobGraphContext(graph: ExpandedGraph): string {
 		`type=${node.type || ""}`,
 		`name=${node.name || ""}`,
 		node.description ? `description=${sentence(node.description)}` : "",
+		scopeEnabled("node") && node.scope?.length ? `scope=${formatScope(node.scope)}` : "",
 		node.metadata ? `metadata=${node.metadata}` : "",
 	].filter(Boolean).join(" | "));
 	const relationLines = relations.map((relation) => {
@@ -71,6 +76,7 @@ function formatJobGraphContext(graph: ExpandedGraph): string {
 			`- ${relation.id}: ${source?.label || relation.sourceId} (${relation.sourceId}) ${relationPhrase(relation.relation)} ${target?.label || relation.targetId} (${relation.targetId}).`,
 			relation.information ? `Information: ${sentence(relation.information)}` : "",
 			relation.description ? `Description: ${sentence(relation.description)}` : "",
+			scopeEnabled("relation") && relation.scope?.length ? `Scope: ${formatScope(relation.scope)}.` : "",
 			relation.metadata ? `Metadata: ${relation.metadata}` : "",
 		].filter(Boolean).join(" ");
 	});
@@ -115,11 +121,22 @@ export class KgJobsService {
 	graphStore: GraphStore;
 	llmProvider: LlmProvider | null;
 	prompts: Partial<Prompts>;
+	schemaConfig: SchemaSource;
 
-	constructor({ graphStore, llmProvider, prompts = {} }: { graphStore: GraphStore; llmProvider: LlmProvider | null; prompts?: Partial<Prompts> }) {
+	// `schemaConfig` locates the schema file, read for every job so a schema edit applies at once; without it the
+	// schema loaded with the prompts is used.
+	constructor({ graphStore, llmProvider, prompts = {}, schemaConfig = null }: { graphStore: GraphStore; llmProvider: LlmProvider | null; prompts?: Partial<Prompts>; schemaConfig?: SchemaSource }) {
 		this.graphStore = graphStore;
 		this.llmProvider = llmProvider;
 		this.prompts = prompts;
+		this.schemaConfig = schemaConfig;
+	}
+
+	currentSchema(): GraphSchema {
+		if (this.schemaConfig) {
+			return loadGraphSchema(this.schemaConfig);
+		}
+		return this.prompts.graphSchema ?? { path: "", nodeTypes: [], relationshipTypes: [] };
 	}
 
 	async getAnchorNode(nodeId: string): Promise<GraphNode> {
@@ -144,12 +161,13 @@ export class KgJobsService {
 		return node;
 	}
 
-	systemPromptFor(jobType: JobType): string {
-		if (jobType === "scanner") {
-			return this.prompts.jobScannerSystem || fallbackSystemPrompt(jobType);
-		}
-
-		return this.prompts.jobNuggetSystem || fallbackSystemPrompt(jobType);
+	// The job's prompt file rendered with the current schema and the types that occur in this neighbourhood.
+	systemPromptFor(jobType: JobType, graph: ExpandedGraph): string {
+		const template = (jobType === "scanner" ? this.prompts.jobScannerSystem : this.prompts.jobNuggetSystem) || fallbackSystemPrompt(jobType);
+		return buildJobSystemPrompt(template, this.currentSchema(), {
+			nodeTypes: (graph.nodes ?? []).map((node) => node.type),
+			relationTypes: (graph.relations ?? []).map((relation) => relation.relation),
+		});
 	}
 
 	// The anchor node (the given one, or a random one), its neighbourhood and the prompts, without calling an
@@ -166,7 +184,7 @@ export class KgJobsService {
 			anchorNode,
 			depth,
 			graph,
-			systemPrompt: this.systemPromptFor(jobType),
+			systemPrompt: this.systemPromptFor(jobType, graph),
 			prompt: buildJobPrompt({ anchorNode, depth, graph, jobType }),
 		};
 	}

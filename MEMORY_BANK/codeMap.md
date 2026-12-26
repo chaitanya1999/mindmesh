@@ -125,7 +125,7 @@ Prompts: `prompts/answer-system.md`, `prompts/context-format.md`.
 
 README: Graph Schema.
 
-- Load and format: `src/core/schema/graphSchema.ts` (`loadGraphSchema`, `formatSchemaCatalog` -> `{{GRAPH_SCHEMA}}`, `formatFieldGuidance` -> `{{FIELD_GUIDANCE}}`, `formatProjectGuidance` -> `{{PROJECT_GUIDANCE}}` (extraction and answer prompts), `mergeSchemaTypes`, `saveEditableGraphSchema`). Writes: `writeFileAtomic()` (temp file + rename, retried on Windows lock errors) for all three writers; stale-save check `schemaContentHash()` in `readEditableGraphSchema` / `saveEditableGraphSchema({ expectedHash })`, sent by `SchemaPanel` through `PUT /api/schema` (required there: 428 without it, 409 when stale; `SchemaPanel` disables Save when the load had no hash).
+- Load and format: `src/core/schema/graphSchema.ts` (`loadGraphSchema`, `formatSchemaCatalog` -> `{{GRAPH_SCHEMA}}`, `formatFieldGuidance` -> `{{FIELD_GUIDANCE}}`, `formatProjectGuidance` -> `{{PROJECT_GUIDANCE}}` (extraction, answer and job prompts), `formatTypesInUse` -> `{{NEIGHBORHOOD_TYPES}}` (nugget job), `mergeSchemaTypes`, `saveEditableGraphSchema`). Writes: `writeFileAtomic()` (temp file + rename, retried on Windows lock errors) for all three writers; stale-save check `schemaContentHash()` in `readEditableGraphSchema` / `saveEditableGraphSchema({ expectedHash })`, sent by `SchemaPanel` through `PUT /api/schema` (required there: 428 without it, 409 when stale; `SchemaPanel` disables Save when the load had no hash).
 - Validation: `normalizeGraphPayload()` and optional `validatePropertyConstraints()` in `src/core/ingestion/propertyConstraints.ts` (not called by the pipeline). Tests: `test/fieldGuidance.test.ts` (field guidance and constraints).
 - Name prefixes (`nodeTypes[].namePrefix`): kept and validated by `normalizeEntry()` / `normalizeTypeEntries()`, rendered by `formatTypeList()`, helpers `nodeNamePrefix()` / `withNamePrefix()` (all `graphSchema.ts`); marked by `normalizeGraphPayload()` (`missingNamePrefix`, from `buildSchemaRules().namePrefixes`), enforced for new nodes by `resolveGraphPayload()` (`graphResolution.ts`); derived names in `normalizeManualNode()` (`manualRecords.ts`) and `NodeForm.js` (`nodeTypePrefixes` prop from `app.js`); editor column in `components/schema/SchemaEntryList.js` (`showNamePrefix`). Tests: `test/namePrefix.test.ts`.
 - Editor: `GET`/`PUT /api/schema`, `components/schema/`. Tests: `test/schemaWrite.test.ts` (atomic writes, stale-save 409), `test/projectGuidance.test.ts`.
@@ -218,8 +218,8 @@ README: Admin Panel.
 
 ## Jobs
 
-- `src/core/jobs/kgJobsService.ts`: `prepareJob()` (anchor node, neighbourhood, system prompt and prompt) and `runJob()` (`prepareJob()` + the server LLM), so the web job and MCP send the same prompts. `POST /api/jobs/scanner` and `/api/jobs/nugget`, `components/jobs/JobsPanel.js`, prompts `prompts/job-*.md`. MCP `get_job_prompt` (`src/apps/mcp/tools/jobTools.ts`) returns the prompts for the agent to run. On demand only.
-- Tests: `test/mcpServer.test.ts` ("MCP graph jobs"), `test/noLlm.test.ts` (the web job without an LLM).
+- `src/core/jobs/kgJobsService.ts`: `prepareJob()` (anchor node, neighbourhood, system prompt and prompt) and `runJob()` (`prepareJob()` + the server LLM), so the web job and MCP send the same prompts. System prompt: `systemPromptFor()` -> `buildJobSystemPrompt()` (`promptRegistry.ts`) with the schema read per job (`currentSchema()`, `schemaConfig` from `createMindMesh()`); neighbourhood text: `formatJobGraphContext()` (scope per item when on). `POST /api/jobs/scanner` and `/api/jobs/nugget`, `components/jobs/JobsPanel.js`, prompts `prompts/job-*.md`. MCP `get_job_prompt` (`src/apps/mcp/tools/jobTools.ts`) returns the prompts for the agent to run. On demand only.
+- Tests: `test/jobPrompts.test.ts` (prompt sections), `test/scopeOff.test.ts` (scopes off), `test/mcpServer.test.ts` ("MCP graph jobs"), `test/noLlm.test.ts` (the web job without an LLM).
 
 ## Checks
 
