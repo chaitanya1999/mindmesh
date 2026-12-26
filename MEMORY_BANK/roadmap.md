@@ -60,7 +60,7 @@ Why this order (owner, 2026-12-26): the machines MindMesh is meant to run on may
 
 **Phase 3: by need**: MM-032 Question-guided graph expansion, MM-011 Lower HITL friction, MM-028 Graph exploration in the UI, MM-029 Source connectors, MM-022 Node merge and split, MM-025 Maintenance jobs revamp, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
 
-**Alongside, any time:** MM-027 Locked-down machine readiness: before MindMesh runs on such a machine. MM-026 Evaluation set for search and extraction: before tuning MM-008 Full-text search. MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
+**Alongside, any time:** MM-027 Locked-down machine readiness: before MindMesh runs on such a machine. MM-026 Evaluation set for search and extraction: before tuning MM-008 Full-text search. MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-033 Browser-driven UI testing: before MM-003 Split `App()` into hooks and pages and MM-014 UI revamp, so their regressions show. MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
 
 ---
 
@@ -203,6 +203,20 @@ pages/
 - Not loaded by `npm test` at all: the Neo4j store (the contract tests above) and the CLIs (thin wrappers; a test per CLI only if one grows logic).
 
 **Open.** Whether Docker is available on the owner's machine.
+
+---
+
+## MM-033 Browser-driven UI testing: **Idea** (owner, 2026-12-26)
+
+**Why.** The web UI is tested only through its API and a few jsdom renders. jsdom builds the page without a real browser, so it cannot show layout, the NeoVis graph canvas, the camera moving to a clicked HITL card, or a dialog that opens off screen. A coding agent can test the backend and MCP today (scripts, `npm test`, an MCP client over stdio) but cannot see the UI, so every UI change still needs a person to click through it.
+
+**Direction.**
+
+- Scripted browser tests with Playwright rather than Selenium: it is Node-native, needs one npm dev dependency, runs Chromium, Firefox and WebKit headless, waits for elements by itself, and records screenshots and traces of a failed run. The tests (for example `test/e2e/*.spec.ts`, `npm run test:e2e`) start a test server on port 3100 over the in-memory stores, as `npm test` does, so they need no Neo4j, Chroma or LLM. First flows: ingest -> edit a record on `/hitl` -> approve; reviewer notes and regenerate (fake LLM); a schema edit and the stale-save refusal; admin login; clicking a HITL card moves the graph camera.
+- AI-driven testing: the coding agent drives a real browser (a Playwright MCP server, or a browser extension the agent can control), reads the page and its screenshots, and reports what looks wrong or confusing, as a person would in the usage test. Each real finding becomes a scripted test or roadmap input.
+- Opt-in, outside `npm test`, because Playwright downloads its browsers (a few hundred MB). A dev dependency only: running MindMesh never needs it (MM-027 Locked-down machine readiness).
+
+**Open.** Which flows first; whether to compare screenshots between runs (catches visual changes, but they break on every intended restyle); how to check the graph canvas (NeoVis state through the page, or screenshots only); whether it waits for MM-014 UI revamp, or comes first to protect MM-003 Split `App()` into hooks and pages and the revamp from regressions.
 
 ---
 
