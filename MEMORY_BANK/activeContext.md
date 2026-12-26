@@ -15,25 +15,27 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-MM-031 MCP tools for graph jobs (owner, 2026-12-26), branch `feature/MM-031-mcp-job-tools`.
-
-- Goal: the scanner and nugget jobs over MCP: a read-only `get_job_prompt` returns the job's system prompt and prompt with the neighbourhood, and the agent runs it. Output is plain text; nothing is stored.
-- Plan: (1) `KgJobsService.prepareJob()` builds anchor, neighbourhood, system prompt and prompt; `runJob()` uses it, so the web job and the tool share one prompt. (2) `src/apps/mcp/tools/jobTools.ts` registers `get_job_prompt` (`job`, optional `node` id or exact name, `depth` 1-4, default 2); the server instructions name it. (3) The scope example in the MCP instructions and the `scope` field description becomes a generic one instead of the example project's values (owner: the prompt file and `graphSchema.ts` examples stay). (4) Tests, README, codeMap, `docs/architecture.md`.
-- Files: `src/core/jobs/kgJobsService.ts`, `src/apps/mcp/tools/jobTools.ts` (new), `src/apps/mcp/server.ts`, `src/apps/mcp/instructions.ts`, `src/apps/mcp/tools/graphTools.ts`, `test/mcpServer.test.ts`, docs.
-- Done when: typecheck and `npm test` pass; the tool works for a named node, a random node and an unknown node, and its prompt equals the web job's; docs updated.
-- Progress (2026-12-26): done on the branch, not merged. `prepareJob()` / `runJob()` in `KgJobsService`; `get_job_prompt` in `src/apps/mcp/tools/jobTools.ts`; the scope examples in the MCP instructions and the `query_cypher` description are now `region:emea` / `team:billing`. Checks: typecheck clean; `npm test` 284 pass (4 new in `test/mcpServer.test.ts`, "MCP graph jobs", including that the tool's prompts equal what `runJob()` sends to the LLM); the real MCP server over stdio lists 17 tools including `get_job_prompt`, its instructions name the tool and no longer contain the example project's scope values, stdout held only the two protocol replies. Live check (2026-12-26, owner's Neo4j and Chroma, which were empty): three throwaway `zztest_job_*` nodes and two relations written through `GraphWriteService`; over a real stdio connection `get_job_prompt` returned the scanner prompt for a named node (3 nodes, 2 relations, the real `prompts/job-scanner-system.md`), the nugget prompt for a node given by id, a random node, and "Node not found" for a missing one; the nodes were deleted afterwards. Neo4j and proposals back to 0; Chroma's `kg_nodes` and `kg_relationships` collections now exist, empty (they did not exist after the wipe; Reindex creates them anyway).
-- Job prompts and the schema (owner, 2026-12-26): the scanner system prompt now gets the project guidance, the approved types, the field guidance and the scope rules (when scope is on); the nugget gets the project guidance and only the types in its neighbourhood (`{{NEIGHBORHOOD_TYPES}}`). The neighbourhood shows each item's scope. Same formatters as extraction, schema read per job. Tests: `test/jobPrompts.test.ts`, `test/scopeOff.test.ts`.
-
-Then: usage test of the web UI and MCP on the real stores, before MM-008 Full-text (BM25) search.
+Usage test of the web UI and MCP on the real stores, before MM-008 Full-text (BM25) search.
 
 - Why: the app data store moved proposals to SQLite, the graph and Chroma were wiped for the live checks, and `npm test` runs on in-memory stores only. One session of real use also shows what to improve (MM-011 Lower HITL friction, MM-028 Graph exploration in the UI).
 - Setup: in the local `config.json`, replace `vector.chroma.hitlCollection` with `"proposalCollection": "kg_proposals"` (or delete the line; `appData` is already there); start Chroma (`chroma run`) and the web server (`npm run kg:web`); restart the MCP server in the IDE; run Reindex once in the admin panel.
 - Web UI: ingest a short real text; on `/hitl` edit a record, add reviewer notes and regenerate, approve one proposal, reject another.
 - Ask: about the new facts, with and without "include unverified".
-- MCP: the agent searches, submits an ingest; approve it in the UI.
+- MCP: the agent searches, submits an ingest; approve it in the UI. Run a scanner and a nugget with `get_job_prompt`.
 - Admin: backup, Reindex, consistency check.
 - Notes: write down everything slow, confusing or wrong; it becomes roadmap input.
 - Done when: every step works on the real stores, or each failure is fixed or recorded in `docs/knownIssues.md`.
+
+## Last Completed (2026-12-26, branch `feature/MM-031-mcp-job-tools`, merged into `master`)
+
+MM-031 MCP tools for graph jobs (owner, 2026-12-26).
+
+- Goal: the scanner and nugget jobs over MCP: a read-only `get_job_prompt` returns the job's system prompt and prompt with the neighbourhood, and the agent runs it. Output is plain text; nothing is stored.
+- Plan: (1) `KgJobsService.prepareJob()` builds anchor, neighbourhood, system prompt and prompt; `runJob()` uses it, so the web job and the tool share one prompt. (2) `src/apps/mcp/tools/jobTools.ts` registers `get_job_prompt` (`job`, optional `node` id or exact name, `depth` 1-4, default 2); the server instructions name it. (3) The scope example in the MCP instructions and the `scope` field description becomes a generic one instead of the example project's values (owner: the prompt file and `graphSchema.ts` examples stay). (4) Tests, README, codeMap, `docs/architecture.md`.
+- Files: `src/core/jobs/kgJobsService.ts`, `src/apps/mcp/tools/jobTools.ts` (new), `src/apps/mcp/server.ts`, `src/apps/mcp/instructions.ts`, `src/apps/mcp/tools/graphTools.ts`, `test/mcpServer.test.ts`, docs.
+- Done when: typecheck and `npm test` pass; the tool works for a named node, a random node and an unknown node, and its prompt equals the web job's; docs updated.
+- Result (2026-12-26): `prepareJob()` / `runJob()` in `KgJobsService`; `get_job_prompt` in `src/apps/mcp/tools/jobTools.ts`; the scope examples in the MCP instructions and the `query_cypher` description are now `region:emea` / `team:billing`. Checks: typecheck clean; `npm test` 284 pass (4 new in `test/mcpServer.test.ts`, "MCP graph jobs", including that the tool's prompts equal what `runJob()` sends to the LLM); the real MCP server over stdio lists 17 tools including `get_job_prompt`, its instructions name the tool and no longer contain the example project's scope values, stdout held only the two protocol replies. Live check (2026-12-26, owner's Neo4j and Chroma, which were empty): three throwaway `zztest_job_*` nodes and two relations written through `GraphWriteService`; over a real stdio connection `get_job_prompt` returned the scanner prompt for a named node (3 nodes, 2 relations, the real `prompts/job-scanner-system.md`), the nugget prompt for a node given by id, a random node, and "Node not found" for a missing one; the nodes were deleted afterwards. Neo4j and proposals back to 0; Chroma's `kg_nodes` and `kg_relationships` collections now exist, empty (they did not exist after the wipe; Reindex creates them anyway).
+- Job prompts and the schema (owner, 2026-12-26): the scanner system prompt now gets the project guidance, the approved types, the field guidance and the scope rules (when scope is on); the nugget gets the project guidance and only the types in its neighbourhood (`{{NEIGHBORHOOD_TYPES}}`). The neighbourhood shows each item's scope. Same formatters as extraction, schema read per job. Tests: `test/jobPrompts.test.ts`, `test/scopeOff.test.ts`.
 
 ## Last Completed (2026-12-25, branch `feature/app-data-store`, merged into `master`)
 

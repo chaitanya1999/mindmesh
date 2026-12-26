@@ -50,7 +50,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 **Phase 2: features on the new base**
 
 5. MM-004 App data store (SQLite), starting with proposals: first version done (proposals in SQLite); the follow-ups listed in the item remain.
-6. MM-031 MCP tools for graph jobs, then the usage test of the web UI and MCP (`activeContext.md`).
+6. ~~MM-031 MCP tools for graph jobs~~: done. Next: the usage test of the web UI and MCP (`activeContext.md`).
 7. MM-008 Full-text (BM25) search in hybrid retrieval (other names through descriptions, not an aliases field).
 8. MM-009 SQLite lite store, starting with the single-file bundle run without `node_modules`.
 9. MM-030 Node mentions in agent chat.
@@ -196,7 +196,6 @@ pages/
 
 **Features that work but have no tests** (coverage 2026-12-24, `npm run test:coverage`: 88% of lines in the files the tests load). Each can be tested with the existing helpers unless noted:
 
-- Graph jobs (`src/core/jobs/kgJobsService.ts`, 35%): only the no-LLM 501 is tested. Untested: choosing the selected or random neighborhood, the scanner and nugget prompts, the result.
 - MCP resources (`src/apps/mcp/resources.ts`, 59% of lines, 14% of functions): reading `mindmesh://schema`, `mindmesh://graph`, `mindmesh://hitl/notes`, `mindmesh://nodes/{nodeId}`, `mindmesh://relations/{relationId}` (the live smoke test reads only the schema).
 - Graph read routes (`src/apps/api/graphRoutes.ts`, 73%): `GET /api/graph`, `/api/nodes/search`, `/api/nodes/:id/neighborhood`, `/api/nodes/:id/relations`.
 - HITL preview (`src/core/proposals/proposalPreview.ts`, 79%): the overlay when a proposal's relation points at a node that exists only in that proposal (`ensurePendingEndpointNode()`).
@@ -396,7 +395,7 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 
 ---
 
-## MM-031 MCP tools for graph jobs: **In progress** (owner, 2026-12-26; branch `feature/MM-031-mcp-job-tools`)
+## MM-031 MCP tools for graph jobs: **Done** (owner, 2026-12-26; branch `feature/MM-031-mcp-job-tools`, merged into `master` 2026-12-26; result in `activeContext.md`)
 
 **Goal.** The graph jobs (scanner and nugget) usable over MCP, where the agent does the LLM work. Today they exist only in the web UI and call the server LLM, which the owner's main environment lacks.
 
