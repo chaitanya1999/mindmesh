@@ -40,7 +40,7 @@ beforeEach(() => services.reset());
 
 const READ_TOOLS = [
 	"search_context", "search_nodes", "search_relations", "get_node", "explore_graph", "find_paths", "query_cypher",
-	"get_schema", "search_proposals", "list_proposals", "get_proposal", "get_ingest_prompt", "get_regenerate_prompt",
+	"get_schema", "search_proposals", "list_proposals", "get_proposal", "get_ingest_prompt", "get_regenerate_prompt", "get_job_prompt",
 ];
 const PROPOSE_TOOLS = ["submit_ingest", "submit_regeneration", "save_reviewer_notes"];
 const DECISION_TOOLS = ["approve_proposal", "reject_proposal"];
@@ -526,5 +526,49 @@ describe("MCP process console", () => {
 		for (const marker of ["log", "info", "debug", "warn", "error", "dir: 1", "dirxml", "table", "Trace: trace", "group", "count: 1", "time:", "assert", "held reference"]) {
 			assert.ok(child.stderr.includes(marker), `${marker} goes to stderr`);
 		}
+	});
+});
+
+describe("MCP graph jobs", () => {
+	it("get_job_prompt prepares the scanner prompt around a named node, the same prompts the web job sends to its LLM", async () => {
+		await exploreGraphFixture();
+
+		const result = await callTool("get_job_prompt", { job: "scanner", node: "permit_api", depth: 1 });
+
+		assert.equal(result.job, "scanner");
+		assert.equal(result.anchorNode.id, "node:permit_api");
+		assert.deepEqual(result.neighbourhood, { nodes: 4, relations: 3 });
+		assert.match(result.prompt, /^Job: Graph scanner/);
+		assert.ok(result.prompt.includes("node:bureau_api"), "the neighbourhood is in the prompt");
+		assert.ok(!result.prompt.includes("node:onboarding_flow"), "two hops away is outside depth 1");
+		assert.match(result.instructions, /does not store job results/);
+
+		await services.jobsService.runJob({ jobType: "scanner", depth: 1, nodeId: "node:permit_api" });
+		assert.equal(services.llmProvider.requests.length, 1);
+		assert.equal(services.llmProvider.requests[0]?.systemPrompt, result.systemPrompt);
+		assert.equal(services.llmProvider.requests[0]?.prompt, result.prompt);
+	});
+
+	it("get_job_prompt picks a random node when none is given", async () => {
+		await exploreGraphFixture();
+
+		const result = await callTool("get_job_prompt", { job: "nugget" });
+
+		assert.equal(result.job, "nugget");
+		assert.ok(["node:booking_screen", "node:kiosk_screen", "node:permit_api", "node:bureau_api", "node:onboarding_flow"].includes(result.anchorNode.id));
+		assert.equal(result.depth, 2);
+		assert.match(result.prompt, /^Job: Knowledge nugget/);
+		assert.equal(services.llmProvider.requests.length, 0, "MCP never calls an LLM");
+	});
+
+	it("get_job_prompt names an unknown node and refuses an unknown job", async () => {
+		await exploreGraphFixture();
+
+		assert.match(await callToolError("get_job_prompt", { job: "scanner", node: "no_such_node" }), /Node not found: node:no_such_node/);
+		assert.match(await callToolError("get_job_prompt", { job: "cleanup" }), /scanner|nugget|Invalid/);
+	});
+
+	it("get_job_prompt says so when the graph is empty", async () => {
+		assert.match(await callToolError("get_job_prompt", { job: "scanner" }), /does not contain any active nodes/);
 	});
 });

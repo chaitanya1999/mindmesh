@@ -14,6 +14,7 @@ import { scopeArguments, toolRegistrar } from "./toolSupport.ts";
 import type { ToolContext } from "./toolSupport.ts";
 import { registerGraphTools } from "./tools/graphTools.ts";
 import { registerIngestTools } from "./tools/ingestTools.ts";
+import { registerJobTools } from "./tools/jobTools.ts";
 import { registerProposalTools, registerReviewDecisionTools } from "./tools/proposalTools.ts";
 
 // MCP server for coding agents. The agent does all reasoning: MindMesh retrieves context, hands out its
@@ -22,7 +23,7 @@ import { registerProposalTools, registerReviewDecisionTools } from "./tools/prop
 
 // Builds the MCP server with its tools and resources, without connecting a transport, so tests can use
 // an in-memory transport. Tools are registered in this order (agents see the list in it): graph reads,
-// proposal reads, proposing, then review decisions, which exist only when config.mcp.allowReviewDecisions is true.
+// proposal reads, proposing, graph jobs, then review decisions, which exist only when config.mcp.allowReviewDecisions is true.
 export function createMcpServer(services: MindMesh): McpServer {
 	// There is no LLM provider: the calling agent performs all reasoning, and these services are used only
 	// for retrieval, normalization, and persistence.
@@ -51,6 +52,7 @@ export function createMcpServer(services: MindMesh): McpServer {
 	registerGraphTools(context);
 	registerProposalTools(context);
 	registerIngestTools(context);
+	registerJobTools(context);
 	if (allowReviewDecisions) {
 		registerReviewDecisionTools(context);
 	}

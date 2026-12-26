@@ -9,7 +9,7 @@ import type { ToolContext } from "../toolSupport.ts";
 const QUERY_CYPHER_DESCRIPTION = [
 	"Runs one read-only Cypher query on the approved graph, for questions the other tools would need many calls for (for example every screen with its sections and their fields). ",
 	"Graph model: (:KnowledgeNode {id, name, label, type, description, scope, createdAt, updatedAt})-[:RELATES_TO {id, relation, sourceId, targetId, information, description, scope}]->(:KnowledgeNode). ",
-	"`scope` is a list of \"dimension:value\" strings (for example [\"bu:roofing\", \"module:warranty\"]), or absent when unscoped; a dimension with no entry is not stated. Nodes for bu roofing: WHERE 'bu:roofing' IN coalesce(n.scope, []) OR none(s IN coalesce(n.scope, []) WHERE s STARTS WITH 'bu:'). ",
+	"`scope` is a list of \"dimension:value\" strings (for example [\"region:emea\", \"team:billing\"]), or absent when unscoped; a dimension with no entry is not stated. Nodes for region emea: WHERE 'region:emea' IN coalesce(n.scope, []) OR none(s IN coalesce(n.scope, []) WHERE s STARTS WITH 'region:'). ",
 	"Every node has the label KnowledgeNode and every relationship the type RELATES_TO; the meaning is in the `type` and `relation` properties. Node ids are \"node:<name>\". ",
 	"Example: MATCH (s:KnowledgeNode {type: 'screen'})-[:RELATES_TO {relation: 'contains'}]->(x:KnowledgeNode) RETURN s.label, collect(x.label). ",
 	"Neo4j checks that the query only reads; writes, schema changes, LOAD CSV, dbms.* and apoc.* are refused. 10 second timeout, at most `limit` rows. Pending proposals are not in Neo4j.",

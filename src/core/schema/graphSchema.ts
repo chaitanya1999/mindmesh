@@ -273,6 +273,25 @@ function formatPropertyGuidance(title: string, propertyFields: PropertyField[] =
 	return [title, ...lines].join("\n");
 }
 
+// The node and relation types that occur in one slice of the graph, with their descriptions, for prompts that need
+// only those ({{NEIGHBORHOOD_TYPES}} in the nugget job). A type that is not in the schema is marked as such.
+export function formatTypesInUse(schema: GraphSchema, { nodeTypes = [], relationTypes = [] }: { nodeTypes?: string[]; relationTypes?: string[] }): string {
+	const describe = (entries: SchemaTypeEntry[], names: string[]): string[] => {
+		const lines = [...new Set(names.filter(Boolean))].sort().map((name) => {
+			const entry = entries.find((item) => item.name === name);
+			return `- ${name}: ${entry ? entry.description || "No description." : "Not an approved type."}`;
+		});
+		return lines.length > 0 ? lines : ["- None."];
+	};
+	return [
+		"Node types:",
+		...describe(schema.nodeTypes, nodeTypes),
+		"",
+		"Relationship types:",
+		...describe(schema.relationshipTypes, relationTypes),
+	].join("\n");
+}
+
 export function formatSchemaCatalog(schema: GraphSchema): string {
 	return [
 		formatTypeList("Approved node types:", schema.nodeTypes),

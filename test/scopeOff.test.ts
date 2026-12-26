@@ -95,3 +95,15 @@ describe("All scopes switched off", () => {
 		assert.deepEqual((await http.get("/api/graph")).body.scopeSettings, { nodes: false, relations: false });
 	});
 });
+
+describe("Graph job prompts with scopes off", () => {
+	it("leave out the scope rules and each item's scope", async () => {
+		services.graphStore.seed({ nodes: [{ ...node("booking_screen", "screen", "Booking Screen"), scope: ["bu:roofing"] }] });
+
+		const job = await services.jobsService.prepareJob({ jobType: "scanner", nodeId: "node:booking_screen", depth: 0 });
+
+		assert.doesNotMatch(job.systemPrompt, /Scope rules:|scopes that break/);
+		assert.doesNotMatch(job.prompt, /scope=/);
+		assert.doesNotMatch(job.systemPrompt, /\{\{|\}\}/);
+	});
+});

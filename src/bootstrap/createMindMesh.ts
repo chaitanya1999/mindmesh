@@ -95,6 +95,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 		llmProvider,
 		graphStore,
 		prompts,
+		schemaConfig: config,
 	});
 
 	return {

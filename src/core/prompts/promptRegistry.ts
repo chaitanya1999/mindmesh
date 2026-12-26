@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import type { MindMeshConfig } from "../contracts/config.ts";
-import { formatFieldGuidance, formatProjectGuidance, formatSchemaCatalog, formatScopeGuidance, loadGraphSchema } from "../schema/graphSchema.ts";
+import { formatFieldGuidance, formatProjectGuidance, formatSchemaCatalog, formatScopeGuidance, formatTypesInUse, loadGraphSchema } from "../schema/graphSchema.ts";
 import type { GraphSchema } from "../schema/graphSchema.ts";
 import { scopeEnabled } from "../contracts/scope.ts";
 import type { ScopeKind } from "../contracts/scope.ts";
 
 // The prompts loaded at startup (loadPrompts()). The *Template entries are the raw files; extraction and Ask
-// render them per request so schema edits apply at once.
+// render them per request so schema edits apply at once. The job prompts are raw templates too, rendered per job
+// (buildJobSystemPrompt()).
 export interface Prompts {
 	extractionSystem: string;
 	extractionSystemTemplate: string;
@@ -34,6 +35,8 @@ const INGEST_SCOPE_PLACEHOLDER = "{{INGEST_SCOPE}}";
 const SCOPE_GUIDANCE_PLACEHOLDER = "{{SCOPE_GUIDANCE}}";
 // Project prose from the schema's `projectGuidance` (formatProjectGuidance()), in the extraction and answer prompts.
 const PROJECT_GUIDANCE_PLACEHOLDER = "{{PROJECT_GUIDANCE}}";
+// The types that occur in a graph job's neighbourhood, with their descriptions (formatTypesInUse()).
+const NEIGHBORHOOD_TYPES_PLACEHOLDER = "{{NEIGHBORHOOD_TYPES}}";
 
 // Conditional blocks for the scope switches: {{#SCOPE_NODES}}...{{/SCOPE_NODES}} is kept when node scopes are
 // on, {{^SCOPE_NODES}}...{{/SCOPE_NODES}} when they are off; the same for SCOPE_RELATIONS.
@@ -164,6 +167,20 @@ export function formatReviewerRevision(reviewerRevision: ReviewerRevision | null
 		"Previous proposal:",
 		previousProposal || "(none)",
 	].join("\n");
+}
+
+// A graph job's system prompt (prompts/job-*.md) for one neighbourhood. Each job prompt file chooses what it gets by
+// the placeholders it uses: the schema sections extraction uses (filled by the same formatters, so a job never
+// describes the schema differently) and the types that occur in the neighbourhood. Rendered per job, so a schema edit
+// applies at once.
+export function buildJobSystemPrompt(template: string, graphSchema: GraphSchema, typesInUse: { nodeTypes?: string[]; relationTypes?: string[] } = {}): string {
+	return renderTemplate(renderScopeSections(template), {
+		[PROJECT_GUIDANCE_PLACEHOLDER]: formatProjectGuidance(graphSchema),
+		[GRAPH_SCHEMA_PLACEHOLDER]: formatSchemaCatalog(graphSchema),
+		[FIELD_GUIDANCE_PLACEHOLDER]: formatFieldGuidance(graphSchema),
+		[SCOPE_GUIDANCE_PLACEHOLDER]: formatScopeGuidance(graphSchema) || "- No project-specific scope rules.",
+		[NEIGHBORHOOD_TYPES_PLACEHOLDER]: formatTypesInUse(graphSchema, typesInUse),
+	});
 }
 
 // The Ask system prompt with the schema's project guidance. Rendered per question, so a schema edit applies at once.

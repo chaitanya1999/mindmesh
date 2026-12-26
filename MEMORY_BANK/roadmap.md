@@ -50,11 +50,15 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 **Phase 2: features on the new base**
 
 5. MM-004 App data store (SQLite), starting with proposals: first version done (proposals in SQLite); the follow-ups listed in the item remain.
-6. MM-008 Full-text (BM25) search in hybrid retrieval (other names through descriptions, not an aliases field).
-7. MM-021 Relation endpoint rules.
-8. MM-009 SQLite lite store.
+6. ~~MM-031 MCP tools for graph jobs~~: done. Next: the usage test of the web UI and MCP (`activeContext.md`).
+7. MM-008 Full-text (BM25) search in hybrid retrieval (other names through descriptions, not an aliases field).
+8. MM-009 SQLite lite store, starting with the single-file bundle run without `node_modules`.
+9. MM-030 Node mentions in agent chat.
+10. MM-021 Relation endpoint rules.
 
-**Phase 3: by need**: MM-011 Lower HITL friction, MM-028 Graph exploration in the UI, MM-029 Source connectors, MM-022 Node merge and split, MM-025 Maintenance jobs revamp, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
+Why this order (owner, 2026-12-26): the machines MindMesh is meant to run on may allow Node but not Neo4j, Chroma, npm installs or a local embedding model. Full-text search is the search that needs none of them; the SQLite store removes the database servers; mentions let an agent pull nodes into its chat directly. Neo4j and Chroma stay supported where they are allowed.
+
+**Phase 3: by need**: MM-032 Question-guided graph expansion, MM-011 Lower HITL friction, MM-028 Graph exploration in the UI, MM-029 Source connectors, MM-022 Node merge and split, MM-025 Maintenance jobs revamp, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
 
 **Alongside, any time:** MM-027 Locked-down machine readiness: before MindMesh runs on such a machine. MM-026 Evaluation set for search and extraction: before tuning MM-008 Full-text search. MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
 
@@ -192,7 +196,6 @@ pages/
 
 **Features that work but have no tests** (coverage 2026-12-24, `npm run test:coverage`: 88% of lines in the files the tests load). Each can be tested with the existing helpers unless noted:
 
-- Graph jobs (`src/core/jobs/kgJobsService.ts`, 35%): only the no-LLM 501 is tested. Untested: choosing the selected or random neighborhood, the scanner and nugget prompts, the result.
 - MCP resources (`src/apps/mcp/resources.ts`, 59% of lines, 14% of functions): reading `mindmesh://schema`, `mindmesh://graph`, `mindmesh://hitl/notes`, `mindmesh://nodes/{nodeId}`, `mindmesh://relations/{relationId}` (the live smoke test reads only the schema).
 - Graph read routes (`src/apps/api/graphRoutes.ts`, 73%): `GET /api/graph`, `/api/nodes/search`, `/api/nodes/:id/neighborhood`, `/api/nodes/:id/relations`.
 - HITL preview (`src/core/proposals/proposalPreview.ts`, 79%): the overlay when a proposal's relation points at a node that exists only in that proposal (`ensurePendingEndpointNode()`).
@@ -269,7 +272,7 @@ pages/
 
 ---
 
-## MM-008 Full-text (BM25) search in hybrid retrieval: **Planned**
+## MM-008 Full-text (BM25) search in hybrid retrieval: **Next**
 
 **Goal.** Retrieval is vector-only today (Chroma entry nodes; MCP `search_nodes` text mode is a `CONTAINS` scan). Embeddings match exact identifiers badly: Apex class and component API names (`AccountHelper`), field names, error codes. Since node name prefixes, ingest must find an existing `apex_…` node to reuse its name, so missing it creates a duplicate. Marked very important in `TODO.md`.
 
@@ -331,7 +334,23 @@ pages/
 
 **Deployment.** esbuild bundles the server and the MCP server into one JS file; the lazy driver loading keeps Neo4j and Chroma out of it. Such a machine then needs Node (24 recommended; `node:sqlite` needs 22.13 or later), the bundle, the `public` folder, a config and the schema. Check its Node version early.
 
-**Steps.** Implement `GraphStore` and `SearchStore` on SQLite against the contracts, run the store contract tests (Store contract tests and test revamp) and the existing test suite against it, the bundle script, a README section per deployment scale. Admin backup and restore work unchanged (they go through the contracts).
+**Without embeddings, and with them (owner, 2026-12-26).** With no embedding model, search is FTS5 alone; over MCP the agent supplies the meaning (it rephrases and searches again), and the `Also called:` names in descriptions help (MM-020 Node aliases). If an approved embedding endpoint is reachable, vectors can live in a SQLite table and be compared in plain JavaScript (fast enough for a few thousand nodes; no SQLite extension, since compiled extensions may be blocked). That is a `SearchStore` of its own, never the app data store (core.md).
+
+**Tests for moving between stores (owner, 2026-12-26).** Backup and restore already go through the store contract (`getGraphSnapshot`, `restoreGraph`), so a backup from one store should restore into another. Test it: in `npm test`, back up from the in-memory store and restore into the SQLite store (and the reverse), comparing nodes, relations and every property, timestamps included; as a live check, a backup from the owner's Neo4j restored into a SQLite store. Cover a restore with no embeddings (the full-text index takes the index calls; the proposal index is optional) and the 10,000-node backup limit (`BACKUP_NODE_LIMIT`, the file says when it was truncated). This is also how an existing graph moves to a machine without Neo4j.
+
+**Steps.** First, build the single-file bundle and run it from a folder without `node_modules`, to prove early that the machine needs only Node (and check that every bundled package is plain JavaScript, with no compiled parts). Then implement `GraphStore` and `SearchStore` on SQLite against the contracts, run the store contract tests (Store contract tests and test revamp) and the existing test suite against it, the bundle script, a README section per deployment scale. Admin backup and restore work unchanged (they go through the contracts).
+
+---
+
+## MM-030 Node mentions in agent chat: **Planned** (owner, 2026-12-26)
+
+**Goal.** Pull a node into a coding agent's chat by typing `@` and its name, so the agent gets that node's knowledge without a search step. Useful most where search is weakest (no embeddings).
+
+**Today.** Each node is already an MCP resource (`mindmesh://nodes/{nodeId}`), but the resource template has no list (`list: undefined` in `src/apps/mcp/resources.ts`), so an agent cannot offer nodes to pick.
+
+**Direction proposed.** Make nodes findable as resources: completion on the template's `nodeId` (search by name, label and the `Also called:` names through MM-008 Full-text search, as the user types), and a short list (for example recently changed nodes) for agents that only show listed resources. The resource content stays as today (the node, its relations, its scope). Read-only.
+
+**Open.** Which of the agents in use offer `@` for MCP resources, and whether they use completion or only the list; whether relations get the same.
 
 ---
 
@@ -376,6 +395,29 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 
 ---
 
+## MM-031 MCP tools for graph jobs: **Done** (owner, 2026-12-26; branch `feature/MM-031-mcp-job-tools`, merged into `master` 2026-12-26; result in `activeContext.md`)
+
+**Goal.** The graph jobs (scanner and nugget) usable over MCP, where the agent does the LLM work. Today they exist only in the web UI and call the server LLM, which the owner's main environment lacks.
+
+**Direction (owner, 2026-12-26).** One read-only tool, `get_job_prompt` (`job`: scanner or nugget; an optional start node by id or exact name, else a random node; `depth`), that returns the job's system prompt and its prompt with the neighbourhood filled in, exactly as the web job sends them to the server LLM. The agent runs it and shows the result to the user; the output is plain text and nothing is stored (accepted for now). `KgJobsService` prepares the prompt once for both paths, so the web job and the MCP tool cannot drift apart. Storing findings and acting on them stays in MM-025 Maintenance jobs revamp.
+
+**Done when.** The tool is listed and described in the server instructions; tests cover a named node, a random node, an unknown node and the prompt matching the web job's; README, codeMap and `docs/architecture.md` updated.
+
+---
+
+## MM-032 Question-guided graph expansion: **Idea** (owner, 2026-12-26)
+
+**Goal.** Context for Ask, ingest and MCP `search_context` that follows the question instead of expanding blindly. Today the expansion is breadth-first from the entry nodes to the configured depth (default 4, at most 2000 nodes), with no regard for the question or the relation types, so one busy node a few hops out can fill the prompt with noise.
+
+**Direction proposed.**
+
+- Guided expansion first, with no extra LLM calls: at each hop, score the neighbours against the question (full-text or vector similarity) and keep only the best few (beam search); rank what is left by importance (MM-024 Ranking the expanded neighbourhood); optionally weight relation types in the schema. Helps Ask, ingest and MCP at once, works on MM-009 SQLite lite store, and works without embeddings once MM-008 Full-text search exists.
+- An agentic Ask on the server (the LLM plans its own searches, as the MCP agent does) only as a later option, and without LangGraph: it is Python-first, a large npm dependency for locked-down machines, and the LLM providers differ in tool-calling support. A small loop of our own reusing the MCP tool functions would do. It needs a server LLM, which the owner's main environment lacks; over MCP the agent already plans its own retrieval (Ideas Without A Plan Yet: Agentic Ask on the server).
+
+**Open.** Beam width per hop; whether ingest context (which needs the entities the text names) and Ask (which needs what answers the question) use different settings; how to measure the gain (MM-026 Evaluation set for search and extraction).
+
+---
+
 ## MM-025 Maintenance jobs revamp: **Idea** (owner, 2026-12-26)
 
 **Goal.** Jobs that keep the graph healthy as it grows: find problems and turn each one into something a person can act on. Today `/jobs` has two LLM jobs (scanner and nugget) over one neighbourhood; they need the server LLM, which the owner's main environment lacks, and their result is text that leads to no action.
@@ -387,7 +429,7 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 - Checks without an LLM first, so they run anywhere: duplicates (above); orphan nodes (no relations); nodes with no or a very short description; types no longer in the schema; relations that break the endpoint rules after a rule was tightened (MM-021 Relation endpoint rules); scope curation work (the "Scope review job" from the loose ideas, for example nodes to extend when a new business unit is added); proposals stuck in `approving` or pending for a long time (MM-004 App data store); vectors whose text differs from what Neo4j holds (finding B of MM-006 Concurrency review); the admin consistency check extended to compare the app data store's pending proposals with the proposal index (today it covers only the graph vectors, see `docs/knownIssues.md`).
 - Every finding is fixed through review: a proposal, a direct reviewer edit, or a dismissal. A job never writes the graph itself (core.md).
 - Findings are kept in the app data store (a `findings` area: job, target, status open / fixed / dismissed), so a dismissed finding does not come back on the next run.
-- The LLM checks (today's scanner) as an MCP workflow too, so the agent does the LLM work where no server LLM exists (MM-012 Agent skills).
+- The LLM checks (today's scanner) as an MCP workflow too, so the agent does the LLM work where no server LLM exists: the prompts are available through MM-031 MCP tools for graph jobs; storing what the agent finds comes here (MM-012 Agent skills).
 - On demand first. Scheduled runs are not implemented (core.md); add them only when the on-demand jobs prove useful.
 
 **Open.** Whether the nugget job stays (MM-003 Split `App()` asks the same about the Jobs page; MM-028 Graph exploration's "remind me" view may replace it); thresholds for near-duplicate matches; whether decay detection (knowledge not confirmed for a long time) belongs here or in MM-023 Fact versioning.
@@ -577,4 +619,4 @@ Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (t
 - **Open scope marker.** A per-dimension "others possible" flag (record token such as `bu:roofing,more`), so a node known to be Roofing but maybe also Electrical still matches Electrical filters. Dropped on 2026-11-17 because an unscoped search covers it; build only if filtered searches keep missing such nodes.
 - **Source sentence per proposed record.** Shown next to the record in review. The owner judged name, type and description enough for now (more output tokens may hurt extraction); a later enhancement, or covered by Sources as truth.
 - **Read-only SQL tool for the SQLite store.** The `query_cypher` counterpart for stores without Cypher; enforce read-only through the database (read-only connection), not keyword checks.
-- **Agentic Ask on the server.** Covered by MCP (owner, 2026-12-11): the agent plans its own retrieval with `search_context`, `explore_graph`, `find_paths` and read-only `query_cypher`. Only if a server LLM is ever used for Ask: parameterized Cypher templates over free-form Cypher, GraphRAG techniques (Microsoft GraphRAG, AgentiGraph; community summaries, local and global search).
+- **Agentic Ask on the server.** See MM-032 Question-guided graph expansion. Covered by MCP (owner, 2026-12-11): the agent plans its own retrieval with `search_context`, `explore_graph`, `find_paths` and read-only `query_cypher`. Only if a server LLM is ever used for Ask: parameterized Cypher templates over free-form Cypher, GraphRAG techniques (Microsoft GraphRAG, AgentiGraph; community summaries, local and global search).
