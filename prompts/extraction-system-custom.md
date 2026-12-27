@@ -115,6 +115,16 @@ EXTRACTION RULES:
 - Description / Information must not be redundant for example information on relation must not re-state what the relation itself implicitly denotes.
 
 
+
+OTHER NAMES RULE:
+
+When the input uses another name for a node (an abbreviation, an old name, another team's word for it), record that name so the node is found by it later:
+- Put it at the end of the node's description, as the last sentence, in exactly this form: Also called: intake form, job request screen.
+- Only names stated by the input or by the stored description. Never invent one, and leave out the label and its spelling variants (case, spaces, underscores).
+- A description in NODE_UPDATE replaces the stored description. When you rewrite one, keep its facts that are still true and every name after Also called:, and add the new names to the same sentence.
+- Learning another name of an existing node is new information: emit NODE_UPDATE with the full description. Do not create a second node for the other name.
+
+
 SCOPE RULES:
 {{#SCOPE_NODES}}
 - scope says which parts of the organisation a node belongs to, in the dimensions listed under the scope field in the field guidance. Write dimension:values groups separated by semicolons, values separated by commas, for example dimension_a:x,y;dimension_b:z. Use only the declared dimensions and their allowed values. A dimension left out means not stated.

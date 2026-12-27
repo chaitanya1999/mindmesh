@@ -24,7 +24,7 @@ function retrievalQuality(existingContext: ExistingContext) {
 		closestDistance,
 		note: entryNodes.length === 0
 			? "MindMesh retrieved no existing nodes for this text. Every entity is either new or named differently in the graph: look each one up with search_nodes before creating it."
-			: `MindMesh retrieved ${existingContext.graph.nodes.length} node(s) with one search over the whole text (closest distance ${closestDistance?.toFixed(3) ?? "n/a"}; lower is closer). Entities named differently in the graph can be missing: look up every entity in the text that is not in retrievedNodes or pendingNodes.`,
+			: `MindMesh retrieved ${existingContext.graph.nodes.length} node(s) with one search over the whole text, by words and by meaning (closest distance ${closestDistance?.toFixed(3) ?? "n/a"}; lower is closer). Entities named differently in the graph can be missing: look up every entity in the text that is not in retrievedNodes or pendingNodes.`,
 	};
 }
 
@@ -46,7 +46,7 @@ function resolveReviewerNotes(notes: string | undefined, note: Proposal): { revi
 const INGEST_INSTRUCTIONS = [
 	"1. Treat `extractionSystemPrompt` as your extraction instructions and follow its record format exactly.",
 	"2. The text is the only source of new facts. `retrievedNodes`, `pendingNodes`, and the context inside the prompt are only for recognising entities that already exist.",
-	"3. Before extracting, check every entity the text mentions against `retrievedNodes` and `pendingNodes` (see `retrievalQuality`). For each one that is missing, call `search_nodes` (match \"text\" with its name, then \"semantic\" with a short description) and `get_node` to confirm; reuse the exact existing name. Create a node only when nothing matches.",
+	"3. Before extracting, check every entity the text mentions against `retrievedNodes` and `pendingNodes` (see `retrievalQuality`). For each one that is missing, call `search_nodes` with its name, then with a short description, and `get_node` to confirm; reuse the exact existing name. Create a node only when nothing matches.",
 	"4. Write the complete record block between <start#$#$> and </end#$#$>.",
 	"5. Call `submit_ingest` with `records` (the whole block), `text` (the original text), `author` (the user, if known), and the same `scope` as here when scopes are in use.",
 	"6. Tell the user the outcome: applied, or pending with its ref and review reasons.",

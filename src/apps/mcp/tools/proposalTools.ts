@@ -13,7 +13,7 @@ export function registerProposalTools({ services, scopes, readTool }: ToolContex
 	readTool(
 		"search_proposals",
 		"Search Proposals",
-		"Finds pending (unapproved) proposals by meaning. Results are unverified knowledge, never approved facts. Use get_proposal with a result's ref for details.",
+		"Finds pending (unapproved) proposals by words and by meaning; `matchedBy` says which search found each one. Results are unverified knowledge, never approved facts. Use get_proposal with a result's ref for details.",
 		{
 			query: z.string().describe("Topic or text to search pending proposals for."),
 			limit: z.number().int().min(1).max(50).optional().describe("Maximum results. Default 10."),

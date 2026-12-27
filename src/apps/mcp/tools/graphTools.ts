@@ -28,7 +28,7 @@ export function registerGraphTools({ services, capabilities, scopes, readTool }:
 			"Cite node and relation ids in square brackets for graph-backed claims. With includePending, pending proposals are added as unverified knowledge: keep them separate from approved facts and say who contributed them.",
 		].join(""),
 		{
-			query: z.string().describe("The question or topic to build context for."),
+			query: z.string().describe("The question or topic to build context for. It has to stand on its own: MindMesh does not see the conversation, so write names instead of \"it\" or \"that screen\"."),
 			includePending: z.boolean().optional().describe("Also include pending (unapproved) proposals as unverified knowledge. Default false."),
 			depth: z.number().int().min(0).max(4).optional().describe("How many relation hops to expand from the closest nodes. Default: the server setting."),
 			...scopeFilter,

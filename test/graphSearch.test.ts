@@ -108,6 +108,12 @@ describe("what only one search finds reaches Ask, ingest and the reads", async (
 		assert.deepEqual(context.entryNodes.map((entry) => entry.id).sort(), both);
 	});
 
+	it("a node is found by another name in its description", async () => {
+		services.graphStore.seed({ nodes: [node("job_request", "screen", "Job Request", "Starts a visit. Also called: intake form, walk-in sheet.")] });
+		const { results } = await services.graphReadService.searchNodes({ query: "walk-in sheet" });
+		assert.equal(results[0]?.id, "node:job_request");
+	});
+
 	it("search_nodes and search_relations", async () => {
 		const nodes = await services.graphReadService.searchNodes({ query: QUESTION });
 		assert.deepEqual(nodes.results.map((item) => item.id).sort(), both);
