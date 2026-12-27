@@ -44,8 +44,8 @@ describe("GraphSearch", () => {
 
 		assert.deepEqual(await graphSearch.searchNodes("anything", 5), [
 			{ id: "node:both", metadata: { label: "Both", name: "both", type: "api" }, distance: 0.3, matchedBy: ["text", "meaning"] },
-			{ id: "node:meaning", metadata: { label: "vector node:meaning" }, distance: 0.2, matchedBy: ["meaning"] },
 			{ id: "node:words", metadata: { label: "Words", name: "words", type: "api" }, distance: null, matchedBy: ["text"] },
+			{ id: "node:meaning", metadata: { label: "vector node:meaning" }, distance: 0.2, matchedBy: ["meaning"] },
 		]);
 	});
 
@@ -54,9 +54,9 @@ describe("GraphSearch", () => {
 		await graphSearch.searchNodes("What does AccountHelper do?", 5, { type: "apex", scope: "bu:roofing" });
 		await graphSearch.searchRelations("who uses it", 30, { relation: "uses", scope: "bu:roofing" });
 
-		assert.deepEqual(calls.text, [["accounthelper", "account", "helper"], 20, { type: "apex", scope: "bu:roofing", nameWeight: 3 }]);
+		assert.deepEqual(calls.text, [["accounthelper", "account", "helper"], 20, { type: "apex", scope: "bu:roofing", nameWeight: 1.5 }]);
 		assert.deepEqual(calls.vector, ["What does AccountHelper do?", 20, { type: "apex", scope: "bu:roofing" }]);
-		assert.deepEqual(calls.textRelations, [["uses"], 30, { relation: "uses", scope: "bu:roofing", nameWeight: 3 }], "a limit above search.candidates is what each search returns");
+		assert.deepEqual(calls.textRelations, [["uses"], 30, { relation: "uses", scope: "bu:roofing", nameWeight: 1.5 }], "a limit above search.candidates is what each search returns");
 		assert.deepEqual(calls.vectorRelations, ["who uses it", 30, { relation: "uses", scope: "bu:roofing" }]);
 	});
 

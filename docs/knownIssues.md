@@ -35,7 +35,7 @@ Approve writes the graph (Neo4j), then merges type suggestions into the schema f
 
 ### A proposal whose index write failed is not found by meaning until a reindex
 
-A proposal change always wins over the proposal index (owner, 2026-12-24): when the embedding or Chroma step fails, the proposal is kept and the request returns a warning (`hitlNote.indexWarning`, MCP `warning`). The proposal shows in the review lists, but ingestion's pending context, Ask's unverified knowledge and MCP `search_proposals` miss it until the admin **Reindex** or `npm run kg:reindex-vectors`.
+A proposal change always wins over the proposal index (owner, 2026-12-24): when the embedding or Chroma step fails, the proposal is kept and the request returns a warning (`hitlNote.indexWarning`, MCP `warning`). The proposal shows in the review lists, and is found by its words, but ingestion's pending context, Ask's unverified knowledge and MCP `search_proposals` cannot find it by meaning until the admin **Reindex** or `npm run kg:reindex-vectors`.
 
 ### Proposal searches can delete stale index entries
 
@@ -89,10 +89,14 @@ Accepted by the owner (2026-12-27) because MindMesh is used through MCP for now.
 
 With `embedding.provider` `chroma`, texts are embedded by `all-MiniLM-L6-v2`, which reads at most 512 tokens (measured: nothing after 400 to 500 plain English words; fewer with technical names) and ignores the rest without an error. This affects:
 
-- Ingest, also over MCP (`get_ingest_prompt`): the search for existing nodes and proposals sees only the start of a longer text. The model that extracts still gets the whole text.
+- Ingest, also over MCP (`get_ingest_prompt`): the search by meaning for existing nodes and proposals sees only the start of a longer text. The model that extracts still gets the whole text.
 - Long node and relation descriptions, and proposals with a long input: only their start can be found by meaning.
 
-MM-008 Full-text (BM25) search covers the words of the whole text. Until then, ingest long texts in parts.
+The search by words (README, Search) reads the whole text, so an existing node is still found when the text uses its name, a code or an `Also called:` name. What stays missing: a node that a later part of a long text only describes in other words. Accepted for now (owner, 2026-12-27); a better solution is MM-035 Long texts beyond the embedding token limit. Until then, ingest long texts in parts when that matters.
+
+### The search by words does not know word endings
+
+"duplicates" does not find "duplicate" by words; the search by meaning usually does. It matters more once MindMesh runs without vectors (MM-009 SQLite lite store).
 
 ## Vectors and scope
 

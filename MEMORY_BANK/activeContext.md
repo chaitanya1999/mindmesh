@@ -15,12 +15,14 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-MM-008 Full-text (BM25) search, branch `feature/MM-008-bm25`. Design, numbers, the 8-step plan and "Done when" are in `roadmap.md`.
+MM-008 Full-text (BM25) search, branch `feature/MM-008-bm25`. Built and documented (2026-12-27), nothing committed. Design, numbers, measurements and what was built are in `roadmap.md`.
 
-- Step 1 done, not committed (2026-12-27): `HybridRagService.answer()` uses `retrieveContext()`; the leftovers of the old LLM query rewrite and the copies of two logging helpers are gone. Files: `src/core/rag/hybridRagService.ts`, `test/askHistory.test.ts` (new). Checks: `npm test` 295 pass, typecheck clean.
-- Decided (owner, 2026-12-27): every tunable number goes into `config.json`; `contextRecentProposals` is 10; the chat history fix belongs to MM-034 Agentic Ask on the server.
-- Next: step 2 (core helpers). MM-034 Agentic Ask on the server comes later (owner, 2026-12-27); its bug is in `docs/knownIssues.md`.
-- Open: whether the vector search also takes a long text in pieces ("Long texts in the vector search" in MM-008); needed by step 4.
+- Checks: `npm test` 319 pass, typecheck clean; end-to-end on throwaway Neo4j 5.26 and Chroma servers with the real embedding model and MCP server, all checks pass.
+- The Neo4j search also passes on the owner's server (2026.04) with throwaway nodes, removed afterwards; the two full-text indexes stay there.
+- Left: `node test/mcpSmokeTest.ts` on the owner's stores (Chroma was not running), then commit (one commit per step) and merge when the owner asks.
+- For the owner: the local `config.json` still has `ingestion.contextTopK` 5 (15 in the example); the other new keys take their defaults. The first start on this branch moves `data/appdata/mindmesh.db` to schema version 2, which `master` refuses to open until the branch is merged.
+- Decided (owner, 2026-12-27): no 300-word pieces for the vector search; a better solution to the token limit is MM-035 Long texts beyond the embedding token limit.
+- To confirm (owner): `search.textWeight` 1.25 and `search.nameWeight` 1.5, changed from 1 and 3 after measuring.
 - The usage test of the web UI and MCP on the real stores is done (owner, 2026-12-27); its findings are not recorded here.
 
 ## Last Completed (2026-12-26, branch `feature/MM-031-mcp-job-tools`, merged into `master`)

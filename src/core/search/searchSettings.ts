@@ -17,8 +17,8 @@ export function searchSettings(config: SearchConfig | null = {}): SearchSettings
 	return {
 		candidates: config?.candidates ?? 20,
 		rrfK: config?.rrfK ?? 60,
-		textWeight: config?.textWeight ?? 1,
+		textWeight: config?.textWeight ?? 1.25,
 		vectorWeight: config?.vectorWeight ?? 1,
-		nameWeight: config?.nameWeight ?? 3,
+		nameWeight: config?.nameWeight ?? 1.5,
 	};
 }

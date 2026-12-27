@@ -99,9 +99,9 @@
 	"search": {
 		"candidates": 20,
 		"rrfK": 60,
-		"textWeight": 1,
+		"textWeight": 1.25,
 		"vectorWeight": 1,
-		"nameWeight": 3
+		"nameWeight": 1.5
 	},
 	"schema": {
 		"path": "./schema/graphSchema.json"

@@ -1,6 +1,6 @@
 # MindMesh
 
-Prototype personal knowledge management system that extracts graph facts from text/documents, stores approved facts in Neo4j, keeps pending HITL proposals in a SQLite app data store, indexes the approved graph records and the pending proposals in ChromaDB, and answers questions with a hybrid vector + graph RAG flow.
+Prototype personal knowledge management system that extracts graph facts from text/documents, stores approved facts in Neo4j, keeps pending HITL proposals in a SQLite app data store, indexes the approved graph records and the pending proposals in ChromaDB, and answers questions with a hybrid RAG flow: search by words and by meaning, then the graph.
 
 Its working rule is "LLMs suggest, humans approve, schema enforces": extracted facts become HITL proposals that a reviewer approves, edits, or regenerates with notes before they reach the graph (in `auto` mode, clean creates and updates are applied directly; anything with a schema violation, an ambiguity, a contradiction, or a delete still goes to review). The same pipeline is available three ways: the web UI, the CLIs, and an MCP server that lets any MCP-capable coding agent do the LLM reasoning without MindMesh needing its own LLM key.
 
@@ -12,9 +12,9 @@ This README is written for humans and AI agents that need to understand or exten
 User text
   -> src/apps/cli/ingest.ts
   -> IngestionService
-  -> ChromaVectorStore.queryNodes() for existing context
+  -> GraphSearch: Neo4j full-text (words) + ChromaVectorStore (meaning), merged by rank, for existing context
   -> Neo4jGraphStore.expandFromNodes() for identity/disambiguation context
-  -> pending HITL proposals are found through the Chroma proposal index for duplicate avoidance
+  -> pending HITL proposals are found through SQLite full-text and the Chroma proposal index for duplicate avoidance
   -> LLM provider extracts custom line-oriented graph records
   -> normalizeGraphPayload()
   -> HITL proposal stored (SQLite app data store, then the Chroma proposal index) in HITL mode or when reviewReasons() finds any
@@ -25,7 +25,7 @@ Question
   -> src/apps/cli/ask.ts
   -> HybridRagService
   -> optional browser-session memory is folded into retrieval/answer context
-  -> ChromaVectorStore.queryNodes()
+  -> GraphSearch: Neo4j full-text (words) + ChromaVectorStore (meaning), merged by rank
   -> Neo4jGraphStore.expandFromNodes()
   -> optional pending HITL notes can be included as unverified context
   -> formatGraphContext()
@@ -95,11 +95,12 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/core/contracts/`: what the adapters implement. Store and provider interfaces with their optional capabilities (`stores.ts`, `appData.ts`, `providers.ts`), the record types (`records.ts`), and the scope rules every store follows (`scope.ts`).
 - `src/core/capabilities.ts`: which optional store features are present; MCP, the API and the admin panel offer only those (a missing one answers 501).
 - `src/core/llm/llmRequests.ts`: builds the extraction and answer requests and parses the model's records; the LLM providers only send and return text.
-- `src/shared/`: generic helpers that import nothing from the project (snake case, atomic file writes, optional package imports, the run-directly check, errors carrying an HTTP status).
+- `src/core/search/`: the search over approved nodes and relations (`graphSearch.ts`), the merge of result lists by rank (`rankFusion.ts`) and the numbers behind it (`searchSettings.ts`); see Search.
+- `src/shared/`: generic helpers that import nothing from the project (snake case, splitting a text into search words, atomic file writes, optional package imports, the run-directly check, errors carrying an HTTP status).
 - `tsconfig.json`: type checking only (`npm run typecheck`, strict); Node runs the `.ts` files directly.
 - `.npmrc`: `engine-strict`, so `npm install` refuses a Node.js older than `engines` in `package.json` (see Setup).
 - `src/core/proposals/hitlService.ts`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
-- `src/core/proposals/proposalStorage.ts`: the one gate for proposal reads and writes. Saves to the app data store, then the proposal index (an index failure is a warning); search by meaning, rebuild of the index. `proposalDocument.ts` is the text that gets embedded.
+- `src/core/proposals/proposalStorage.ts`: the one gate for proposal reads and writes. Saves to the app data store, then the proposal index (an index failure is a warning); search by words and by meaning, rebuild of the index. `proposalDocument.ts` is the text that gets embedded.
 - `src/core/proposals/proposalViews.ts`, `proposalPreview.ts`, `manualRecords.ts`: plain helpers of the HITL service: list items and filters, pending proposals merged over the approved graph for review, and form fields turned into records.
 - `src/core/graph/graphWriteService.ts`: the one gate for graph writes. Graph check, one Neo4j transaction, Chroma vector sync, and the `VECTOR_SYNC_FAILED` error.
 - `src/core/ingestion/ingestionService.ts`: retrieval-augmented extraction: graph and pending-proposal context, the extraction prompt, the LLM call, and `prepareExtraction()` (reconcile, normalize, graph check).
@@ -109,12 +110,12 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/core/ingestion/reviewSignals.ts`: detects ambiguity and contradiction review signals in proposed graph records.
 - `schema/graphSchema.json`: schema registry for allowed node types, relationship types, required properties, and LLM-facing descriptions.
 - `src/core/schema/graphSchema.ts`: loads the schema registry and formats the schema catalog injected into extraction prompts.
-- `src/adapters/neo4j/neo4jGraphStore.ts`: Neo4j persistence, search, graph expansion, direct CRUD, and smoke test implementation. `neo4jRecords.ts` beside it turns Neo4j values into records and holds the scope filter and merge as Cypher.
+- `src/adapters/neo4j/neo4jGraphStore.ts`: Neo4j persistence, search, graph expansion, direct CRUD, and smoke test implementation. `neo4jRecords.ts` beside it turns Neo4j values into records, builds what the full-text indexes read, and holds the scope filter and merge as Cypher.
 - `src/adapters/chroma/chromaVectorStore.ts`: Chroma node and relation collections, the proposal index, vector query, and smoke test implementation.
-- `src/adapters/sqlite/`: the SQLite app data store. `sqliteAppDataStore.ts` (opens the file, WAL, migrations on open), `migrations.ts` (numbered schema steps), `proposals.ts` (the proposals table).
+- `src/adapters/sqlite/`: the SQLite app data store. `sqliteAppDataStore.ts` (opens the file, WAL, migrations on open), `migrations.ts` (numbered schema steps), `proposals.ts` (the proposals table and its full-text search).
 - `src/adapters/embedding/geminiEmbeddingProvider.ts`: Gemini embedding adapter used to precompute Chroma vectors without downloading Hugging Face models.
 - `src/adapters/embedding/hubEmbeddingProvider.ts`: OpenAI-compatible hub embedding adapter.
-- `src/core/rag/hybridRagService.ts`: vector entry-point retrieval, Neo4j expansion, context formatting, and final answer generation.
+- `src/core/rag/hybridRagService.ts`: entry nodes from the search, Neo4j expansion, context formatting, and final answer generation.
 - `src/core/jobs/kgJobsService.ts`: graph jobs: prepares the scanner and nugget prompts (`prepareJob()`, also used by MCP `get_job_prompt`) and runs them on the server LLM (`runJob()`).
 - `src/adapters/llm/geminiProvider.ts`, `src/adapters/llm/ollamaProvider.ts`, `src/adapters/llm/customHttpProvider.ts`, and `src/adapters/llm/hubChatProvider.ts`: LLM provider adapters with the same small interface.
 - `src/apps/api/server.ts`: Express web entry point (HTTP only: request parsing, uploads, response shapes) for ask, ingest, graph, schema, jobs, and HITL APIs. `createApp(services)` builds the app without listening; the file starts the server only when run directly. The graph, HITL and admin routes are in `graphRoutes.ts`, `hitlRoutes.ts` and `adminRoutes.ts` beside it, document uploads in `uploads.ts`, shared request helpers in `routeSupport.ts`.
@@ -207,6 +208,23 @@ Replacement model:
 `scope.nodes` and `scope.relations` switch node and relation scopes on; both are off when not set. `config.example.json` turns node scopes on; see Scope.
 
 `appData.provider` (`sqlite`, the only one) and `appData.sqlite.path` (relative to the repository root whatever folder a process starts in, so the web server, the MCP server and the CLIs share one file; or absolute; `:memory:` keeps everything in memory and is for tests) say where the app data store keeps HITL proposals. Missing folders are created. When the file does not exist yet, the process creates it and says so on stderr (`[appdata] Created a new app data store at <full path>.`); a new empty database where one was expected usually means a wrong path. The file is opened with a 5-second busy timeout (set first) and in WAL mode, because the web server and the MCP server open it at the same time. On open, the store brings the database schema up to date (numbered steps in `src/adapters/sqlite/migrations.ts`, tracked in SQLite's `user_version`, each run in one transaction) and refuses a database written by a newer MindMesh. Back the file up with the admin backup (or copy it while no MindMesh process is running).
+
+These numbers tune retrieval. A change needs a restart, never a reindex; a missing key takes the value below, so an older `config.json` keeps working.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `rag.topK` | 5 | Nodes kept for Ask and MCP `search_context`; each is then expanded |
+| `rag.proposalTopK` | 5 | Pending proposals kept for Ask when it includes unapproved knowledge |
+| `rag.depth` | 1 (4 in `config.example.json`) | Relation hops Ask expands from those nodes |
+| `ingestion.contextTopK` | `rag.topK`, else 15 (15 in `config.example.json`) | Existing nodes ingest looks up for the whole text. A missed node can come back as a duplicate |
+| `ingestion.contextProposalTopK` | 5 | Pending proposals ingest finds by search |
+| `ingestion.contextRecentProposals` | 10 | Newest pending proposals ingest adds whatever their topic, so a fact submitted a moment ago is not proposed again |
+| `ingestion.contextDepth` | `rag.depth`, else 1 | Relation hops ingest expands; 1 keeps the extraction grounded |
+| `search.candidates` | 20 | Results taken from each search before merging (the number asked for, when that is higher) |
+| `search.rrfK` | 60 | How much the rank counts: at 60 the 1st and 5th place score almost the same, at 10 the 1st clearly wins |
+| `search.textWeight` | 1.25 | How much the search by words counts in the merge |
+| `search.vectorWeight` | 1 | How much the search by meaning counts in the merge; only the ratio of the two matters |
+| `search.nameWeight` | 1.5 | In the search by words over the graph, how many times more a match in the name counts than one in the description |
 
 `admin.passwordHash` (written by `npm run kg:admin:password`, empty by default, which disables the admin panel) and `admin.sessionMinutes` (default 30) configure the admin panel; see Admin Panel.
 
@@ -369,7 +387,7 @@ Each ask run writes a timestamped `ask-*.log` file containing:
 - console progress lines from the ask flow
 - runtime retrieval settings
 - user query
-- Chroma vector entry nodes
+- entry nodes the search found, with `matchedBy` and distance
 - expanded Neo4j graph summary
 - formatted graph context
 - browser-session memory and unverified HITL context when provided
@@ -425,19 +443,20 @@ On Windows, if a client cannot start `npm`, use `npm.cmd` as the command. After 
 ### Conventions
 
 - Tool names are `verb_noun` in snake_case. Descriptions carry the workflow; the agent needs no extra setup.
-- `search_relations`, `find_paths` and `query_cypher` exist only when the configured stores support them (capabilities `relationSearch`, `paths`, `cypher`; see Provider Interfaces). With Neo4j and Chroma all three are registered.
+- `find_paths` and `query_cypher` exist only when the graph store supports them (capabilities `paths`, `cypher`; see Provider Interfaces). With Neo4j both are registered.
+- Search results say how they were found: `matchedBy` lists `text` (by words) and `meaning` (by vectors), and `distance` is the vector distance, null when only the words matched. Results are ordered best first by the merged rank, not by `distance` (see Search).
 - `node`, `from`, and `to` accept a node id (`node:booking_screen`) or a bare name (`booking_screen`); `ref` accepts a proposal id or a short ref (`#d964db`).
 - One node shape (`id`, `name`, `label`, `type`, `description`, `scope`) and one relation shape (`id`, `relation`, `sourceId`, `targetId`, `information`, `description`, `scope`).
-- `scope` arguments are an object with one string per scope dimension declared in the schema when the server starts (a `"bu:roofing;module:warranty"` string when none are declared), and exist only for the kinds of scope switched on in config: node scopes add it to `search_context`, `search_nodes`, `explore_graph`, `list_proposals`, `get_ingest_prompt`, and `submit_ingest`; relation scopes add it to `search_relations`. On the read tools it is an optional filter (see Scope). On `get_ingest_prompt` and `submit_ingest` it is required with a value for every dimension, and the description tells the agent to ask the user for each dimension they have not given; `""` means none for that dimension. Semantic results come from Chroma, but records are always read from Neo4j; vectors whose node is gone are skipped.
+- `scope` arguments are an object with one string per scope dimension declared in the schema when the server starts (a `"bu:roofing;module:warranty"` string when none are declared), and exist only for the kinds of scope switched on in config: node scopes add it to `search_context`, `search_nodes`, `explore_graph`, `list_proposals`, `get_ingest_prompt`, and `submit_ingest`; relation scopes add it to `search_relations`. On the read tools it is an optional filter (see Scope). On `get_ingest_prompt` and `submit_ingest` it is required with a value for every dimension, and the description tells the agent to ask the user for each dimension they have not given; `""` means none for that dimension. Records are always read from Neo4j; vectors whose node is gone are skipped.
 - Pending proposals are unverified: every pending item carries `verified: false` and a `ref`.
 - Read tools are marked `readOnlyHint`; `submit_regeneration` and the review decisions are marked `destructiveHint` (and `submit_ingest` too in `auto` mode, where it can apply updates).
 - Errors for bad input or unknown ids are `InvalidParams`; an unknown node points the agent to `search_nodes`.
 
 ### Approved graph (read-only)
 
-- `search_context` — `{ query, includePending?, depth?, scope? }`. MindMesh's Ask retrieval without an answer prompt: closest nodes by meaning, expanded `depth` hops (0..4, default the server setting), formatted as context, plus the entry nodes with their distance. `includePending` adds pending proposals as unverified knowledge.
-- `search_nodes` — `{ query, match?, type?, scope?, limit? }`. `match: "semantic"` (default) ranks by meaning over the node vectors; `match: "text"` is a case-insensitive match on id, label, name, type, and description in Neo4j, exact label/name matches first. `type` filters by node type. `limit` 1..50, default 10.
-- `search_relations` — `{ query, relationType?, scope?, limit? }`. Semantic search over the relation vectors; each result also has its `source` and `target` node (`id`, `label`, `type`).
+- `search_context` — `{ query, includePending?, depth?, scope? }`. MindMesh's Ask retrieval without an answer prompt: the nodes that fit best by words and by meaning, expanded `depth` hops (0..4, default the server setting), formatted as context, plus the entry nodes with `matchedBy` and distance. The query has to stand on its own, because MindMesh does not see the conversation. `includePending` adds pending proposals as unverified knowledge.
+- `search_nodes` — `{ query, match?, type?, scope?, limit? }`. `match: "hybrid"` (default) searches by words and by meaning and merges both (see Search); `match: "text"` finds the query exactly as typed, also inside words, in id, label, name, type, and description (case-insensitive, exact label/name matches first). `type` filters by node type. `limit` 1..50, default 10.
+- `search_relations` — `{ query, relationType?, scope?, limit? }`. Search over the relations by words (names of both endpoints, relation type, information, description) and by meaning; each result also has its `source` and `target` node (`id`, `label`, `type`).
 - `get_node` — `{ node, includePending? }`. The node, `relationCount`, and its relations grouped as `outgoing` / `incoming` by relation type. `includePending` (default true) adds `pendingChanges`: pending proposals that would change the node or a relation using it.
 - `explore_graph` — `{ from, depth?, direction?, relationTypes?, nodeTypes?, scope?, limit? }`. Breadth-first walk from one node, 1..4 hops (default 1). `direction: "out"` follows relations the node starts (what it uses), `"in"` relations pointing at it (what uses it), `"both"` (default) all. Each node carries its hop `distance`; `truncated` is true when `limit` (default 100, max 500) cut the result.
 - `find_paths` — `{ from, to, maxDepth?, relationTypes?, limit? }`. Shortest paths in either direction, up to `maxDepth` relations (1..6, default 4); each path has a readable `summary` (`A -[uses]-> B <-[contains]- C`), its nodes, and its relations.
@@ -446,7 +465,7 @@ On Windows, if a client cannot start `npm`, use `npm.cmd` as the command. After 
 
 ### Pending proposals (read-only, unverified)
 
-- `search_proposals` — `{ query, limit? }`. Semantic search over pending proposals; short summaries (`ref`, author, source, counts, signals, reviewer notes, distance).
+- `search_proposals` — `{ query, limit? }`. Search over pending proposals by words (original input and records) and by meaning; short summaries (`ref`, author, source, counts, signals, reviewer notes, `matchedBy`, distance).
 - `list_proposals` — `{ signal?, operation?, author?, source?, scope?, limit? }`. The review queue, oldest first, with `total`. Filters (`signal`: `ambiguity` / `contradiction`; `operation`: `create` / `update` / `delete`; `author`; `source`; `scope`, matched against the proposal's ingest scope like a node scope) apply to every pending proposal before `limit` (default 20).
 - `get_proposal` — `{ ref }`. The proposal detail (input, pipe text, parsed `records`) and `changes`: one entry per record with `proposed` and `current` values (`current` is null for a new record, `proposed` is null for a delete) and its review signal.
 
@@ -482,7 +501,7 @@ Registered only when `mcp.allowReviewDecisions` is `true` in `config.json` (defa
 The tool descriptions, the `instructions` returned by the prompt tools, and the server instructions describe these; the user configures nothing.
 
 - Question: `search_context` first; then `search_nodes`, `get_node`, `explore_graph`, `find_paths`, or `query_cypher` when it misses something. Cite node and relation ids; keep pending knowledge separate.
-- Ingestion: ask the user for the scope if not given → `get_ingest_prompt` → check every entity in the text against `retrievedNodes` / `pendingNodes` and look up the missing ones (`search_nodes` text, then semantic; `get_node` to confirm) → extract, reusing exact names → `submit_ingest` → report the outcome and `ref`.
+- Ingestion: ask the user for the scope if not given → `get_ingest_prompt` → check every entity in the text against `retrievedNodes` / `pendingNodes` and look up the missing ones (`search_nodes` by name, then by a short description; `get_node` to confirm) → extract, reusing exact names → `submit_ingest` → report the outcome and `ref`.
 - Regeneration: `get_regenerate_prompt` → apply the notes, keeping unchanged records → `submit_regeneration` → report the `ref`.
 - Graph job: `get_job_prompt` → run `systemPrompt` and `prompt` → show the result; propose fixes through ingestion.
 - Review: `list_proposals` / `search_proposals` → `get_proposal` → `save_reviewer_notes`; approval by a person in the HITL UI, or with `approve_proposal` / `reject_proposal` when enabled and the user explicitly asks.
@@ -825,6 +844,8 @@ The trailing `metadata` field only carries HITL review signals (`AMBIGUITY:<reas
 
 For relationships, `sourceName`, `relation`, and `targetName` already express the core fact. `information` should contain only extra qualifiers such as conditions, timing, scope, state, or reason; leave it empty when it would merely repeat the relation. `description` is reserved for longer source-backed explanation. Node descriptions should add useful context or disambiguation, not restate the label/type.
 
+Other names the input uses for a node (an abbreviation, an old name, another team's word) go into its description as the last sentence, in one fixed form: `Also called: intake form, job request screen.` The search by words then finds the node by any of them. The prompt tells the model to keep the stored names when it rewrites a description, never to invent one, and not to create a second node for another name. There is no aliases field, and MindMesh does not check the sentence.
+
 `extractCustomGraph()` accepts raw, fenced, or demarcated custom graph records. When demarcators are present, text outside them is ignored; otherwise it falls back to parsing the full response. It ignores blank/header lines, captures schema suggestion records, and supports create/update/delete operation records. Unparseable text yields an empty graph rather than an error, so callers that overwrite data (HITL regeneration) check for zero records themselves.
 
 `normalizeGraphPayload()` then:
@@ -878,6 +899,8 @@ Relationship properties:
 - `createdAt`
 - `updatedAt`
 
+Nodes and relationships also carry two derived properties, `searchNames` and `searchText`, which only the full-text indexes read (see Search). They are written in the transaction that writes the record, computed from the record as stored, and are left out of every node and relation MindMesh returns, backups included.
+
 The `type` and `relation` properties carry the semantic type; Neo4j labels and relationship types are fixed (`KnowledgeNode`, `RELATES_TO`) so schema types can change without database migrations. The configured database is `graph.neo4j.database` (the default database is used when it is `neo4j`).
 
 ### Identity and uniqueness
@@ -886,7 +909,7 @@ MindMesh uses its own `id` property, never Neo4j's internal element id. The same
 
 - Node ids are `node:<name>`, derived from the snake_case name. New nodes of a type with a `namePrefix` must have names starting with it (see Graph Schema > Node name prefixes).
 - Relationship ids are `rel:<12-char-sha1>` of `sourceId:relation:targetId`.
-- Uniqueness is enforced by Neo4j constraints that the graph store creates once per process before its first write: `knowledge_node_id` (unique `KnowledgeNode.id`) and `relates_to_id` (unique `RELATES_TO.id`). Both are created on demand (`IF NOT EXISTS`), not by `npm run kg:test-db`. On a server older than 5.23 the first write fails with a clear version error.
+- Uniqueness is enforced by Neo4j constraints that the graph store creates once per process before its first write or search by words: `knowledge_node_id` (unique `KnowledgeNode.id`) and `relates_to_id` (unique `RELATES_TO.id`). Both are created on demand (`IF NOT EXISTS`), not by `npm run kg:test-db`. On a server older than 5.23 that first call fails with a clear version error.
 - The name of a node that already exists is permanent, because it is part of the id. The web/HITL update routes reject a different name and the UI shows the Name field read-only; the label can always be changed. Nodes that exist only in a pending proposal can still be renamed.
 - Editing a relation directly in the HITL workspace recomputes its id from the new source, relation, and target; if the id changes, the old relation and its vector are deleted. Relation updates submitted as proposals become a delete of the old relation plus a create of the new one.
 
@@ -902,7 +925,7 @@ A direct relation edit that changes the relation id (`upsertRelation(relation, {
 
 Graph deletes are supported by normalized `nodeDeletes` and `relationDeletes`. Direct node/relation CRUD helpers are used by the web and HITL review flows and keep vector documents synchronized through the server layer.
 
-`expandFromNodes(nodeIds, depth, options)` expands breadth-first from the entry nodes, one query per hop, so the cost follows the size of the neighbourhood rather than the number of paths. It returns every node within `depth` hops (with its hop `distance`) and every relation traversed. Depth is clamped to `0..8` and at most 2000 nodes are returned. `options` (used by `explore_graph`) set `direction`, `relationTypes`, `nodeTypes`, and `limit`. The default configured depth is `4`. The graph store also creates indexes on node `type` and relation `relation` with its constraints.
+`expandFromNodes(nodeIds, depth, options)` expands breadth-first from the entry nodes, one query per hop, so the cost follows the size of the neighbourhood rather than the number of paths. It returns every node within `depth` hops (with its hop `distance`) and every relation traversed. Depth is clamped to `0..8` and at most 2000 nodes are returned. `options` (used by `explore_graph`) set `direction`, `relationTypes`, `nodeTypes`, and `limit`. The default configured depth is `4`. The graph store also creates indexes on node `type` and relation `relation`, and the full-text indexes, with its constraints.
 
 `getGraphPreview(limit)` returns the newest capped full graph for the web UI. The default UI limit is `150`; the server clamps API limits to `1..500`. Relationships are included only when both endpoints are in the selected node set.
 
@@ -958,7 +981,28 @@ Node and relationship vectors share their ids with Neo4j and are derived from it
 
 When `embedding.provider` is `gemini`, the app sends document/query text to Gemini, stores explicit embeddings in Chroma, and queries with explicit query embeddings. This avoids Chroma's JavaScript default embedding function and its Hugging Face model download.
 
-The current RAG flow queries only `kg_nodes`; relationship vectors are indexed for future retrieval paths. The proposal index is queried separately when ingestion needs pending context or Ask opts into unverified knowledge.
+Ask and ingestion query only `kg_nodes`; `kg_relationships` serves MCP `search_relations`. The proposal index is queried separately when ingestion needs pending context or Ask opts into unverified knowledge.
+
+## Search
+
+Every search over approved nodes, approved relations and pending proposals runs two searches side by side and merges them:
+
+| | By words (BM25) | By meaning (vectors) |
+|---|---|---|
+| Nodes, relations | Neo4j full-text indexes `knowledge_node_text`, `relates_to_text` | Chroma `kg_nodes`, `kg_relationships` |
+| Pending proposals | SQLite FTS5 table `proposals_text` | Chroma `kg_proposals` |
+
+Each store has one fixed search job; no setting chooses between stores. The words are searched in the store that owns the text, in an index that changes in the same transaction as the data, so there is nothing to reindex. The search by words finds exact names, API and field names, error codes and `Also called:` names; the search by meaning finds what is described in other words. `GraphSearch` (`src/core/search/graphSearch.ts`) serves Ask, ingestion and the MCP tools; `ProposalStorage.search()` does the same for proposals. When one of the two searches fails, the request fails.
+
+**Words.** `src/shared/searchWords.ts` splits both the stored text and the query, so no store's own splitting decides what is found. A name is searched whole and in parts, in lower case: `AccountHelper` and `apex_account_helper` are both found by "account helper", and `Invoice__c.Status__c` by `Status__c`. Common English words are left out of a query unless it has no others. Nothing in a query is read as query syntax. Word endings are not handled: "duplicates" does not find "duplicate" by words.
+
+- A node's `searchNames` holds its label and name, its `searchText` the description. A relation's `searchNames` holds the names of both endpoints and the relation type, its `searchText` the information and description. A match in the names counts `search.nameWeight` times.
+- Records written before the full-text indexes existed get the two properties once, when the graph store creates its indexes.
+- A long query (Neo4j refuses more than 1,024 terms) is sent as several queries of 400 words in one Cypher call, and their scores are added up, which gives the same result as one query. A whole document can be searched.
+
+**Merge.** Reciprocal rank fusion (`src/core/search/rankFusion.ts`): a result scores `weight / (search.rrfK + rank)` in each list that has it, and the sums decide the order. Only ranks are used, because the scores of the two searches are not comparable. The first result of each search is always kept, so an exact name that only one search finds is not pushed out.
+
+The search by meaning reads only the start of a long text with the default embedding model (`docs/knownIssues.md`); the search by words reads all of it. The search box of the web UI does not use this search: it matches the typed text as it is (`GET /api/nodes/search`; the same match as MCP `search_nodes` with `match: "text"`).
 
 ## Proposal Storage
 
@@ -969,7 +1013,7 @@ HITL proposals live in the app data store (SQLite, `appData` in the config), one
 
 Approving or rejecting a proposal deletes its row. A change to a proposal (reviewer notes, a regeneration) is saved only while the proposal is still pending: the update and the check are one SQL statement. A change that arrives after the proposal was approved or rejected (another tab, an agent, or a regeneration that was still waiting for the model) fails with `PROPOSAL_NOT_PENDING` (409, "Proposal <id> is no longer pending, so the change was not saved. Refresh the list.") and does not bring the proposal back.
 
-`ProposalStorage` (`src/core/proposals/proposalStorage.ts`) is the only code that writes proposals (`test/writeGate.test.ts` enforces it). A create, update or delete writes the row first and then the proposal index. A proposal change always wins: when only the index step fails, the change is kept and the request still succeeds, with a warning on stderr that names `npm run kg:reindex-vectors`. A new or changed proposal also carries it as `hitlNote.indexWarning` in the web response (`warning` in MCP `submit_ingest`), so nobody resubmits and stores it twice; until the next reindex, that proposal is in the review lists but not found by meaning. An approve or reject whose index cleanup fails still succeeds. Only the admin wipe of the proposal index (**Delete graph vectors**) fails with `PROPOSAL_INDEX_SYNC_FAILED` (503) when Chroma refuses. Search by meaning (ingestion's pending context, Ask's unverified knowledge, MCP `search_proposals`) asks the index for four times `topK` ids and reads those proposals from the app data store. An index entry with no row behind it (left by a failed index delete, or from before the app data store) is skipped and deleted from the index. With a scope filter, search keeps proposals whose ingest scope matches it like a node scope (a dimension the proposal does not name matches). Lists are sorted by creation time across all pending proposals before the page is cut.
+`ProposalStorage` (`src/core/proposals/proposalStorage.ts`) is the only code that writes proposals (`test/writeGate.test.ts` enforces it). A create, update or delete writes the row first and then the proposal index. A proposal change always wins: when only the index step fails, the change is kept and the request still succeeds, with a warning on stderr that names `npm run kg:reindex-vectors`. A new or changed proposal also carries it as `hitlNote.indexWarning` in the web response (`warning` in MCP `submit_ingest`), so nobody resubmits and stores it twice; until the next reindex, that proposal is in the review lists and found by its words, but not by meaning. An approve or reject whose index cleanup fails still succeeds. Only the admin wipe of the proposal index (**Delete graph vectors**) fails with `PROPOSAL_INDEX_SYNC_FAILED` (503) when Chroma refuses. Search (ingestion's pending context, Ask's unverified knowledge, MCP `search_proposals`) looks by words in the app data store and by meaning in the index, merges both lists (see Search) and reads the proposals from the app data store. It asks each search for four times as many ids as it needs, because the scope filter and stale entries drop some. The words come from the original input and the records, kept in the FTS5 table `proposals_text`, which triggers update with the `proposals` table. An index entry with no row behind it (left by a failed index delete, or from before the app data store) is skipped and deleted from the index. With a scope filter, search keeps proposals whose ingest scope matches it like a node scope (a dimension the proposal does not name matches). Lists are sorted by creation time across all pending proposals before the page is cut.
 
 Proposals that were stored in Chroma before the app data store existed are not moved; they disappear from the lists.
 
@@ -979,9 +1023,9 @@ HITL note ids look like `hitl:<base36-time>:<12 hex>`. The HITL UI also shows a 
 
 `HitlService.ingestText({ text, source, userName, scope })` runs `IngestionService.ingestText()`, which performs retrieval-augmented extraction and then hands the prepared payload to `HitlService.submit()`:
 
-1. Query Chroma node collection with `ingestion.contextTopK`. The ingest scope does not filter retrieval (see Scope).
+1. Search the approved nodes with the whole text, by words and by meaning (see Search), and keep `ingestion.contextTopK`. The ingest scope does not filter retrieval (see Scope).
 2. Expand Neo4j graph from returned node IDs with `ingestion.contextDepth`.
-3. Search pending HITL proposals (proposal index, then the app data store) and parse their proposed mutations as unverified pending context.
+3. Search pending HITL proposals the same way (`ingestion.contextProposalTopK`), add the `ingestion.contextRecentProposals` newest ones, and parse their proposed mutations as unverified pending context.
 4. Format approved graph and pending HITL context as human-readable node/fact lists while preserving exact `node:*` IDs.
 5. Render the extraction prompt template with schema, existing graph context, the ingest scope, and new user input.
 6. Ask the selected LLM to extract graph records from the new input while using existing/pending context for identity resolution only.
@@ -1002,7 +1046,7 @@ Behavior:
 3. The response must contain at least one record. The parser returns an empty graph for unparseable text, so an empty result is rejected and the proposal is left unchanged.
 4. The proposal is overwritten (no history), counts are recomputed, the notes are saved, and the regeneration fields are set. The original submitter and creation time are kept, and the proposal stays pending for approval.
 
-If ingestion context config is omitted, `contextTopK` and `contextDepth` fall back to the configured RAG `topK` and `depth`. `contextDepth: 1` is recommended to keep extraction grounded and avoid context noise.
+If ingestion context config is omitted, `contextTopK` and `contextDepth` fall back to the configured RAG `topK` and `depth` (the other context numbers have their own defaults, see Configuration). `contextDepth: 1` is recommended to keep extraction grounded and avoid context noise.
 
 ## RAG Flow
 
@@ -1010,17 +1054,17 @@ If ingestion context config is omitted, `contextTopK` and `contextDepth` fall ba
 
 1. Normalize optional browser-session memory messages.
 2. Build a retrieval query from the current question plus recent memory. There is no LLM query rewriting (it would need an extra LLM call, which the MCP path cannot make).
-3. Query Chroma node collection with `topK` from config.
+3. Search the approved nodes by words and by meaning (see Search) and keep `rag.topK`.
 4. Use returned node IDs as entry points.
 5. Expand Neo4j graph from those entry points to configured `depth`.
-6. Optionally retrieve pending HITL proposals as unverified knowledge.
+6. Optionally search pending HITL proposals (`rag.proposalTopK`) as unverified knowledge.
 7. Format graph context as compact node and relation lists.
 8. Ask the selected LLM to answer using verified graph context, with chat memory only for follow-up reference resolution.
 
 The result object includes:
 
 - `answer`
-- `entryNodes`
+- `entryNodes` (`id`, `metadata`, `distance`, `matchedBy`)
 - `graph`
 - `context`
 - `depth`
@@ -1124,9 +1168,9 @@ Core builds the extraction and answer requests, logs the raw response, and parse
 
 Stores implement the interfaces in `src/core/contracts/stores.ts`, which list every method with its parameters:
 
-- `GraphStore`: the graph, the source of truth (Neo4j): writes through `applyGraph()` and the single-record upserts and deletes, reads, expansion, maintenance (`deleteAllKnowledge()`, `restoreGraph()`, `listIds()`, `getDatabaseInfo()`), `close()`.
-- `SearchStore` (also exported as `VectorStore`): derived search indexes, all rebuildable (Chroma). The node and relation index, derived from the graph: `upsertGraphIndex()`, `queryNodes()`, the deletes, `listIndexIds()` (admin consistency check), `clearGraphIndex()` (`kg:reindex-vectors`). The proposal index, derived from the app data store: `upsertProposalIndex()`, `deleteProposalIndex()`, `queryProposalIndex(query, topK)` (ids and distances only), `clearProposalIndex()`.
-- `AppDataStore` (`src/core/contracts/appData.ts`): the app's own data, the source of truth for it (SQLite): `proposals` (`create()`, which fails on an existing id; `createMany()`, all or none; `update()`, which changes only a pending proposal and returns whether it did; `get()`, `getMany()` in the order of the ids, `list({ status, limit, offset, order })` sorted by `createdAt` then id before the page is cut (`limit` 0 returns all), `delete()`, `clear()`), `verifyConnectivity()`, `close()`. Later areas (users, spaces) become further members next to `proposals`.
+- `GraphStore`: the graph, the source of truth (Neo4j): writes through `applyGraph()` and the single-record upserts and deletes, reads, expansion, the search by words `textSearchNodes()` / `textSearchRelations()` (required; words in, records best first, type and scope filters applied before the limit), maintenance (`deleteAllKnowledge()`, `restoreGraph()`, `listIds()`, `getDatabaseInfo()`), `close()`.
+- `SearchStore` (also exported as `VectorStore`): derived search indexes, all rebuildable (Chroma). The node and relation index, derived from the graph: `upsertGraphIndex()`, `queryNodes()`, `queryRelations()`, the deletes, `listIndexIds()` (admin consistency check), `clearGraphIndex()` (`kg:reindex-vectors`). The proposal index, derived from the app data store: `upsertProposalIndex()`, `deleteProposalIndex()`, `queryProposalIndex(query, topK)` (ids and distances only), `clearProposalIndex()`.
+- `AppDataStore` (`src/core/contracts/appData.ts`): the app's own data, the source of truth for it (SQLite): `proposals` (`create()`, which fails on an existing id; `createMany()`, all or none; `update()`, which changes only a pending proposal and returns whether it did; `get()`, `getMany()` in the order of the ids, `list({ status, limit, offset, order })` sorted by `createdAt` then id before the page is cut (`limit` 0 returns all), `textSearch(words, limit)` (required; ids of pending proposals, best first), `delete()`, `clear()`), `verifyConnectivity()`, `close()`. Later areas (users, spaces) become further members next to `proposals`.
 
 Optional features. A store declares the ones it supports in its `capabilities` property; a feature counts only when it is declared and its methods exist (`src/core/capabilities.ts`). The services expose the result as `capabilities`, and the admin overview (`GET /api/admin/overview`) reports it.
 
@@ -1134,10 +1178,9 @@ Optional features. A store declares the ones it supports in its `capabilities` p
 |---|---|---|
 | `cypher` | graph store: `runReadOnlyQuery(cypher, params, { limit, timeoutMs })`, which enforces read-only itself | no MCP `query_cypher`; the admin Cypher console is hidden and `POST /api/admin/query/cypher` answers 501 |
 | `paths` | graph store: `findPaths(fromId, toId, { maxDepth, relationTypes, limit })` | no MCP `find_paths` |
-| `relationSearch` | search store: `queryRelations(query, topK, { relation, scope })` | no MCP `search_relations` |
 | `vectorInspection` | search store: `listCollectionsWithCounts()`, `queryCollections(names, query, topK)` | the admin overview shows no collections, the admin vector match is hidden and `POST /api/admin/query/vector` answers 501 |
 
-Neo4j declares `cypher` and `paths`; Chroma declares `relationSearch` and `vectorInspection`. The MCP server instructions name only the tools that are registered. The connection checks (`kg:test-db`) also call each store's `smokeTest()`, outside the contracts.
+Neo4j declares `cypher` and `paths`; Chroma declares `vectorInspection`. The MCP server instructions name only the tools that are registered. The connection checks (`kg:test-db`) also call each store's `smokeTest()`, outside the contracts.
 
 The Neo4j store also enforces id uniqueness itself (`ensureConstraints()`, called before writes); another graph store must guarantee unique node and relation ids in its own way.
 
@@ -1148,6 +1191,6 @@ To add a provider, create the adapter and update the relevant `providerFactory.t
 - This is a POC, not a hardened service. Only the app data store has schema migrations (Neo4j and Chroma need none), and there is no delete/update reconciliation for removed facts. `npm test` covers the web API, MCP tools and services over in-memory stores; the database and LLM smoke tests need the real services. Known limitations accepted for now are listed in `docs/knownIssues.md`.
 - `config.json` may contain local placeholders or local secrets. Inspect `config.example.json` for shape, and keep real replacement values in local-only `config.replacements.json` or another private source.
 - Prompt behavior is part of the application contract. Update prompt files and README together when changing extraction or answer semantics.
-- Chroma retrieval depends on its configured embedding implementation. If you switch embedding providers or dimensions, run `npm run kg:reindex-vectors` to rebuild the node and relation collections and the proposal index. With different dimensions, delete the collections first (`npm run kg:clear-chroma -- --yes`); the proposals stay in the app data store.
+- The search by meaning depends on the configured embedding implementation. If you switch embedding providers or dimensions, run `npm run kg:reindex-vectors` to rebuild the node and relation collections and the proposal index. With different dimensions, delete the collections first (`npm run kg:clear-chroma -- --yes`); the proposals stay in the app data store.
 - Neo4j relationship type is always `RELATES_TO`; the semantic relation is stored in the `relation` property.
 - The fallback ingestion text in `src/apps/cli/ingest.ts` is intentionally large and domain-specific. It is sample data, not a schema definition.

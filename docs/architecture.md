@@ -27,6 +27,7 @@ How the code under `src/` is layered and which files import which. For what each
         │      │  proposals/ HitlService     ingestion/ IngestionService   rag/ HybridRagService │
         │      │  graph/ GraphReadService, GraphWriteService (the only path for graph writes)   │
         │      │  proposals/ ProposalStorage (the only path for proposal reads and writes)      │
+        │      │  search/ GraphSearch (search by words + by meaning over the graph)              │
         │      │  schema/  prompts/  admin/  jobs/  logging/  config.ts                         │
         │      │  never imports an adapter: it calls the stores and the LLM it was given        │
         │      │  reads local files: config.json, schema/graphSchema.json, prompts/*.md         │
@@ -41,8 +42,8 @@ How the code under `src/` is layered and which files import which. For what each
 │  sqlite/      app data store      ──►  SQLite       (HITL proposals; later the lite store) │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 
-src/shared  "small generic tools": toSnakeCase(), previewText(), writeFileAtomic(), isMainModule(), importOptional(),
-            httpError().
+src/shared  "small generic tools": toSnakeCase(), previewText(), searchWords(), writeFileAtomic(), isMainModule(),
+            importOptional(), httpError().
             Every layer, including the browser bundle, may import it; it imports nothing from the project.
 ```
 
@@ -141,6 +142,11 @@ flowchart TB
       ragSvc["hybridRagService.ts"]
       graphCtx["graphContext.ts"]
     end
+    subgraph SEARCH["search/"]
+      graphSearch["graphSearch.ts"]
+      rankFusion["rankFusion.ts"]
+      searchSet["searchSettings.ts"]
+    end
     subgraph GRAPH["graph/"]
       readSvc["graphReadService.ts"]
       writeSvc["graphWriteService.ts"]
@@ -200,6 +206,7 @@ flowchart TB
   %% ---------- shared ----------
   subgraph SHARED["src/shared — generic helpers"]
     sharedText["text.ts"]
+    sharedWords["searchWords.ts"]
     sharedFiles["files.ts"]
     sharedProc["process.ts"]
     sharedMods["modules.ts"]
@@ -316,6 +323,7 @@ flowchart TB
   mindmesh --> chrFactory
   mindmesh --> sqlFactory
   mindmesh --> propStore
+  mindmesh --> graphSearch
   mindmesh --> llmFactory
 
   %% core internals
@@ -334,6 +342,9 @@ flowchart TB
   hitl -->|types| propStore
   propStore --> propDoc
   propStore -.-> scope
+  propStore --> rankFusion
+  propStore --> searchSet
+  propStore --> sharedWords
   views -.-> scope
   preview --> identity
   preview -.-> scope
@@ -373,6 +384,14 @@ flowchart TB
   readSvc -.-> schema
   readSvc --> caps
   readSvc -.-> scope
+  readSvc -->|types| graphSearch
+  ragSvc -->|types| graphSearch
+  ingSvc -->|types| graphSearch
+  graphSearch --> rankFusion
+  graphSearch --> searchSet
+  graphSearch --> sharedWords
+  graphSearch -.-> contractTypes
+  searchSet -.-> contractTypes
   writeSvc --> resolution
   adminSvc --> config
   adminSvc --> sharedHttp
@@ -401,6 +420,7 @@ flowchart TB
   neoStore -.->|domain helper| scope
   neoStore --> neoRecords
   neoRecords -.-> scope
+  neoRecords --> sharedWords
   neoStore ==> neo4jDb
   neoStore --> sharedHttp
   chrFactory -->|"import()"| chrStore
@@ -436,4 +456,5 @@ Notes on the graph:
 - `graphReadService.ts` and `graphSchema.ts` imported `graphPayload.ts` only for `toSnakeCase()`; since it moved to `shared/text.ts`, the record parser is used only by ingestion, proposals and the LLM adapters.
 - `ingestion/recordSyntax.ts` (the pipe text) imports only the record types from `graphPayload.ts` (normalization), so normalization never depends on the text format. `graph/graphIdentity.ts` is the one place relation ids and node names are derived. `ingestion/propertyConstraints.ts` is used only by tests so far (README Constraint Validation).
 - `proposals/proposalStorage.ts` is the only core file that holds the app data store; `HitlService`, `IngestionService` and `HybridRagService` receive it from the composition root (type imports only). `sqlite/` uses Node's built-in `node:sqlite`, so its factory needs no optional package.
+- `search/graphSearch.ts` holds the graph and vector stores for searching; Ask, ingestion and `GraphReadService` receive it from the composition root (type imports only). `shared/searchWords.ts` is shared because both sides use it: core splits the query, the Neo4j adapter splits what it indexes.
 - `ingestion/reviewSignals.ts` imports nothing from the project; `jobs/kgJobsService.ts` imports `llm/llmRequests.ts`, `prompts/promptRegistry.ts` (`buildJobSystemPrompt`), the schema and the scope helpers.
