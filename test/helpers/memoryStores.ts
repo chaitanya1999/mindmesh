@@ -6,8 +6,9 @@ import type { ChromaConfig } from "../../src/core/contracts/config.ts";
 import type { GraphNode, GraphPayload, GraphRelation, GraphSlice, StoredGraph } from "../../src/core/contracts/records.ts";
 import { matchesScope, mergeScope, parseScope } from "../../src/core/contracts/scope.ts";
 import type { ScopeInput, ScopeKind } from "../../src/core/contracts/scope.ts";
-import type { DatabaseInfo, ExpandOptions, ExpandedGraph, GraphStore, GraphStoreCapabilities, PathOptions, QueryRows, ReadOnlyQueryOptions, TypeCount } from "../../src/core/contracts/stores.ts";
+import type { DatabaseInfo, ExpandOptions, ExpandedGraph, GraphStore, GraphStoreCapabilities, PathOptions, QueryRows, ReadOnlyQueryOptions, TextSearchOptions, TypeCount } from "../../src/core/contracts/stores.ts";
 import { ChromaVectorStore } from "../../src/adapters/chroma/chromaVectorStore.ts";
+import { searchTokens } from "../../src/shared/searchWords.ts";
 
 function httpError(message: string, status: number): Error & { status: number } {
 	return Object.assign(new Error(message), { status });
@@ -243,6 +244,35 @@ export class MemoryGraphStore implements GraphStore {
 			.filter((node) => (!type || node.type === type) && inScope(node, scope))
 			.filter((node) => [node.id, node.label, node.name, node.type, node.description].some((value) => String(value ?? "").toLowerCase().includes(text)))
 			.slice(0, limit));
+	}
+
+	// Full-text search without BM25's word weights: records with any of the words, those with the most first; a name
+	// match counts `nameWeight` times.
+	textMatches<Item>(items: Item[], words: string[], limit: number, nameWeight: number, fields: (item: Item) => { names: unknown[]; text: unknown[] }): Item[] {
+		return clone(items
+			.map((item) => {
+				const { names, text } = fields(item);
+				const nameTokens = new Set(searchTokens(names.join(" ")));
+				const textTokens = new Set(searchTokens(text.join(" ")));
+				return { item, score: words.reduce((sum, word) => sum + (nameTokens.has(word) ? nameWeight : 0) + (textTokens.has(word) ? 1 : 0), 0) };
+			})
+			.filter(({ score }) => score > 0)
+			.sort((left, right) => right.score - left.score)
+			.slice(0, limit)
+			.map(({ item }) => item));
+	}
+
+	async textSearchNodes(words: string[], limit: number, { type = "", scope = "", nameWeight = 1 }: TextSearchOptions & { type?: string } = {}): Promise<GraphNode[]> {
+		const nodes = [...this.nodes.values()].filter((node) => (!type || node.type === type) && inScope(node, scope));
+		return this.textMatches(nodes, words, limit, nameWeight, (node) => ({ names: [node.name, node.label], text: [node.description] }));
+	}
+
+	async textSearchRelations(words: string[], limit: number, { relation = "", scope = "", nameWeight = 1 }: TextSearchOptions & { relation?: string } = {}): Promise<GraphRelation[]> {
+		const relations = [...this.relations.values()].filter((item) => (!relation || item.relation === relation) && inScope(item, scope, "relation"));
+		return this.textMatches(relations, words, limit, nameWeight, (item) => ({
+			names: [item.sourceId, item.relation, item.targetId].map((value) => value.replace(/^node:/, "")),
+			text: [item.information, item.description],
+		}));
 	}
 
 	async deleteAllKnowledge(): Promise<{ deletedNodes: number; deletedRelations: number }> {

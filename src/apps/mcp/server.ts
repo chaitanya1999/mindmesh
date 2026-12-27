@@ -27,7 +27,8 @@ import { registerProposalTools, registerReviewDecisionTools } from "./tools/prop
 export function createMcpServer(services: MindMesh): McpServer {
 	// There is no LLM provider: the calling agent performs all reasoning, and these services are used only
 	// for retrieval, normalization, and persistence.
-	const { config, graphStore, vectorStore, hitlService } = services;
+	const { config, graphStore, vectorStore, hitlService, graphSearch } = services;
+	const search = graphSearch.settings;
 	const allowReviewDecisions = config.mcp?.allowReviewDecisions === true;
 	// Tools for optional store features are registered only when the configured stores support them.
 	const capabilities = services.capabilities ?? storeCapabilities(graphStore, vectorStore);
@@ -44,11 +45,11 @@ export function createMcpServer(services: MindMesh): McpServer {
 				tools: {},
 				resources: {},
 			},
-			instructions: serverInstructions({ capabilities, scopes, allowReviewDecisions }),
+			instructions: serverInstructions({ capabilities, scopes, search, allowReviewDecisions }),
 		},
 	);
 
-	const context: ToolContext = { services, capabilities, scopes, ...toolRegistrar(server) };
+	const context: ToolContext = { services, search, capabilities, scopes, ...toolRegistrar(server) };
 	registerGraphTools(context);
 	registerProposalTools(context);
 	registerIngestTools(context);

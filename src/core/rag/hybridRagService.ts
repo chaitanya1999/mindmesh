@@ -4,9 +4,10 @@ import type { LoggingConfig } from "../contracts/config.ts";
 import type { DebugLogger, LlmProvider } from "../contracts/providers.ts";
 import type { GraphNode, GraphRelation, ProposalHit } from "../contracts/records.ts";
 import type { ScopeInput } from "../contracts/scope.ts";
-import type { GraphStore, IndexHit, VectorStore } from "../contracts/stores.ts";
+import type { GraphStore } from "../contracts/stores.ts";
+import type { GraphHit, GraphSearch } from "../search/graphSearch.ts";
 import type { Prompts } from "../prompts/promptRegistry.ts";
-import { createDebugLogger } from "../logging/debugLogger.ts";
+import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.ts";
 import { loadGraphSchema } from "../schema/graphSchema.ts";
 import { normalizeScopeFilter } from "../contracts/scope.ts";
 import { buildAnswerSystemPrompt } from "../prompts/promptRegistry.ts";
@@ -25,7 +26,7 @@ export interface RetrievedContext {
 	query: string;
 	retrievalQuery: string;
 	memoryMessages: MemoryMessage[];
-	entryNodes: IndexHit[];
+	entryNodes: GraphHit[];
 	graph: RetrievedGraph;
 	context: string;
 	unverifiedNotes: ProposalHit[];
@@ -36,7 +37,7 @@ export interface RetrievedContext {
 
 export interface AskAnswer {
 	answer: string;
-	entryNodes: IndexHit[];
+	entryNodes: GraphHit[];
 	graph: RetrievedGraph;
 	context: string;
 	depth: number;
@@ -50,13 +51,10 @@ function formatConversationHistory(messages: MemoryMessage[]): string {
 	.join("\n");
 }
 
-function buildRetrievalQuery({ query, memoryMessages }: { query: string; memoryMessages: MemoryMessage[] }): string {
-	if (!memoryMessages.length) {
-		return query;
-	}
-	
-	const conversation = formatConversationHistory(memoryMessages.slice(-6));
-	return `Conversation so far:\n${conversation}\n\nCurrent question:\n${query}`;
+// The search text for nodes and proposals: the question, after the last chat messages when there are any. Without
+// "User:" and other labels, which would be searched as words.
+function buildRetrievalQuery(query: string, memoryMessages: MemoryMessage[]): string {
+	return [...memoryMessages.slice(-6).map((message) => message.content), query].join("\n");
 }
 
 function normalizeMemoryMessages(messages: unknown, { maxMessages = 12, maxMessageChars = 2000 }: { maxMessages?: number; maxMessageChars?: number } = {}): MemoryMessage[] {
@@ -127,38 +125,14 @@ function buildAnswerPrompt({ context, conversation, query, unverifiedContext = "
 	].filter(Boolean).join("\n\n");
 }
 
-function logAsk(debugLogger: DebugLogger, message: string): void {
-	console.log(message);
-	debugLogger.log(message);
-}
-
-function errorDetails(error: unknown): Record<string, unknown> {
-	if (error instanceof Error) {
-		const { status, code } = error as Error & { status?: unknown; code?: unknown };
-		return {
-			name: error.name,
-			message: error.message,
-			stack: error.stack,
-			status,
-			code,
-			cause: error.cause ? errorDetails(error.cause) : undefined,
-		};
-	}
-	
-	return {
-		name: typeof error,
-		message: String(error),
-		value: error,
-	};
-}
-
 export class HybridRagService {
 	llmProvider: LlmProvider | null;
 	graphStore: GraphStore;
-	vectorStore: VectorStore;
+	graphSearch: GraphSearch;
 	proposals: ProposalStorage;
 	prompts: Prompts;
 	topK: number;
+	proposalTopK: number;
 	depth: number;
 	logging: LoggingConfig | null;
 	memoryEnabled: boolean;
@@ -169,10 +143,11 @@ export class HybridRagService {
 	constructor({
 		llmProvider,
 		graphStore,
-		vectorStore,
+		graphSearch,
 		proposals,
 		prompts,
 		topK = 5,
+		proposalTopK = 5,
 		depth = 1,
 		logging = null,
 		memoryEnabled = true,
@@ -181,10 +156,11 @@ export class HybridRagService {
 	}: {
 		llmProvider: LlmProvider | null;
 		graphStore: GraphStore;
-		vectorStore: VectorStore;
+		graphSearch: GraphSearch;
 		proposals: ProposalStorage;
 		prompts: Prompts;
 		topK?: number;
+		proposalTopK?: number;
 		depth?: number;
 		logging?: LoggingConfig | null;
 		memoryEnabled?: boolean;
@@ -193,10 +169,11 @@ export class HybridRagService {
 	}) {
 		this.llmProvider = llmProvider;
 		this.graphStore = graphStore;
-		this.vectorStore = vectorStore;
+		this.graphSearch = graphSearch;
 		this.proposals = proposals;
 		this.prompts = prompts;
 		this.topK = topK;
+		this.proposalTopK = proposalTopK;
 		this.depth = depth;
 		this.logging = logging;
 		this.memoryEnabled = memoryEnabled;
@@ -204,208 +181,128 @@ export class HybridRagService {
 		this.memoryMaxMessageChars = memoryMaxMessageChars;
 	}
 
-	// Retrieval uses the question plus recent chat memory directly; there is no LLM query rewriting.
-	async buildStandaloneRetrievalQuery({ query, conversation, memoryMessages, debugLogger }: { query: string; conversation: string; memoryMessages: MemoryMessage[]; debugLogger: DebugLogger }): Promise<string> {
-		const retrievalQuery = buildRetrievalQuery({ query, memoryMessages });
-		if (conversation && retrievalQuery !== query) {
-			logAsk(debugLogger, "[ask] Using current chat session context directly for retrieval.");
-		}
-		return retrievalQuery;
-	}
-	
 	// A scope filter value from a request ("" for none); unknown values are a 400 error.
 	scopeFilter(scope: ScopeInput): string {
 		return normalizeScopeFilter(scope, loadGraphSchema({ schema: this.prompts.graphSchema }));
 	}
 
-	// `depth` overrides the configured expansion depth for this call (clamped to 0..4). `scope` leaves out
-	// nodes, relations, and proposals scoped only to other values.
+	// The retrieval of Ask, without the LLM: the formatted context and the data behind it. External agents (the
+	// MCP server) call it directly and do their own reasoning; answer() passes its `debugLogger`, and only then
+	// are the steps logged. `depth` overrides the configured expansion depth for this call (clamped to 0..4).
+	// `scope` leaves out nodes, relations, and proposals scoped only to other values.
 	async retrieveContext({
 		query,
 		memoryMessages: incomingMemoryMessages = [],
 		includeUnverifiedKnowledge = false,
 		depth: requestedDepth,
 		scope: requestedScope = "",
-	}: { query: string; memoryMessages?: unknown; includeUnverifiedKnowledge?: boolean; depth?: number; scope?: ScopeInput }): Promise<RetrievedContext> {
+		debugLogger = null,
+	}: { query: string; memoryMessages?: unknown; includeUnverifiedKnowledge?: boolean; depth?: number; scope?: ScopeInput; debugLogger?: DebugLogger | null }): Promise<RetrievedContext> {
+		const log = (message: string): void => {
+			if (debugLogger) {
+				logStep(debugLogger, `[ask] ${message}`);
+			}
+		};
 		const scope = this.scopeFilter(requestedScope);
 		const depth = requestedDepth === undefined ? this.depth : Math.max(0, Math.min(Number(requestedDepth) || 0, 4));
-		// Retrieval-only variant of answer(): returns the formatted context plus
-		// the metadata needed for it, without invoking any LLM. This is used by
-		// external agents (e.g. the MCP server) that perform their own reasoning.
 		const memoryMessages = this.memoryEnabled
-		? normalizeMemoryMessages(incomingMemoryMessages, {
-			maxMessages: this.memoryMaxMessages,
-			maxMessageChars: this.memoryMaxMessageChars,
-		})
-		: [];
-		const retrievalQuery = await this.buildStandaloneRetrievalQuery({
-			query,
-			conversation: formatConversationHistory(memoryMessages),
-			memoryMessages,
-			debugLogger: createDebugLogger({ ...this.logging, name: "ask" }),
-		});
-		
-		const entryNodes = await this.vectorStore.queryNodes(retrievalQuery, this.topK, { scope });
+			? normalizeMemoryMessages(incomingMemoryMessages, { maxMessages: this.memoryMaxMessages, maxMessageChars: this.memoryMaxMessageChars })
+			: [];
+		const retrievalQuery = buildRetrievalQuery(query, memoryMessages);
+		log(`Loaded ${memoryMessages.length} browser session message(s).`);
+		log(`Retrieval settings: topK=${this.topK}, proposalTopK=${this.proposalTopK}, depth=${depth}, scope=${scope || "none"}`);
+		if (retrievalQuery !== query) {
+			debugLogger?.section("Retrieval Query", retrievalQuery);
+		}
+
+		log("Searching for entry nodes...");
+		const entryNodes = await this.graphSearch.searchNodes(retrievalQuery, this.topK, { scope });
 		const nodeIds = [...new Set(entryNodes.map((node) => node.id).filter(Boolean))];
-		
+		debugLogger?.json("Entry Nodes", entryNodes);
+		log(`Search returned ${entryNodes.length} entry node(s).`);
+
 		let unverifiedNotes: ProposalHit[] = [];
 		if (includeUnverifiedKnowledge) {
-			unverifiedNotes = await this.proposals.search(retrievalQuery, this.topK, { scope });
+			log("Querying pending HITL notes for unverified knowledge...");
+			unverifiedNotes = await this.proposals.search(retrievalQuery, this.proposalTopK, { scope });
+			debugLogger?.json("Unverified HITL Notes", unverifiedNotes);
+			log(`Unverified knowledge search returned ${unverifiedNotes.length} pending note(s).`);
 		}
-		
+
+		log(nodeIds.length > 0
+			? `Expanding graph from entry nodes: ${nodeIds.join(", ")}`
+			: "No entry nodes found; using empty graph context.");
 		const graph: RetrievedGraph = nodeIds.length > 0
-		? await this.graphStore.expandFromNodes(nodeIds, depth, { scope })
-		: { nodes: [], relations: [] };
-		
-		return {
-			query,
-			retrievalQuery,
-			memoryMessages,
-			entryNodes,
-			graph,
-			context: formatGraphContext(graph, this.prompts),
-			unverifiedNotes,
-			unverifiedContext: formatUnverifiedKnowledgeContext(unverifiedNotes),
-			depth,
-			scope,
-		};
+			? await this.graphStore.expandFromNodes(nodeIds, depth, { scope })
+			: { nodes: [], relations: [] };
+		log(`Expanded graph contains ${graph.nodes.length} node(s) and ${graph.relations.length} relation(s).`);
+
+		const context = formatGraphContext(graph, this.prompts);
+		const unverifiedContext = formatUnverifiedKnowledgeContext(unverifiedNotes);
+		debugLogger?.section("Graph Context", context);
+		if (unverifiedContext) {
+			debugLogger?.section("Unverified Knowledge Context", unverifiedContext);
+		}
+
+		return { query, retrievalQuery, memoryMessages, entryNodes, graph, context, unverifiedNotes, unverifiedContext, depth, scope };
 	}
-	
+
 	async answer({
 		query,
 		source,
 		sessionId,
-		memoryMessages: incomingMemoryMessages = [],
+		memoryMessages = [],
 		includeUnverifiedKnowledge = false,
 		scope: requestedScope = "",
 	}: { query: string; source?: string; sessionId?: string; memoryMessages?: unknown; includeUnverifiedKnowledge?: boolean; scope?: ScopeInput }): Promise<AskAnswer> {
 		const startedAt = Date.now();
 		const scope = this.scopeFilter(requestedScope);
-		const debugLogger = createDebugLogger({
-			...this.logging,
-			name: "ask",
-		});
-		
+		const debugLogger = createDebugLogger({ ...this.logging, name: "ask" });
+		const log = (message: string): void => logStep(debugLogger, `[ask] ${message}`);
+
 		try {
-			const memoryMessages = this.memoryEnabled
-			? normalizeMemoryMessages(incomingMemoryMessages, {
-				maxMessages: this.memoryMaxMessages,
-				maxMessageChars: this.memoryMaxMessageChars,
-			})
-			: [];
-			const conversation = formatConversationHistory(memoryMessages);
-			
-			logAsk(debugLogger, `[ask] Started answer flow${source ? ` from ${source}` : ""}.`);
-			logAsk(debugLogger, `[ask] Query: ${previewText(query, 180)}`);
+			log(`Started answer flow${source ? ` from ${source}` : ""}.`);
+			log(`Query: ${previewText(query, 180)}`);
 			if (sessionId) {
-				logAsk(debugLogger, `[ask] Session: ${sessionId}`);
+				log(`Session: ${sessionId}`);
 			}
-			logAsk(debugLogger, `[ask] Loaded ${memoryMessages.length} browser session message(s).`);
-			logAsk(debugLogger, `[ask] Retrieval settings: topK=${this.topK}, depth=${this.depth}, scope=${scope || "none"}`);
-			
-			debugLogger.section("Runtime", {
-				source,
-				sessionId,
-				topK: this.topK,
-				depth: this.depth,
-				memoryMessages: memoryMessages.length,
-				includeUnverifiedKnowledge,
-				scope,
-			});
+			debugLogger.section("Runtime", { source, sessionId, topK: this.topK, proposalTopK: this.proposalTopK, depth: this.depth, includeUnverifiedKnowledge, scope });
 			debugLogger.section("User Query", query);
-			if (conversation) {
-				debugLogger.section("Current Chat Session Context", conversation);
-			}
-			
-			const retrievalQuery = await this.buildStandaloneRetrievalQuery({
+
+			const retrieved = await this.retrieveContext({ query, memoryMessages, includeUnverifiedKnowledge, scope, debugLogger });
+			const answerPrompt = buildAnswerPrompt({
+				context: retrieved.context,
+				conversation: formatConversationHistory(retrieved.memoryMessages),
 				query,
-				conversation,
-				memoryMessages,
+				unverifiedContext: retrieved.unverifiedContext,
+			});
+			debugLogger.section("Rendered Answer Prompt", answerPrompt);
+
+			if (!this.llmProvider) {
+				throw Object.assign(new Error("Ask needs an LLM provider; none is configured."), { status: 501, expose: true });
+			}
+			log("Sending answer prompt to LLM...");
+			const answer = await generateAnswer(this.llmProvider, {
+				systemPrompt: this.prompts.answerSystemTemplate
+					? buildAnswerSystemPrompt(this.prompts.answerSystemTemplate, loadGraphSchema({ schema: this.prompts.graphSchema }))
+					: this.prompts.answerSystem,
+				context: retrieved.context,
+				query,
+				prompt: answerPrompt,
 				debugLogger,
 			});
-			if (retrievalQuery !== query) {
-				debugLogger.section("Retrieval Query", retrievalQuery);
-			}
-			
-			logAsk(debugLogger, "[ask] Querying vector store for entry nodes...");
-			const entryNodes = await this.vectorStore.queryNodes(retrievalQuery, this.topK, { scope });
-			const nodeIds = [...new Set(entryNodes.map((node) => node.id).filter(Boolean))];
-			debugLogger.json("Vector Entry Nodes", entryNodes);
-			logAsk(debugLogger, `[ask] Vector search returned ${entryNodes.length} result(s), ${nodeIds.length} unique node id(s).`);
-			
-			let unverifiedNotes: ProposalHit[] = [];
-			if (includeUnverifiedKnowledge) {
-				logAsk(debugLogger, "[ask] Querying pending HITL notes for unverified knowledge...");
-				unverifiedNotes = await this.proposals.search(retrievalQuery, this.topK, { scope });
-				debugLogger.json("Unverified HITL Notes", unverifiedNotes);
-				logAsk(debugLogger, `[ask] Unverified knowledge search returned ${unverifiedNotes.length} pending note(s).`);
-			}
-			
-			logAsk(debugLogger, nodeIds.length > 0
-				? `[ask] Expanding graph from entry nodes: ${nodeIds.join(", ")}`
-				: "[ask] No vector entry nodes found; using empty graph context.");
-				const graph: RetrievedGraph = nodeIds.length > 0
-				? await this.graphStore.expandFromNodes(nodeIds, this.depth, { scope })
-				: { nodes: [], relations: [] };
-				debugLogger.json("Expanded Graph Summary", {
-					entryNodeIds: nodeIds,
-					nodes: graph.nodes.length,
-					relations: graph.relations.length,
-				});
-				logAsk(debugLogger, `[ask] Expanded graph contains ${graph.nodes.length} node(s) and ${graph.relations.length} relation(s).`);
-				
-				const context = formatGraphContext(graph, this.prompts);
-				const unverifiedContext = formatUnverifiedKnowledgeContext(unverifiedNotes);
-				const answerPrompt = buildAnswerPrompt({
-					context,
-					conversation,
-					query,
-					unverifiedContext,
-				});
-				debugLogger.section("Graph Context", context);
-				if (unverifiedContext) {
-					debugLogger.section("Unverified Knowledge Context", unverifiedContext);
-				}
-				debugLogger.section("Rendered Answer Prompt", answerPrompt);
-				
-				if (!this.llmProvider) {
-					throw Object.assign(new Error("Ask needs an LLM provider; none is configured."), { status: 501, expose: true });
-				}
-				logAsk(debugLogger, "[ask] Sending answer prompt to LLM...");
-				const answer = await generateAnswer(this.llmProvider, {
-					systemPrompt: this.prompts.answerSystemTemplate
-						? buildAnswerSystemPrompt(this.prompts.answerSystemTemplate, loadGraphSchema({ schema: this.prompts.graphSchema }))
-						: this.prompts.answerSystem,
-					context,
-					query,
-					prompt: answerPrompt,
-					debugLogger,
-				});
-				logAsk(debugLogger, `[ask] LLM answer received in ${Date.now() - startedAt} ms.`);
-				
-				if (debugLogger.enabled) {
-					logAsk(debugLogger, `Ask debug log written to ${debugLogger.path}`);
-				}
-				
-				return {
-					answer,
-					entryNodes,
-					graph,
-					context,
-					depth: this.depth,
-					scope,
-					sessionId,
-				};
-			} catch (error) {
-				logAsk(debugLogger, `[ask] Failed after ${Date.now() - startedAt} ms: ${error instanceof Error ? error.message : String(error)}`);
-				debugLogger.json("Exception", errorDetails(error));
-				
-				if (debugLogger.enabled) {
-					logAsk(debugLogger, `Ask debug log written to ${debugLogger.path}`);
-				}
-				
-				throw error;
+			log(`LLM answer received in ${Date.now() - startedAt} ms.`);
+
+			const { entryNodes, graph, context, depth } = retrieved;
+			return { answer, entryNodes, graph, context, depth, scope, sessionId };
+		} catch (error) {
+			log(`Failed after ${Date.now() - startedAt} ms: ${error instanceof Error ? error.message : String(error)}`);
+			debugLogger.json("Exception", errorDetails(error));
+			throw error;
+		} finally {
+			if (debugLogger.enabled) {
+				logStep(debugLogger, `Ask debug log written to ${debugLogger.path}`);
 			}
 		}
 	}
-	
+}

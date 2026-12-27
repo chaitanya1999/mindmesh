@@ -1,16 +1,17 @@
 import type { Capabilities } from "../../core/capabilities.ts";
-import type { ScopeArguments } from "./toolSupport.ts";
+import type { ScopeArguments, SearchSwitches } from "./toolSupport.ts";
 
 // The server instructions an agent reads on connect. They name only the tools this server registered.
-export function serverInstructions({ capabilities, scopes, allowReviewDecisions }: {
+export function serverInstructions({ capabilities, scopes, search, allowReviewDecisions }: {
 	capabilities: Capabilities;
 	scopes: Pick<ScopeArguments, "nodeScopes" | "scopeSummary">;
+	search: SearchSwitches;
 	allowReviewDecisions: boolean;
 }): string {
 	const { nodeScopes, scopeSummary } = scopes;
 	const deeperTools = [
 		"search_nodes",
-		capabilities.relationSearch && "search_relations",
+		"search_relations",
 		"get_node",
 		"explore_graph",
 		capabilities.paths && "find_paths",
@@ -20,6 +21,8 @@ export function serverInstructions({ capabilities, scopes, allowReviewDecisions 
 		"MindMesh is a human-reviewed knowledge graph. Approved facts are in the graph; new knowledge becomes a pending proposal that a person reviews.",
 		"",
 		`Questions: start with \`search_context\`; use ${deeperTools.slice(0, -1).join(", ")}, and ${deeperTools.at(-1)} to go deeper. Cite node and relation ids. Pending proposals (\`search_proposals\`, includePending) are unverified: keep them separate from approved facts.`,
+		!search.vector ? "This server searches by words only: a synonym or a description finds nothing. When results miss something, search again with other names and wordings." : "",
+		!search.bm25 ? "This server searches by meaning only: an exact name or code can be missed. Look those up with `search_nodes` and match \"text\"." : "",
 		nodeScopes
 			? "Ingestion: `get_ingest_prompt` with the user's text and its scope (ask the user for the scope if they did not give it), look up any entity it did not retrieve, extract records, then `submit_ingest` with the same scope."
 			: "Ingestion: `get_ingest_prompt` with the user's text, look up any entity it did not retrieve, extract records, then `submit_ingest`.",

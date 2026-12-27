@@ -134,7 +134,7 @@ describe("ingestion context", () => {
 		});
 		await hitlFor(service).ingestText({ text: "There is one more Bob.", source: "test" });
 		assert.equal(capturedVectorQuery?.query, "There is one more Bob.", "Ingestion service did not query vector context with input text.");
-		assert.equal(capturedVectorQuery?.topK, 2, "Ingestion service did not use ingestion context topK.");
+		assert.equal(capturedVectorQuery?.topK, 20, "Each search returns search.candidates hits (20), of which contextTopK are kept.");
 		assert.equal(capturedGraphExpansion?.depth, 1, "Ingestion service did not use ingestion context depth.");
 		assert.ok(capturedExtractionRequest?.systemPrompt.includes("node:bob"), "Ingestion extraction prompt did not include retrieved graph context.");
 		assert.ok(capturedExtractionRequest?.systemPrompt.includes("There is one more Bob."), "Ingestion extraction prompt did not include user input.");
@@ -183,7 +183,6 @@ describe("ingestion context", () => {
 		});
 		await hitlFor(pendingContextService).ingestText({ text: "Sales Journey Flow contains apple stage", source: "test" });
 		assert.equal(queries[0]?.query, "Sales Journey Flow contains apple stage", "Pending HITL context should query with input text.");
-		assert.equal(queries[0]?.topK, 2 * 4, "Pending HITL context should reuse ingestion context topK (the index is asked for four times as many, to skip stale entries).");
 		assert.ok(pendingContextExtractionRequest?.systemPrompt.includes("Pending HITL context"), "Ingestion prompt should include pending HITL context.");
 		assert.ok(pendingContextExtractionRequest?.systemPrompt.includes("[node:sales_journey_flow] Sales Journey Flow"), "Pending HITL context should expose pending node IDs for reuse.");
 	});

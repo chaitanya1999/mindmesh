@@ -15,16 +15,17 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-Usage test of the web UI and MCP on the real stores, before MM-008 Full-text (BM25) search.
+None. Next in the roadmap order: MM-009 SQLite lite store.
 
-- Why: the app data store moved proposals to SQLite, the graph and Chroma were wiped for the live checks, and `npm test` runs on in-memory stores only. One session of real use also shows what to improve (MM-011 Lower HITL friction, MM-028 Graph exploration in the UI).
-- Setup: in the local `config.json`, replace `vector.chroma.hitlCollection` with `"proposalCollection": "kg_proposals"` (or delete the line; `appData` is already there); start Chroma (`chroma run`) and the web server (`npm run kg:web`); restart the MCP server in the IDE; run Reindex once in the admin panel.
-- Web UI: ingest a short real text; on `/hitl` edit a record, add reviewer notes and regenerate, approve one proposal, reject another.
-- Ask: about the new facts, with and without "include unverified".
-- MCP: the agent searches, submits an ingest; approve it in the UI. Run a scanner and a nugget with `get_job_prompt`.
-- Admin: backup, Reindex, consistency check.
-- Notes: write down everything slow, confusing or wrong; it becomes roadmap input.
-- Done when: every step works on the real stores, or each failure is fixed or recorded in `docs/knownIssues.md`.
+## Last Completed (2026-12-28, branch `feature/MM-008-bm25`, merged into `master`)
+
+MM-008 Full-text (BM25) search: built (2026-12-27), reviewed, review fixes done (2026-12-28). Design, numbers, measurements and what was built are in `roadmap.md`.
+
+- Checks: `npm test` 336 pass, typecheck clean, the UI bundles. Live: `test/mcpSmokeTest.ts` passes on the owner's stores (every count unchanged), and in a throwaway copy with words only and with meaning only; the admin panel with `search.vector: false` and no Chroma; both switches off refuses to start.
+- Decided (owner, 2026-12-28): `search.bm25Share` 0.5 instead of two weights; switches for both searches, never both off; no refresh of the graph's word properties on Reindex; a read-only Neo4j login that cannot search stays a known issue.
+- Decided (owner, 2026-12-27): no 300-word pieces for the vector search; a better solution to the token limit is MM-035 Long texts beyond the embedding token limit.
+- Seen while testing (also on `master`): opening the app data file in the moment another MindMesh process is killed can fail with "disk I/O error" on Windows; opening it again works and the data is intact.
+- The usage test of the web UI and MCP on the real stores is done (owner, 2026-12-27); its findings are not recorded here.
 
 ## Last Completed (2026-12-26, branch `feature/MM-031-mcp-job-tools`, merged into `master`)
 

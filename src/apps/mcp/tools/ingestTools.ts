@@ -6,14 +6,14 @@ import type { Proposal } from "../../../core/contracts/records.ts";
 import type { ExistingContext } from "../../../core/ingestion/ingestionService.ts";
 import { createDebugLogger } from "../../../core/logging/debugLogger.ts";
 import { buildExtractionPrompt } from "../../../core/prompts/promptRegistry.ts";
-import { RECORD_BLOCK, compactNode, hitlShortRef, payloadCounts } from "../toolSupport.ts";
-import type { ToolContext } from "../toolSupport.ts";
+import { RECORD_BLOCK, compactNode, hitlShortRef, payloadCounts, searchedBy } from "../toolSupport.ts";
+import type { SearchSwitches, ToolContext } from "../toolSupport.ts";
 
 // Proposing knowledge: MindMesh hands out its extraction prompt and context, the agent extracts, and the
 // records go through the same HITL path as the web UI. Also regeneration with reviewer notes.
 
 // How well MindMesh's own retrieval covered the text, so the agent knows when to look entities up itself.
-function retrievalQuality(existingContext: ExistingContext) {
+function retrievalQuality(existingContext: ExistingContext, search: SearchSwitches) {
 	const entryNodes = existingContext.entryNodes ?? [];
 	const distances = entryNodes.map((entry) => entry.distance).filter((distance): distance is number => Number.isFinite(distance));
 	const closestDistance = distances.length > 0 ? Math.min(...distances) : null;
@@ -24,7 +24,7 @@ function retrievalQuality(existingContext: ExistingContext) {
 		closestDistance,
 		note: entryNodes.length === 0
 			? "MindMesh retrieved no existing nodes for this text. Every entity is either new or named differently in the graph: look each one up with search_nodes before creating it."
-			: `MindMesh retrieved ${existingContext.graph.nodes.length} node(s) with one search over the whole text (closest distance ${closestDistance?.toFixed(3) ?? "n/a"}; lower is closer). Entities named differently in the graph can be missing: look up every entity in the text that is not in retrievedNodes or pendingNodes.`,
+			: `MindMesh retrieved ${existingContext.graph.nodes.length} node(s) with one search over the whole text, ${searchedBy(search)}${closestDistance === null ? "" : ` (closest distance ${closestDistance.toFixed(3)}; lower is closer)`}. Entities named differently in the graph can be missing: look up every entity in the text that is not in retrievedNodes or pendingNodes.`,
 	};
 }
 
@@ -46,7 +46,7 @@ function resolveReviewerNotes(notes: string | undefined, note: Proposal): { revi
 const INGEST_INSTRUCTIONS = [
 	"1. Treat `extractionSystemPrompt` as your extraction instructions and follow its record format exactly.",
 	"2. The text is the only source of new facts. `retrievedNodes`, `pendingNodes`, and the context inside the prompt are only for recognising entities that already exist.",
-	"3. Before extracting, check every entity the text mentions against `retrievedNodes` and `pendingNodes` (see `retrievalQuality`). For each one that is missing, call `search_nodes` (match \"text\" with its name, then \"semantic\" with a short description) and `get_node` to confirm; reuse the exact existing name. Create a node only when nothing matches.",
+	"3. Before extracting, check every entity the text mentions against `retrievedNodes` and `pendingNodes` (see `retrievalQuality`). For each one that is missing, call `search_nodes` with its name, then with a short description, and `get_node` to confirm; reuse the exact existing name. Create a node only when nothing matches.",
 	"4. Write the complete record block between <start#$#$> and </end#$#$>.",
 	"5. Call `submit_ingest` with `records` (the whole block), `text` (the original text), `author` (the user, if known), and the same `scope` as here when scopes are in use.",
 	"6. Tell the user the outcome: applied, or pending with its ref and review reasons.",
@@ -62,7 +62,7 @@ const REGENERATE_INSTRUCTIONS = [
 	"7. Tell the user the proposal was regenerated and give its ref; it stays pending for approval.",
 ].join("\n");
 
-export function registerIngestTools({ services, scopes, readTool, registerTool }: ToolContext): void {
+export function registerIngestTools({ services, search, scopes, readTool, registerTool }: ToolContext): void {
 	const { config, prompts, hitlService, ingestionService } = services;
 	const { nodeScopes, ingestScope } = scopes;
 	// In auto mode submit_ingest can apply updates directly, which overwrite stored values.
@@ -103,7 +103,7 @@ export function registerIngestTools({ services, scopes, readTool, registerTool }
 					ref: hitlShortRef(node.hitlNoteId),
 					verified: false,
 				})),
-				retrievalQuality: retrievalQuality(existingContext),
+				retrievalQuality: retrievalQuality(existingContext, search),
 				ingestionMode: ingestionService.ingestion.mode,
 				instructions: INGEST_INSTRUCTIONS,
 			};

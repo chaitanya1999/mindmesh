@@ -50,15 +50,15 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 **Phase 2: features on the new base**
 
 5. MM-004 App data store (SQLite), starting with proposals: first version done (proposals in SQLite); the follow-ups listed in the item remain.
-6. ~~MM-031 MCP tools for graph jobs~~: done. Next: the usage test of the web UI and MCP (`activeContext.md`).
-7. MM-008 Full-text (BM25) search in hybrid retrieval (other names through descriptions, not an aliases field).
+6. ~~MM-031 MCP tools for graph jobs~~: done. The usage test of the web UI and MCP that followed is done too (owner, 2026-12-27).
+7. MM-008 Full-text (BM25) search in hybrid retrieval (other names through descriptions, not an aliases field): done.
 8. MM-009 SQLite lite store, starting with the single-file bundle run without `node_modules`.
 9. MM-030 Node mentions in agent chat.
 10. MM-021 Relation endpoint rules.
 
 Why this order (owner, 2026-12-26): the machines MindMesh is meant to run on may allow Node but not Neo4j, Chroma, npm installs or a local embedding model. Full-text search is the search that needs none of them; the SQLite store removes the database servers; mentions let an agent pull nodes into its chat directly. Neo4j and Chroma stay supported where they are allowed.
 
-**Phase 3: by need**: MM-032 Question-guided graph expansion, MM-011 Lower HITL friction, MM-028 Graph exploration in the UI, MM-029 Source connectors, MM-022 Node merge and split, MM-025 Maintenance jobs revamp, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
+**Phase 3: by need**: MM-035 Long texts beyond the embedding token limit, MM-036 Search relations in Ask and ingest, MM-034 Agentic Ask on the server, MM-032 Question-guided graph expansion, MM-011 Lower HITL friction, MM-028 Graph exploration in the UI, MM-029 Source connectors, MM-022 Node merge and split, MM-025 Maintenance jobs revamp, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
 
 **Alongside, any time:** MM-027 Locked-down machine readiness: before MindMesh runs on such a machine. MM-026 Evaluation set for search and extraction: before tuning MM-008 Full-text search. MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-033 Browser-driven UI testing: before MM-003 Split `App()` into hooks and pages and MM-014 UI revamp, so their regressions show. MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
 
@@ -165,7 +165,7 @@ pages/
 
 **Goal.** One store for the data the app itself needs, separate from the knowledge: proposals first, later users, spaces and everything else the app keeps (owner, 2026-12-23). Today proposals live as Chroma documents parsed by section markers, with flat metadata. That is awkward for batches, provenance, history, and agent feedback, and proposals cannot be rebuilt if the collection is lost. Also the LLM's pipe text is the storage format: every read parses it again, and any change to the record syntax becomes a data migration (review finding B).
 
-**Three stores (owner, 2026-12-23).** `GraphStore`: the knowledge graph, source of truth for knowledge. `AppDataStore`: source of truth for app data. `VectorStore`: derived embeddings only (nodes, relations, and pending proposals for the pending-context retrieval), so everything in it can be rebuilt from the other two; optional later when the graph database has its own vector index (separate decision). This replaces the `ProposalStore` half of today's `VectorStore` (`SearchStore & ProposalStore`, both Chroma) and ends core.md's exception that proposals live only in Chroma and cannot be rebuilt (update core.md with it).
+**Three stores (owner, 2026-12-23).** `GraphStore`: the knowledge graph, source of truth for knowledge. `AppDataStore`: source of truth for app data. `VectorStore`: derived embeddings only (nodes, relations, and pending proposals for the pending-context retrieval), so everything in it can be rebuilt from the other two; optional with MM-009 SQLite lite store; for the graph database's own vector index see Future Vision. This replaces the `ProposalStore` half of today's `VectorStore` (`SearchStore & ProposalStore`, both Chroma) and ends core.md's exception that proposals live only in Chroma and cannot be rebuilt (update core.md with it).
 
 **Direction.** An `AppDataStore` contract with one small interface per area, so the contract grows area by area instead of becoming one large interface: `appData.proposals` now; later `users` (Users and roles), `spaces`, per-space schema and prompts (Spaces), and possibly the admin audit log (a JSONL file today) and admin sessions (in memory today, so a restart logs out). One SQLite file through Node's built-in `node:sqlite` (no npm package, no server; no warning on Node 24, an experimental warning on Node 22, see README Setup). Only the SQLite implementation is built (owner, 2026-12-23); the contract stays an interface so another database can be added later. Structured records are the next step (the first version keeps the pipe text): render pipe text only for prompts and display. Versioned migrations from the first version (`PRAGMA user_version` plus numbered migration steps), because users and spaces will add tables and MindMesh has no migration system yet. Backups already carry proposals (backup v2); the restore path writes to the new store. No space id for now (see Spaces).
 
@@ -286,15 +286,86 @@ pages/
 
 ---
 
-## MM-008 Full-text (BM25) search in hybrid retrieval: **Next**
+## MM-008 Full-text (BM25) search in hybrid retrieval: **Done** (branch `feature/MM-008-bm25`, merged into `master` 2026-12-28)
 
-**Goal.** Retrieval is vector-only today (Chroma entry nodes; MCP `search_nodes` text mode is a `CONTAINS` scan). Embeddings match exact identifiers badly: Apex class and component API names (`AccountHelper`), field names, error codes. Since node name prefixes, ingest must find an existing `apex_…` node to reuse its name, so missing it creates a duplicate. Marked very important in `TODO.md`.
+**Goal.** Retrieval was vector-only (Chroma entry nodes; MCP `search_nodes` text mode is a `CONTAINS` scan). Embeddings match exact identifiers badly: Apex class and component API names (`AccountHelper`), field names, error codes. Since node name prefixes, ingest must find an existing `apex_…` node to reuse its name, so missing it creates a duplicate. Marked very important in `TODO.md`.
 
-**Direction (proposed).** The `fullTextSearch` capability. Neo4j: a full-text index (Lucene, BM25 scoring) on `KnowledgeNode` `label`, `name` and `description`, created with the constraints. SQLite lite store: FTS5 with `bm25()` (checked on v24.18.1). Merge full-text and vector hits (for example reciprocal rank fusion) for Ask entry nodes, ingest context, and MCP `search_context` / `search_nodes`; with full-text only (no embeddings), use it alone. Honour the scope filter.
+**Design (owner, 2026-12-27).** Each store has one fixed search job. No setting chooses between stores.
+
+| Store | Search job |
+|---|---|
+| `GraphStore` | BM25 on nodes and relations |
+| `AppDataStore` | BM25 on proposals |
+| `VectorStore` | Vector search on nodes, relations and proposals |
+| MindMesh core | Merges the result lists (reciprocal rank fusion, RRF) |
+
+- BM25 sits with the store that owns the text, so its index changes in the same transaction as the data: no sync step, no reindex, no repair. The vector store holds only rebuildable copies.
+- BM25 is a required part of the `GraphStore` and `AppDataStore` contracts, not an optional capability: every future adapter provides it. Either search can be switched off for a machine that lacks what it needs, never both (owner, 2026-12-28): `search.vector: false` runs without Chroma and an embedding model, `search.bm25: false` without FTS5. A search that is on and fails stays an error.
+- RRF is always done in core, never in a database. It needs only each hit's position and the shared id (`node:<name>`, `rel:<hash>`, the proposal id), so it merges lists from different systems, and their scores (cosine distance, Lucene score, FTS5 `bm25()`) never have to be comparable.
+- Considered and not chosen: a config setting for which store does which search (Future Vision, "Choosing the store per kind of search"), and one SQLite full-text index for everything, also beside Neo4j (a second copy to keep in sync).
+
+Behavior is in README (Search, Configuration); code locations in codeMap (Search).
+
+**Numbers** (owner, 2026-12-27: every number that may need tuning goes into `config.json`). A change needs a restart, never a reindex. A missing new key takes the start value, so an existing `config.json` keeps working.
+
+| Key | Value | Meaning |
+|---|---|---|
+| `rag.topK` (exists) | 5 | Nodes kept for Ask |
+| `rag.proposalTopK` | 5 | Proposals kept for Ask (was `rag.topK`) |
+| `ingestion.contextTopK` (existed, was 5) | 25 (first agreed: 15) | Nodes kept for ingest; it now counts nodes only |
+| `ingestion.contextProposalTopK` | 5 | Proposals kept for ingest by search (was `contextTopK`) |
+| `ingestion.contextRecentProposals` | 10 | Newest pending proposals ingest adds whatever their topic, so a fact submitted a moment ago is not proposed again (was `max(contextTopK * 5, 20)`, so 25; the owner chose 10 to keep the prompt short). Older ones are still found by the proposal search |
+| `search.candidates` | 20 | Hits taken from each search before merging; the caller's limit when that is higher |
+| `search.bm25Share` | 0.5 (replaced `textWeight` and `vectorWeight`) | Share of the places that goes to nodes only BM25 found; nodes both searches found come first |
+| `search.rrfK` | 60 | RRF constant: a hit scores `1 / (rrfK + rank)`; lower favours the top ranks |
+| `search.nameWeight` | 1.5 (first agreed: 3) | Inside BM25 on nodes and relations: a name or label match against a description match |
+
+Not in the config: 400 words per Neo4j query (a technical limit; the scores of several queries are added up, so it changes no result) and BM25's own `k1` and `b` (built into Neo4j and FTS5).
+
+**Why these numbers** (measured 2026-12-27 on made-up data, 418 nodes, real embedding model and a real Neo4j 5.26; share of the right nodes found). To confirm on real text with MM-026 Evaluation set for search and extraction.
+
+| Search | Exact names, codes (top 5) | Ingest of a 900-word text naming 8 nodes | Question in other words (top 5) |
+|---|---|---|---|
+| Vectors only (before) | 92% | 5% (15 kept) | 40% |
+| Merged 1 : 1, names x 3 | 100% | 80% (15 kept) | 20% |
+| Merged 1.25 : 1, names x 1.5 (dropped) | 100% | 92% (15 kept) | 20% |
+| Merged 1 : 1, names x 1.5 (now) | not measured | 92% (25 kept) | not measured |
+
+**Why a share and not weights** (owner, 2026-12-28). RRF weights do not say how the places are shared out: with rrfK 60 and different nodes in the two lists, 1.25 : 1 gave BM25 14 of 15 places and 4 of 5, and 1.08 : 1 gave 10 of 15 but also 4 of 5. The measurement did not show it, because its texts always name the nodes they are about. `bm25Share` gives the same split for any number of places; 0.5 is a neutral start, since no real data favours either search. At 0.5 it keeps the same nodes as weights 1 : 1 (checked on 16,000 random lists: identical for 5 places, less than 1 of 25 different on average).
+
+With names x 3, a word that many names share ("Helper") pushes those nodes above the ones the text describes. The last column is the price of merging: words now take some of the 5 places, whatever the weights (only 10 questions, with many nodes made to share their words). A higher `rag.topK` gives the places back.
+
+The first hit of each search is always kept; RRF fills the other places. Plain RRF would drop it: a node that is 20th in both lists scores 0.025, a node that is 1st in one list only 0.016, and an exact name that only BM25 finds is the reason for this item.
+
+**Checked (2026-12-27).**
+
+- Self-hosted Chroma cannot do BM25: server 1.5.9 (the latest stable release, May 2026) answers "Sparse vector indexing is not enabled in local". Chroma [joined Replit](https://trychroma.com/blog/chroma-joins-replit) in October 2026 and announced the [end of Chroma Cloud](https://trychroma.com/cloud-wind-down) for 2026-12-22; the open-source version continues.
+- SQLite FTS5 works in `node:sqlite` (Node 24.18.1), rolls back with the transaction, and splits `apex_account_helper` into its words. User text passed to it unquoted is a syntax error (`PRM-4012`, `what's`), so each adapter quotes the words it searches.
+- Neo4j, first with the Lucene libraries it ships (9.11 and 10.4), then on a throwaway 5.26 Community server and on the owner's 2026.04 Enterprise server: the scoring is BM25; the default analyzer keeps `apex_account_helper` as one word, so "account helper" misses it unless the split words are indexed too; a query with more than 1,024 clauses (words x fields) fails, so a long text becomes several queries of 400 words over two fields, whose scores are added up in one Cypher call (checked: same ranking as one query; 10,000 words over 3,000 nodes in 0.4 seconds). Full-text indexes cover several properties, nodes and relationships, and change with the transaction by default ([docs](https://neo4j.com/docs/cypher-manual/current/indexes/semantic-indexes/full-text-indexes/)). As of 2026.10 the query procedures are deprecated in favour of the `SEARCH` clause, which 5.x does not have; the adapter uses the procedures.
+
+**Built** (2026-12-27; `npm test` 319 pass, typecheck clean).
+
+1. One Ask path: `answer()` calls `retrieveContext()`.
+2. `searchWords()` / `searchTokens()` (`src/shared`, because the adapters need them too) and `mergeRankings()`.
+3. Neo4j BM25: `textSearchNodes()` / `textSearchRelations()`, two full-text indexes over two derived properties (names, text).
+4. `GraphSearch`, used by Ask, ingest and `GraphReadService`; the new config numbers.
+5. Proposals: an FTS5 table of split words, derived and refreshed at start (no schema step, so `master` can still open the file), and the merge in `ProposalStorage.search()`.
+6. MCP: `search_nodes` `hybrid` by default, `search_relations` always there (no `relationSearch` capability), `matchedBy` in results.
+7. The `Also called:` rule in the extraction prompt (tried on the configured LLM with five made-up texts).
+8. Docs, and an end-to-end check on throwaway Neo4j 5.26 and Chroma servers through the real MCP server: exact names, split names, codes and `Also called:` names rank first; three nodes named only in the last sentence of a 1,100-word text are all found (none before).
+
+9. The Neo4j search checked on the owner's server (2026.04 Enterprise) with `zztest_*` records: all pass, records removed, counts unchanged (the graph was empty); the two full-text indexes stay.
+
+10. Fixes from the code and design review (2026-12-28; `npm test` 336 pass): Ask searches without labels, proposals are split like nodes, no single-letter parts, `bm25Share`, 25 nodes for ingest, the switches. Checked live with `node test/mcpSmokeTest.ts` (which now also searches) in a throwaway copy with its own Chroma and app data file on the owner's Neo4j: both searches, words only, meaning only; and the admin panel without Chroma. Decided against: refreshing the word properties of the graph on Reindex (nobody edits the database directly), and searching with a read-only Neo4j login (`docs/knownIssues.md`).
+11. `node test/mcpSmokeTest.ts` on the owner's own stores (2026-12-28): all pass, every count unchanged.
+
+**Chat history.** The web UI's chat history stays part of the search text until MM-034 Agentic Ask on the server is built (owner, 2026-12-27; `docs/knownIssues.md`), so BM25 also matches words of old answers in a follow-up question. MCP is not affected.
+
+**Long texts in the search by meaning.** Not solved here (owner, 2026-12-27): the embedding model still reads only the start of a long text. See MM-035 Long texts beyond the embedding token limit.
 
 **Other names through descriptions** (owner, 2026-12-26, instead of MM-020 Node aliases). The extraction prompt asks the model to put the other names the source uses for a node into its description, in one fixed form at the end (for example `Also called: intake form, job request screen.`). The full-text index on `description` then finds them, and the record syntax stays unchanged; embeddings include the description, so vector search benefits too. Watch: an update replaces the whole description (and within one extraction the newer description wins), so the prompt must tell the model to keep the existing `Also called:` names when it rewrites a description. The fixed form also keeps them easy to move into a field if MM-020 Node aliases is ever built. Prompt files and README change together.
 
-**Open questions.** Fusion method and weights; whether relations get a full-text index too; whether the admin query console gets a full-text tab.
+**Open questions.** Whether the numbers hold on real text (MM-026 Evaluation set for search and extraction, or the first weeks of use); word endings ("duplicates" does not find "duplicate" by BM25; vectors cover it today, MM-009 SQLite lite store without vectors will not have them); whether the admin query console gets a full-text tab.
 
 ---
 
@@ -348,7 +419,7 @@ pages/
 
 **Deployment.** esbuild bundles the server and the MCP server into one JS file; the lazy driver loading keeps Neo4j and Chroma out of it. Such a machine then needs Node (24 recommended; `node:sqlite` needs 22.13 or later), the bundle, the `public` folder, a config and the schema. Check its Node version early.
 
-**Without embeddings, and with them (owner, 2026-12-26).** With no embedding model, search is FTS5 alone; over MCP the agent supplies the meaning (it rephrases and searches again), and the `Also called:` names in descriptions help (MM-020 Node aliases). If an approved embedding endpoint is reachable, vectors can live in a SQLite table and be compared in plain JavaScript (fast enough for a few thousand nodes; no SQLite extension, since compiled extensions may be blocked). That is a `SearchStore` of its own, never the app data store (core.md).
+**Without embeddings, and with them (owner, 2026-12-26).** With no embedding model, the vector store is switched off (`search.vector: false`, built with MM-008 Full-text search) and search is FTS5 alone, as designed in MM-008 Full-text search; over MCP the agent supplies the meaning (it rephrases and searches again), and the `Also called:` names in descriptions help (MM-020 Node aliases). If an approved embedding endpoint is reachable, vectors can live in a SQLite table and be compared in plain JavaScript (fast enough for a few thousand nodes; no SQLite extension, since compiled extensions may be blocked). That is a `SearchStore` of its own, never the app data store (core.md).
 
 **Tests for moving between stores (owner, 2026-12-26).** Backup and restore already go through the store contract (`getGraphSnapshot`, `restoreGraph`), so a backup from one store should restore into another. Test it: in `npm test`, back up from the in-memory store and restore into the SQLite store (and the reverse), comparing nodes, relations and every property, timestamps included; as a live check, a backup from the owner's Neo4j restored into a SQLite store. Cover a restore with no embeddings (the full-text index takes the index calls; the proposal index is optional) and the 10,000-node backup limit (`BACKUP_NODE_LIMIT`, the file says when it was truncated). This is also how an existing graph moves to a machine without Neo4j.
 
@@ -426,9 +497,68 @@ From `TODO.md` ("diffuse HITL", AI-assisted review) and the v2 diagnosis (HITL f
 **Direction proposed.**
 
 - Guided expansion first, with no extra LLM calls: at each hop, score the neighbours against the question (full-text or vector similarity) and keep only the best few (beam search); rank what is left by importance (MM-024 Ranking the expanded neighbourhood); optionally weight relation types in the schema. Helps Ask, ingest and MCP at once, works on MM-009 SQLite lite store, and works without embeddings once MM-008 Full-text search exists.
-- An agentic Ask on the server (the LLM plans its own searches, as the MCP agent does) only as a later option, and without LangGraph: it is Python-first, a large npm dependency for locked-down machines, and the LLM providers differ in tool-calling support. A small loop of our own reusing the MCP tool functions would do. It needs a server LLM, which the owner's main environment lacks; over MCP the agent already plans its own retrieval (Ideas Without A Plan Yet: Agentic Ask on the server).
+- Letting the LLM plan its own searches is MM-034 Agentic Ask on the server.
 
 **Open.** Beam width per hop; whether ingest context (which needs the entities the text names) and Ask (which needs what answers the question) use different settings; how to measure the gain (MM-026 Evaluation set for search and extraction).
+
+---
+
+## MM-034 Agentic Ask on the server: **Planned, later** (owner, 2026-12-27)
+
+**Goal.** The server LLM works in steps instead of one request and one answer: it decides what to look up next and answers when it has enough. First gain: it turns a follow-up into a question that stands on its own, so the search never needs the chat history.
+
+**Why.** Over MCP the agent already works this way. The web UI's Ask does not, and its follow-ups search badly (`docs/knownIssues.md`, "Long chats make the web UI's Ask search badly").
+
+**When (owner, 2026-12-27).** Later: MindMesh is used through MCP for now. It matters once the web UI is used with an LLM API key, for example for personal use.
+
+**Direction proposed, in stages.**
+
+1. **Rewrite the question.** When there is chat history, one LLM call turns history and question into one question with the references filled in ("And which errors can it return?" becomes "Which errors can the permit API return?"). No history, no extra call. The search gets only that question, and `retrieveContext()` loses its `memoryMessages`. If the call fails or returns nothing, the question is searched as typed. The UI shows the rewritten question, so a wrong rewrite is visible. Configuration: one prompt file (`prompts/question-rewrite-system.md`) and its path in the config's `prompts` section, like the other prompts; the LLM and the `rag.memory` settings are the existing ones.
+2. **The loop.** At each step the LLM picks one read-only action (search nodes, read a node, explore, find paths) or answers. MindMesh runs the action through the same service functions as the MCP tools and gives the result back. A step limit in the config; at the limit it answers with what it has.
+3. **Ingest.** Ingest uses no chat history today, so stage 1 changes nothing there. The same loop could look up each name in the text before extracting, so fewer existing nodes are missed. Writes still go through HITL.
+
+- The LangGraph pattern, not the library: it is a large npm dependency for locked-down machines, and the four LLM providers differ in tool-calling support. The loop is small, and an action can be a line of text the LLM returns, so `LlmProvider.generateText()` is enough.
+- Limits: it helps only the web UI and the CLI, needs a server LLM (which the owner's main environment lacks), and makes an answer slower and more expensive with every step.
+- For stage 2, if graph queries become an action: parameterized Cypher templates over free-form Cypher. GraphRAG techniques worth reading first: Microsoft GraphRAG (community summaries, local and global search), AGENTiGraph.
+
+**Also fix with stage 1.** The browser keeps only 10 messages (fixed in `src/apps/web/app.js`), so a `rag.memory.maxMessages` above 10 (12 by default) has no effect.
+
+**Done when (stage 1).** The search text of a follow-up holds no chat history, and the entry in `docs/knownIssues.md` is deleted.
+
+**Open.** The step limit; whether the UI shows the steps.
+
+---
+
+## MM-035 Long texts beyond the embedding token limit: **Idea** (owner, 2026-12-27)
+
+**Goal.** The search by meaning uses the whole of a long text. The default embedding model reads at most 512 tokens (about 400 to 500 words) and ignores the rest without an error (`docs/knownIssues.md`, "The default embedding model reads only the start of a long text").
+
+**Why not solved with MM-008 Full-text (BM25) search.** BM25 reads the whole text, so names, codes and other names are found anywhere in it. What is missed: a node that a later part of the text only describes in other words. The owner did not want the simple answer (cut the text into 300-word pieces and search each) and asked for a better one, for two reasons:
+
+- Several vector searches give several lists that have to be merged again.
+- Cutting in the middle of a sentence damages its meaning. (BM25 does not have this problem: it compares single words.)
+
+**Options to compare.**
+
+1. **An embedding model with a larger limit** (several read 8,000 tokens). No change in the search code; needs a Reindex, and a model the machine may run or an approved endpoint. One vector for a long text that covers many topics is still vague, so this may help less than it seems.
+2. **Pieces at sentence or paragraph borders, with some overlap.** Each piece is one search; a node keeps its best rank over the pieces, so one clear mention is enough and the pieces count as one list in the merge with BM25. Works with every model; costs one embedding per piece.
+3. **Search by what the text is about, not by the text.** The agent (MCP) or an LLM call lists the entities first, and each is searched on its own. The instructions of `get_ingest_prompt` already tell the agent to look up what is missing; stage 3 of MM-034 Agentic Ask on the server would do it on the server.
+
+Stored texts have the same limit (long descriptions, proposals with a long input), and only options 1 and 2 help there.
+
+**Decide with.** MM-026 Evaluation set for search and extraction, with some long texts whose nodes are described but not named.
+
+---
+
+## MM-036 Search relations in Ask and ingest: **Idea** (owner, 2026-12-27)
+
+**Goal.** Ask, MCP `search_context` and ingest also find a fact by the text of its relation, not only through the nodes around it.
+
+**Today.** They search nodes only (`GraphSearch.searchNodes()`). Relations reach the context through `expandFromNodes()`: every relation within the configured depth of a found node. Only MCP `search_relations` searches relations directly. So a fact is missed when its telling word stands only in the relation and none of the nodes near it is found. Example: `permit_sync -[uses]-> city_api` with the information "runs nightly", and the question "What runs nightly?".
+
+**Direction proposed.** The search exists already: `GraphSearch.searchRelations()` (by words and by meaning, merged). Run it beside the node search and add both endpoints of each found relation to the entry nodes; the expansion then brings the relation itself. How many relations to keep is a config number each for Ask and for ingest, separate from the node numbers, so relations never take the places of nodes.
+
+**Open.** Whether the endpoints of found relations are expanded to the full depth or only one hop (each entry node adds a neighbourhood to the prompt; see MM-032 Question-guided graph expansion); the two numbers; whether ingest gains from it, since it mainly needs the nodes a text names. Measure with MM-026 Evaluation set for search and extraction.
 
 ---
 
@@ -629,8 +759,29 @@ Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (t
 
 ## Ideas Without A Plan Yet
 
-- **LLM query rewriting for Ask follow-ups.** Removed as dead code. If wanted, do it agent-side for MCP, or as an optional server step when an LLM is configured.
 - **Open scope marker.** A per-dimension "others possible" flag (record token such as `bu:roofing,more`), so a node known to be Roofing but maybe also Electrical still matches Electrical filters. Dropped on 2026-11-17 because an unscoped search covers it; build only if filtered searches keep missing such nodes.
 - **Source sentence per proposed record.** Shown next to the record in review. The owner judged name, type and description enough for now (more output tokens may hurt extraction); a later enhancement, or covered by Sources as truth.
 - **Read-only SQL tool for the SQLite store.** The `query_cypher` counterpart for stores without Cypher; enforce read-only through the database (read-only connection), not keyword checks.
-- **Agentic Ask on the server.** See MM-032 Question-guided graph expansion. Covered by MCP (owner, 2026-12-11): the agent plans its own retrieval with `search_context`, `explore_graph`, `find_paths` and read-only `query_cypher`. Only if a server LLM is ever used for Ask: parameterized Cypher templates over free-form Cypher, GraphRAG techniques (Microsoft GraphRAG, AgentiGraph; community summaries, local and global search).
+
+---
+
+## Future Vision: build only when really required
+
+Visionary ideas, kept so the thinking is not lost. Nothing here is planned: an entry is built only when a real need appears, and gets an id when it becomes an item (owner, 2026-12-27).
+
+- **Choosing the store per kind of search** (owner, 2026-12-27). A config section that says which store does which search, instead of the fixed jobs of MM-008 Full-text search:
+
+  ```json
+  "search": {
+    "graph":     { "vector": "vectorStore", "fullText": "graphStore" },
+    "proposals": { "vector": "vectorStore", "fullText": "appDataStore" }
+  }
+  ```
+
+  One field per kind of search, not a list of combinations, so a new store adds one allowed value instead of multiplying the cases. Each store declares `vectorSearch` and `fullTextSearch`; a setting the store does not support stops startup with a clear error. A field can be `"none"`, but not both of a pair. RRF stays in core and is not part of the setting. The `vector` field also decides where embeddings are written, so saving, Reindex and Repair must follow it. Needed only when a second store can do the same search: a vector database with BM25 built in, or the next entry.
+- **Vectors inside the graph database** (owner, 2026-12-27). Neo4j has its own vector index, so it could hold the graph, the text index and the vectors, and Chroma would not be needed. Open: proposal embeddings would have no home, because embeddings never go into the app data store and unapproved facts never go into the graph (core.md); proposals would be searched by BM25 only.
+- **WebMCP: the MCP tools inside the web page** (owner, 2026-12-27). The web UI registers MindMesh's tools with the browser, so an AI connected to the browser works with the open page as a coding agent works with the MCP server today: the agent reasons, MindMesh returns context and prompts, and what it submits becomes a proposal. No server LLM key and no MCP server to set up on each machine, so it fits a hosted MindMesh (P2) and machines where people may use a browser agent but not configure a local MCP server. The user sees the result in the graph beside the chat.
+  - What it takes: one definition per tool for both (today they sit in `src/apps/mcp/tools`), and HTTP routes for what exists only over MCP: the context without an answer, ingest and regeneration prompts and their submits, job prompts, explore, paths, proposal search.
+  - Review rule: approve and reject are not registered as tools. That is not enough, because an agent that controls the browser can click Approve itself; how a person's approval is proven has to be solved first (MM-016 Users and roles).
+  - State of the API (checked 2026-12-27): the [spec](https://webmachinelearning.github.io/webmcp/) is a W3C community group draft (24 December 2026), not on the standards track. Its entry point was renamed twice in 2026 (`navigator.modelContext`, `document.modelContext`, now `window.toolManager`). [Chrome](https://developer.chrome.com/docs/ai/webmcp) offers an origin trial from version 149 and a flag for local tests. It needs a secure context: localhost works, a team server needs HTTPS.
+  - Build it when the API is stable in a browser the owner uses and there is a browser agent to connect.

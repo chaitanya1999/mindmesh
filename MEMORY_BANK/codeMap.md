@@ -4,10 +4,10 @@ Where things live in the code. One entry per recurring pathway: entry points, ca
 
 ## Composition Root and Tests
 
-- `src/bootstrap/createMindMesh.ts` (composition root): `createMindMesh(config, overrides)` (async) creates the configured adapters (`src/adapters/*/providerFactory.ts`), creates the app data store (override `appDataStore`) and one `ProposalStorage` over it and the vector store, builds `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once and passes the stores into them; `close()` closes the graph and app data stores. Core never imports adapters (`test/layers.test.ts`; diagram in `docs/architecture.md`). Used by `src/apps/api/server.ts` (`createApp(services)`), `src/apps/mcp/server.ts` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask/reindex CLIs. `isMainModule()` (`src/shared/process.ts`) starts a module only when run directly.
+- `src/bootstrap/createMindMesh.ts` (composition root): `createMindMesh(config, overrides)` (async) creates the configured adapters (`src/adapters/*/providerFactory.ts`), creates the app data store (override `appDataStore`), one `ProposalStorage` over it and the vector store, and one `GraphSearch` over the graph and vector stores (`services.graphSearch`), builds `GraphReadService`, `GraphWriteService`, `IngestionService`, `HitlService`, `HybridRagService`, `KgJobsService` once and passes the stores into them; `close()` closes the graph and app data stores. Core never imports adapters (`test/layers.test.ts`; diagram in `docs/architecture.md`). Used by `src/apps/api/server.ts` (`createApp(services)`), `src/apps/mcp/server.ts` (`createMcpServer(services)`, `withLlm: false`), and the ingest/ask/reindex CLIs. `isMainModule()` (`src/shared/process.ts`) starts a module only when run directly.
 - Contracts: `src/core/contracts/` (`stores.ts` `GraphStore` / `SearchStore` (= `VectorStore`; graph index and proposal index), `appData.ts` `AppDataStore` / `ProposalRepository`, `providers.ts` `LlmProvider` / `EmbeddingProvider`, `records.ts` node, relation, payload and proposal types, `scope.ts` scope rules). Every adapter class and the in-memory graph store declare `implements`; `test/contracts.typecheck.ts` (compile time only) also checks that each fits its contract, signatures included.
-- Capabilities: stores declare optional features in `capabilities` (`GraphStoreCapabilities`, `SearchStoreCapabilities` in `stores.ts`); `src/core/capabilities.ts` `storeCapabilities()` (declared and methods present) and `requireCapability()` (501). Used by `createMindMesh()` (`services.capabilities`), `GraphReadService` (`searchRelations`, `findPaths`, `queryCypher`), `AdminService` (`overview`, `vectorMatch`), `createMcpServer()` (registers `search_relations`, `find_paths`, `query_cypher` and builds the instructions' tool list), and the admin UI (`AdminQueryConsole`, `AdminOverview` read `overview.capabilities`). Tests: `test/capabilities.test.ts`.
-- Generic helpers: `src/shared/` (`text.ts` `toSnakeCase()`, also used by the browser bundle, and `previewText()`; `files.ts` `writeFileAtomic()`; `process.ts` `isMainModule()`; `modules.ts` `importOptional()`; `httpError.ts` `httpError()`, an error with the HTTP status the API answers with). No imports from the project.
+- Capabilities: stores declare optional features in `capabilities` (`GraphStoreCapabilities`, `SearchStoreCapabilities` in `stores.ts`); `src/core/capabilities.ts` `storeCapabilities()` (declared and methods present) and `requireCapability()` (501). Used by `createMindMesh()` (`services.capabilities`), `GraphReadService` (`findPaths`, `queryCypher`), `AdminService` (`overview`, `vectorMatch`), `createMcpServer()` (registers `find_paths`, `query_cypher` and builds the instructions' tool list), and the admin UI (`AdminQueryConsole`, `AdminOverview` read `overview.capabilities`). Tests: `test/capabilities.test.ts`.
+- Generic helpers: `src/shared/` (`text.ts` `toSnakeCase()`, also used by the browser bundle, and `previewText()`; `searchWords.ts` `searchTokens()` / `searchWords()`, see Search; `files.ts` `writeFileAtomic()`; `process.ts` `isMainModule()`; `modules.ts` `importOptional()`; `httpError.ts` `httpError()`, an error with the HTTP status the API answers with). No imports from the project.
 - Tests: `test/*.test.ts` (`npm test`). `test/helpers/testServices.ts` builds services over `test/helpers/memoryStores.ts` (in-memory graph store; real `ChromaVectorStore` on a fake Chroma client with `failNext()`), the real `SqliteAppDataStore` on `:memory:` (`reset()` empties it), a scripted LLM, and a temp schema. `test/helpers/fakeServices.ts` builds single services over hand-written fake stores (`ingestionWith()`, `hitlFor()`, `asTextLlm()`, `createServicePrompts()`, `memoryProposals()` (SQLite `:memory:` over `quietProposalIndex()`)), for tests of one service path. Both load the repository's `prompts/` files (`TEST_PROMPT_PATHS`), never the local `config.json`. `test/writeGate.test.ts` enforces both write gates (graph and proposals).
 
 ## Ingestion
@@ -19,7 +19,7 @@ Entry points: `src/apps/cli/ingest.ts`, `POST /api/ingest` in `src/apps/api/serv
 ```text
 HitlService.ingestText()                           src/core/proposals/hitlService.ts
   -> IngestionService.ingestText({ submit })       src/core/ingestion/ingestionService.ts
-       -> retrieveExistingContext()                Chroma queryNodes + Neo4j expandFromNodes
+       -> retrieveExistingContext()                GraphSearch.searchNodes() (see Search) + Neo4j expandFromNodes
             -> retrievePendingHitlContext()        ProposalStorage.search() + recent listNotes(), parsed as unverified context
        -> buildExtractionPrompt()                  src/core/prompts/promptRegistry.ts
        -> extractGraphWithRawResponse()            extractGraph() (src/core/llm/llmRequests.ts): LlmProvider.generateText()
@@ -73,7 +73,8 @@ HitlService / IngestionService / HybridRagService / AdminService / MCP resources
                                                    update() of a proposal no longer pending -> proposalNotPendingError() (409)
        importMany()                                admin restore: proposals.createMany() (one transaction), indexInBatches()
        get() / list() / listNotes()                AppDataStore.proposals
-       search(query, topK, { scope })              SearchStore.queryProposalIndex(topK x 4) ids -> proposals.getMany(); ids
+       search(query, topK, { scope })              proposals.textSearch() + SearchStore.queryProposalIndex() (4 x candidates
+                                                   ids each) -> proposals.getMany() -> mergeRankings(); index ids
                                                    with no row deleted from the index; pending only, matchesScope()
        clearIndex() / rebuildIndex({ fresh })      admin wipe of vectors (proposalIndexError(), 503) / admin reindex and
                                                    kg:reindex-vectors (batches of 100)
@@ -82,7 +83,9 @@ HitlService / IngestionService / HybridRagService / AdminService / MCP resources
   -> SqliteAppDataStore                            src/adapters/sqlite/sqliteAppDataStore.ts (busy timeout, WAL, migrate on open; stderr line on a new file)
        migrate(db, MIGRATIONS)                     src/adapters/sqlite/migrations.ts (PRAGMA user_version, BEGIN IMMEDIATE)
        SqliteProposals                             src/adapters/sqlite/proposals.ts (proposals table, row <-> Proposal;
-                                                   update() is UPDATE ... WHERE status = 'pending')
+                                                   update() is UPDATE ... WHERE status = 'pending';
+                                                   textSearch() over the FTS5 table proposal_words: proposalWords(),
+                                                   written with the row, refreshWordIndex() at start, WORDS_VERSION)
   -> ChromaVectorStore upsert/delete/query/clearProposalIndex()   the proposalCollection (default kg_proposals)
 ```
 
@@ -111,15 +114,37 @@ Entry points: `src/apps/cli/ask.ts`, `POST /api/ask`, MCP `search_context` (retr
 
 ```text
 HybridRagService.answer()                          src/core/rag/hybridRagService.ts
-  (MCP uses retrieveContext(): same retrieval, no LLM)
-  -> ChromaVectorStore.queryNodes() -> Neo4jGraphStore.expandFromNodes()
+  -> retrieveContext()                             all retrieval; MCP search_context calls it directly, no LLM
+  -> GraphSearch.searchNodes() (see Search) -> Neo4jGraphStore.expandFromNodes()
   -> optional ProposalStorage.search(query, topK, { scope }) for unverified context
   -> formatGraphContext()                          src/core/rag/graphContext.ts
   -> generateAnswer() (src/core/llm/llmRequests.ts) system prompt: buildAnswerSystemPrompt() (promptRegistry.ts),
                                                    project guidance from the schema file per question
 ```
 
-Prompts: `prompts/answer-system.md`, `prompts/context-format.md`.
+Prompts: `prompts/answer-system.md`, `prompts/context-format.md`. Test: `test/askHistory.test.ts` (chat history in search and answer).
+
+## Search
+
+README: Search, Configuration (`search`).
+
+```text
+HybridRagService.retrieveContext(), IngestionService.retrieveExistingContext(), GraphReadService.searchNodes()/searchRelations()
+  -> GraphSearch                                   src/core/search/graphSearch.ts (settings: searchSettings.ts, config `search`:
+                                                   defaults, checks, the switches bm25 / vector)
+       searchWords(query)                          src/shared/searchWords.ts
+       GraphStore.textSearchNodes/Relations()      by words: src/adapters/neo4j/neo4jGraphStore.ts (textQueries(), 400 words each,
+                                                   scores added up; indexes knowledge_node_text, relates_to_text)
+       SearchStore.queryNodes/queryRelations()     by meaning: src/adapters/chroma/chromaVectorStore.ts
+       mergeRankings()                             src/core/search/rankFusion.ts (first hits, found by both, then bm25Share)
+Proposals: ProposalStorage.search() (see Proposal Storage), same helpers and settings
+```
+
+- Switches: `createVectorStore()` returns `NoVectorStore` (`src/adapters/chroma/noVectorStore.ts`) for `search.vector: false`, capability `vectorSearch` guards `AdminService` and the admin UI; `createAppDataStore()` passes `textSearch: false` for `search.bm25: false`; MCP texts through `searchedBy()` (`toolSupport.ts`) and `serverInstructions()`. Test: `test/searchSwitches.test.ts`.
+- What the Neo4j indexes read: `nodeSearchProperties()` / `relationSearchProperties()` (`neo4jRecords.ts`, `searchTokens()`), written by `writeSearchProperties()` in every write transaction; `toPlainValue()` hides them; `backfillSearchProperties()` in `createConstraints()` fills older records.
+- Typed-text match without this search: `Neo4jGraphStore.searchNodes()` (`GET /api/nodes/search`, MCP `match: "text"`).
+- Other names (`Also called:`): OTHER NAMES RULE in `prompts/extraction-system-custom.md`; no code reads it.
+- Tests: `test/search.test.ts` (words, merge), `test/graphSearch.test.ts` (both searches in Ask, ingest and the reads), `test/proposalStorage.test.ts` and `test/appDataStore.test.ts` (proposals). The in-memory graph store counts words, it has no BM25; the Neo4j queries need a live server (`test/mcpSmokeTest.ts` finds a node, a relation and a proposal by half of a name).
 
 ## Schema
 
@@ -151,7 +176,7 @@ README: Neo4j Schema (Identity and uniqueness, Write behavior), Commands (reinde
 
 - Write gate: `src/core/graph/graphWriteService.ts` is the only caller of store write methods (`applyPayload`, `writeNode`, `deleteNode`, `writeRelation`, `deleteRelation`, and the maintenance methods `wipeGraph`, `clearGraphVectors`, `reindexVectors`, `repairVectorIndex`, `restoreGraph`); `test/writeGate.test.ts` lists the allowed exceptions. Tests: `test/graphWrite.test.ts` (one graph call for deletes and upserts, vector sync, `VECTOR_SYNC_FAILED`, endpoint check before writing).
 - Ids: rules in `src/core/graph/graphIdentity.ts` (`relationIdFor()`, `graphNameFromId()`, `normalizeNodeName()`, `nodeIdFromReference()`, `labelFromName()`; test `test/graphIdentity.test.ts` pins the relation id hash); used by `normalizeGraphPayload()` (`graphPayload.ts`), `normalizeManualNode()` / `normalizeManualRelation()` in `src/core/proposals/manualRecords.ts` (manual and reviewer edits) and `GraphReadService.nodeId()`.
-- Constraints: `Neo4jGraphStore.ensureConstraints()` in `src/adapters/neo4j/neo4jGraphStore.ts`, called by `applyGraph`, `upsertNode`, `upsertRelation`.
+- Constraints: `Neo4jGraphStore.ensureConstraints()` in `src/adapters/neo4j/neo4jGraphStore.ts`, called by `applyGraph`, `upsertNode`, `upsertRelation`, `restoreGraph` and the full-text searches; it also creates the full-text indexes (see Search).
 - Rename guard: `normalizeManualNode()` (`manualRecords.ts`) and `isNameLocked` in `components/entity/NodeForm.js`.
 - Relation re-id on edit: `HitlService.editRelation()` -> `GraphWriteService.writeRelation(relation, { replaceId })` -> `Neo4jGraphStore.upsertRelation()` (one transaction).
 - Vector documents: `nodeDocument()` / `relationDocument()` / `upsertGraphIndex()` in `src/adapters/chroma/chromaVectorStore.ts`.

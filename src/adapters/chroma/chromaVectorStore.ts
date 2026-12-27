@@ -99,7 +99,7 @@ function uniqueById<T extends { id: string }>(records: T[] = []): T[] {
 
 export class ChromaVectorStore implements VectorStore {
 	// Optional features this store supports (src/core/contracts/stores.ts).
-	capabilities: SearchStoreCapabilities = Object.freeze({ relationSearch: true, vectorInspection: true });
+	capabilities: SearchStoreCapabilities = Object.freeze({ vectorSearch: true, vectorInspection: true });
 	config: ChromaConfig;
 	embeddingProvider: EmbeddingProvider | null;
 	connection: { host: string; port: number; ssl: boolean };

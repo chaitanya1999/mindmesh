@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 
-import { hitlShortRef } from "../toolSupport.ts";
+import { hitlShortRef, searchedBy } from "../toolSupport.ts";
 import type { ToolContext } from "../toolSupport.ts";
 
 // Read tools over the approved graph. Tools for optional store features are registered only when the
@@ -15,7 +15,7 @@ const QUERY_CYPHER_DESCRIPTION = [
 	"Neo4j checks that the query only reads; writes, schema changes, LOAD CSV, dbms.* and apoc.* are refused. 10 second timeout, at most `limit` rows. Pending proposals are not in Neo4j.",
 ].join("");
 
-export function registerGraphTools({ services, capabilities, scopes, readTool }: ToolContext): void {
+export function registerGraphTools({ services, search, capabilities, scopes, readTool }: ToolContext): void {
 	const { graphReadService, hitlService, ragService } = services;
 	const { scopeFilter, relationScopeFilter } = scopes;
 
@@ -23,12 +23,12 @@ export function registerGraphTools({ services, capabilities, scopes, readTool }:
 		"search_context",
 		"Search Context",
 		[
-			"Builds MindMesh's ready-made context for a question: the closest nodes by meaning, expanded through the graph. ",
+			`Builds MindMesh's ready-made context for a question: the nodes that fit it best, ${searchedBy(search)}, expanded through the graph. `,
 			"Use it as the first step for a question; use search_nodes, get_node, and the other read tools when it misses something. ",
 			"Cite node and relation ids in square brackets for graph-backed claims. With includePending, pending proposals are added as unverified knowledge: keep them separate from approved facts and say who contributed them.",
 		].join(""),
 		{
-			query: z.string().describe("The question or topic to build context for."),
+			query: z.string().describe("The question or topic to build context for. It has to stand on its own: MindMesh does not see the conversation, so write names instead of \"it\" or \"that screen\"."),
 			includePending: z.boolean().optional().describe("Also include pending (unapproved) proposals as unverified knowledge. Default false."),
 			depth: z.number().int().min(0).max(4).optional().describe("How many relation hops to expand from the closest nodes. Default: the server setting."),
 			...scopeFilter,
@@ -44,6 +44,7 @@ export function registerGraphTools({ services, capabilities, scopes, readTool }:
 					id: entry.id,
 					label: entry.metadata?.label ?? "",
 					type: entry.metadata?.type ?? "",
+					matchedBy: entry.matchedBy,
 					distance: entry.distance,
 				})),
 				...(includePending ? {
@@ -61,12 +62,15 @@ export function registerGraphTools({ services, capabilities, scopes, readTool }:
 		"search_nodes",
 		"Search Nodes",
 		[
-			"Finds approved graph nodes. match \"semantic\" (default) ranks by meaning; match \"text\" matches names, labels, and descriptions as text, which finds exact names such as API or field names that meaning search can miss. ",
-			"Use it to check whether an entity already exists before proposing it, trying text first for exact names. Results are full node records with ids.",
+			"Finds approved graph nodes. match \"hybrid\" (default) searches ",
+			[search.bm25 && "by words (names, API and field names, error codes, other names in descriptions)", search.vector && "by meaning"].filter(Boolean).join(" and "),
+			search.bm25 && search.vector ? ", and merges both" : "",
+			"; match \"text\" finds the query exactly as typed, also inside words. ",
+			"Use it to check whether an entity already exists before proposing it. Results are full node records with ids; `matchedBy` says which search found each one.",
 		].join(""),
 		{
 			query: z.string().describe("Name, phrase, or description to search for."),
-			match: z.enum(["semantic", "text"]).optional().describe("semantic (default) or text."),
+			match: z.enum(["hybrid", "text"]).optional().describe("hybrid (default) or text."),
 			type: z.string().optional().describe("Only nodes of this node type (see get_schema)."),
 			...scopeFilter,
 			limit: z.number().int().min(1).max(50).optional().describe("Maximum results. Default 10."),
@@ -74,20 +78,18 @@ export function registerGraphTools({ services, capabilities, scopes, readTool }:
 		async ({ query, match, type, scope, limit }) => graphReadService.searchNodes({ query, match, type, scope, limit }),
 	);
 
-	if (capabilities.relationSearch) {
-		readTool(
-			"search_relations",
-			"Search Relations",
-			"Finds approved relations (facts between two nodes) by meaning, optionally of one relation type. Each result has the relation, its information and description, and both endpoint nodes.",
-			{
-				query: z.string().describe("The fact or relationship to search for."),
-				relationType: z.string().optional().describe("Only relations of this type (see get_schema)."),
-				...relationScopeFilter,
-				limit: z.number().int().min(1).max(50).optional().describe("Maximum results. Default 10."),
-			},
-			async ({ query, relationType, scope, limit }) => graphReadService.searchRelations({ query, relationType, scope, limit }),
-		);
-	}
+	readTool(
+		"search_relations",
+		"Search Relations",
+		`Finds approved relations (facts between two nodes) ${searchedBy(search)}: endpoint names, relation type, information and description. Optionally of one relation type. Each result has the relation, its information and description, and both endpoint nodes.`,
+		{
+			query: z.string().describe("The fact or relationship to search for."),
+			relationType: z.string().optional().describe("Only relations of this type (see get_schema)."),
+			...relationScopeFilter,
+			limit: z.number().int().min(1).max(50).optional().describe("Maximum results. Default 10."),
+		},
+		async ({ query, relationType, scope, limit }) => graphReadService.searchRelations({ query, relationType, scope, limit }),
+	);
 
 	readTool(
 		"get_node",

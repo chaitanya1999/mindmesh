@@ -5,7 +5,8 @@ import type { NormalizedPayload, PayloadNode, PayloadNodeDelete, PayloadRelation
 import type { IngestionConfig, LoggingConfig } from "../contracts/config.ts";
 import type { DebugLogger, LlmProvider } from "../contracts/providers.ts";
 import type { GraphNode, GraphRelation, Proposal } from "../contracts/records.ts";
-import type { GraphStore, IndexHit, VectorStore } from "../contracts/stores.ts";
+import type { GraphStore } from "../contracts/stores.ts";
+import type { GraphHit, GraphSearch } from "../search/graphSearch.ts";
 import type { Prompts } from "../prompts/promptRegistry.ts";
 import type { GraphSchema } from "../schema/graphSchema.ts";
 import { extractGraph } from "../llm/llmRequests.ts";
@@ -32,7 +33,7 @@ export interface PendingHitlContext {
 }
 
 export interface ExistingContext {
-	entryNodes: IndexHit[];
+	entryNodes: GraphHit[];
 	graph: { nodes: GraphNode[]; relations: GraphRelation[] };
 	pendingHitl: PendingHitlContext;
 	context: string;
@@ -196,8 +197,9 @@ function reconcileExtractionWithPendingHitl(extractedGraph: RawGraphPayload, pen
 	};
 }
 
-// The proposals closest in meaning, plus the most recent ones (a fresh proposal may not rank yet).
-async function retrievePendingHitlNotes(proposals: ProposalStorage, text: string, topK: number, excludeNoteIds: string[] = []): Promise<Proposal[]> {
+// The `topK` pending proposals that fit the text best, plus the `recent` newest ones whatever their topic, so what was
+// submitted a moment ago is not proposed again.
+async function retrievePendingHitlNotes(proposals: ProposalStorage, text: string, { topK, recent, excludeNoteIds = [] }: { topK: number; recent: number; excludeNoteIds?: string[] }): Promise<Proposal[]> {
 	const excluded = new Set(excludeNoteIds);
 	const byId = new Map<string, Proposal>();
 	for (const note of await proposals.search(text, topK)) {
@@ -206,8 +208,9 @@ async function retrievePendingHitlNotes(proposals: ProposalStorage, text: string
 		}
 	}
 
-	const recentLimit = Math.max(topK * 5, 20);
-	for (const note of await proposals.listNotes({ status: "pending", limit: recentLimit, order: "newest" })) {
+	// A list limit of 0 would mean "all".
+	const newest = recent > 0 ? await proposals.listNotes({ status: "pending", limit: recent, order: "newest" }) : [];
+	for (const note of newest) {
 		if (note?.id && !byId.has(note.id)) {
 			byId.set(note.id, note);
 		}
@@ -219,16 +222,16 @@ async function retrievePendingHitlNotes(proposals: ProposalStorage, text: string
 export class IngestionService {
 	llmProvider: LlmProvider | null;
 	graphStore: GraphStore;
-	vectorStore: VectorStore;
+	graphSearch: GraphSearch;
 	proposals: ProposalStorage;
 	prompts: Prompts;
 	logging: LoggingConfig | null;
-	ingestion: { mode: "auto" | "hitl"; hitlDefaultUserName: string; contextEnabled: boolean; contextTopK: number; contextDepth: number };
+	ingestion: { mode: "auto" | "hitl"; hitlDefaultUserName: string; contextEnabled: boolean; contextTopK: number; contextProposalTopK: number; contextRecentProposals: number; contextDepth: number };
 
-	constructor({ llmProvider, graphStore, vectorStore, proposals, prompts, logging = null, ingestion = {} }: {
+	constructor({ llmProvider, graphStore, graphSearch, proposals, prompts, logging = null, ingestion = {} }: {
 		llmProvider: LlmProvider | null;
 		graphStore: GraphStore;
-		vectorStore: VectorStore;
+		graphSearch: GraphSearch;
 		proposals: ProposalStorage;
 		prompts: Prompts;
 		logging?: LoggingConfig | null;
@@ -236,7 +239,7 @@ export class IngestionService {
 	}) {
 		this.llmProvider = llmProvider;
 		this.graphStore = graphStore;
-		this.vectorStore = vectorStore;
+		this.graphSearch = graphSearch;
 		this.proposals = proposals;
 		this.prompts = prompts;
 		this.logging = logging;
@@ -244,13 +247,19 @@ export class IngestionService {
 			mode: normalizeIngestionMode(ingestion.mode),
 			hitlDefaultUserName: ingestion.hitlDefaultUserName || "web-user",
 			contextEnabled: ingestion.contextEnabled ?? true,
-			contextTopK: ingestion.contextTopK ?? 5,
+			contextTopK: ingestion.contextTopK ?? 25,
+			contextProposalTopK: ingestion.contextProposalTopK ?? 5,
+			contextRecentProposals: ingestion.contextRecentProposals ?? 10,
 			contextDepth: ingestion.contextDepth ?? 1,
 		};
 	}
 
 	async retrievePendingHitlContext({ text, graphSchema, excludeNoteIds = [] }: { text: string; graphSchema: GraphSchema; excludeNoteIds?: string[] }): Promise<PendingHitlContext> {
-		const notes = await retrievePendingHitlNotes(this.proposals, text, this.ingestion.contextTopK, excludeNoteIds);
+		const notes = await retrievePendingHitlNotes(this.proposals, text, {
+			topK: this.ingestion.contextProposalTopK,
+			recent: this.ingestion.contextRecentProposals,
+			excludeNoteIds,
+		});
 		if (notes.length === 0) {
 			return emptyPendingHitl();
 		}
@@ -331,7 +340,7 @@ export class IngestionService {
 			};
 		}
 
-		const entryNodes = await this.vectorStore.queryNodes(text, this.ingestion.contextTopK);
+		const entryNodes = await this.graphSearch.searchNodes(text, this.ingestion.contextTopK);
 		const nodeIds = [...new Set(entryNodes.map((node) => node.id).filter(Boolean))];
 		const graph: ExistingContext["graph"] = nodeIds.length > 0
 			? await this.graphStore.expandFromNodes(nodeIds, this.ingestion.contextDepth)
@@ -433,7 +442,7 @@ export class IngestionService {
 			logStep(debugLogger, `[ingest] Input preview: ${previewText(text, 180)}`);
 			logStep(
 				debugLogger,
-				`[ingest] Context settings: enabled=${this.ingestion.contextEnabled}, topK=${this.ingestion.contextTopK}, depth=${this.ingestion.contextDepth}`,
+				`[ingest] Context settings: enabled=${this.ingestion.contextEnabled}, topK=${this.ingestion.contextTopK}, depth=${this.ingestion.contextDepth}, proposals=${this.ingestion.contextProposalTopK} found + ${this.ingestion.contextRecentProposals} newest`,
 			);
 
 			logStep(debugLogger, "[ingest] Loading graph schema...");
@@ -467,6 +476,8 @@ export class IngestionService {
 				schemaPath: graphSchema.path,
 				ingestContextEnabled: this.ingestion.contextEnabled,
 				ingestContextTopK: this.ingestion.contextTopK,
+				ingestContextProposalTopK: this.ingestion.contextProposalTopK,
+				ingestContextRecentProposals: this.ingestion.contextRecentProposals,
 				ingestContextDepth: this.ingestion.contextDepth,
 			});
 			debugLogger.json("Retrieved Ingestion Context", {

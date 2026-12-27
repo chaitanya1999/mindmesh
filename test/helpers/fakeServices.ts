@@ -11,6 +11,7 @@ import type { AppliedGraph } from "../../src/core/graph/graphWriteService.ts";
 import { formatGraphRecords } from "../../src/core/ingestion/recordSyntax.ts";
 import { IngestionService } from "../../src/core/ingestion/ingestionService.ts";
 import { loadPrompts, type Prompts } from "../../src/core/prompts/promptRegistry.ts";
+import { GraphSearch } from "../../src/core/search/graphSearch.ts";
 import { HitlService, type PendingProposal } from "../../src/core/proposals/hitlService.ts";
 import { ProposalStorage, type ProposalIndex } from "../../src/core/proposals/proposalStorage.ts";
 import { SqliteAppDataStore } from "../../src/adapters/sqlite/sqliteAppDataStore.ts";
@@ -91,13 +92,17 @@ export function memoryProposals(index: Partial<ProposalIndex> = {}): ProposalSto
 }
 
 // IngestionService over fake stores that implement only what each test reaches. Proposals go to an in-memory
-// SQLite store unless the test passes its own.
-export function ingestionWith({ graphStore, vectorStore, proposals, ...options }: Omit<ConstructorParameters<typeof IngestionService>[0], "graphStore" | "vectorStore" | "proposals"> & {
+// SQLite store unless the test passes its own. The search by words finds nothing unless the test's graph store has it.
+export function ingestionWith({ graphStore, vectorStore, proposals, ...options }: Omit<ConstructorParameters<typeof IngestionService>[0], "graphStore" | "graphSearch" | "proposals"> & {
 	graphStore: Partial<GraphStore>;
 	vectorStore: Partial<VectorStore>;
 	proposals?: ProposalStorage;
 }): IngestionService {
-	return new IngestionService({ ...options, graphStore: graphStore as GraphStore, vectorStore: vectorStore as VectorStore, proposals: proposals ?? memoryProposals() });
+	const graphSearch = new GraphSearch({
+		graphStore: { textSearchNodes: async () => [], ...graphStore } as GraphStore,
+		vectorStore: vectorStore as VectorStore,
+	});
+	return new IngestionService({ ...options, graphStore: graphStore as GraphStore, graphSearch, proposals: proposals ?? memoryProposals() });
 }
 
 // HitlService around a bare IngestionService, for tests that build the ingestion service with fake stores.
@@ -105,7 +110,7 @@ export function hitlFor(ingestionService: IngestionService): HitlService {
 	return new HitlService({
 		ingestionService,
 		graphStore: ingestionService.graphStore,
-		vectorStore: ingestionService.vectorStore,
+		vectorStore: ingestionService.graphSearch.vectorStore as VectorStore,
 		schemaConfig: { schema: ingestionService.prompts.graphSchema },
 	});
 }

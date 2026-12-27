@@ -35,7 +35,7 @@ Approve writes the graph (Neo4j), then merges type suggestions into the schema f
 
 ### A proposal whose index write failed is not found by meaning until a reindex
 
-A proposal change always wins over the proposal index (owner, 2026-12-24): when the embedding or Chroma step fails, the proposal is kept and the request returns a warning (`hitlNote.indexWarning`, MCP `warning`). The proposal shows in the review lists, but ingestion's pending context, Ask's unverified knowledge and MCP `search_proposals` miss it until the admin **Reindex** or `npm run kg:reindex-vectors`.
+A proposal change always wins over the proposal index (owner, 2026-12-24): when the embedding or Chroma step fails, the proposal is kept and the request returns a warning (`hitlNote.indexWarning`, MCP `warning`). The proposal shows in the review lists, and is found by its words, but ingestion's pending context, Ask's unverified knowledge and MCP `search_proposals` cannot find it by meaning until the admin **Reindex** or `npm run kg:reindex-vectors`.
 
 ### Proposal searches can delete stale index entries
 
@@ -76,6 +76,31 @@ The API and MCP have one.
 ### Keep the SQLite file on a local disk, outside synced folders
 
 The web server and the MCP server use the file at the same time in WAL mode (write-ahead log): a write first goes to `mindmesh.db-wal` beside the database and is folded into `mindmesh.db` later, and the processes coordinate through a shared-memory file (`mindmesh.db-shm`) and file locks. Network drives do not provide that shared memory and lock reliably, and sync tools (OneDrive, Dropbox, Google Drive) copy the three files at different moments, so a synced copy can miss recent writes or be damaged. Keep `appData.sqlite.path` on a local disk outside a synced folder (the default `data/appdata/mindmesh.db` is fine when the repository is). Back up with the admin backup, or copy all three files while no MindMesh process runs.
+
+## Search and Ask
+
+### Long chats make the web UI's Ask search badly
+
+Ask puts the last 6 chat messages, answers included, in front of the question and searches with all of it (the messages only, without labels such as "User:"). Old answers drown the question, and after about two long answers it is cut off entirely (next entry), so the search ignores what was asked. Measured 2026-12-27 with the default embedding model on made-up text: the similarity between a question and its matching node fell from 0.92 without history to 0.30 after three 700-character answers; after two 1,500-character answers, two unrelated questions gave the same embedding. MCP and the CLI send no history and are not affected.
+
+Accepted by the owner (2026-12-27) because MindMesh is used through MCP for now. The fix is planned as stage 1 of MM-034 Agentic Ask on the server. Until then, refresh the page before a new topic (that clears the history), or set `rag.memory.enabled` to `false`; follow-up questions must then stand on their own.
+
+### The default embedding model reads only the start of a long text
+
+With `embedding.provider` `chroma`, texts are embedded by `all-MiniLM-L6-v2`, which reads at most 512 tokens (measured: nothing after 400 to 500 plain English words; fewer with technical names) and ignores the rest without an error. This affects:
+
+- Ingest, also over MCP (`get_ingest_prompt`): the search by meaning for existing nodes and proposals sees only the start of a longer text. The model that extracts still gets the whole text.
+- Long node and relation descriptions, and proposals with a long input: only their start can be found by meaning.
+
+The search by words (README, Search) reads the whole text, so an existing node is still found when the text uses its name, a code or an `Also called:` name. What stays missing: a node that a later part of a long text only describes in other words. Accepted for now (owner, 2026-12-27); a better solution is MM-035 Long texts beyond the embedding token limit. Until then, ingest long texts in parts when that matters.
+
+### A Neo4j login that may only read cannot search
+
+The search by words needs two full-text indexes, and the Neo4j store creates them, with its constraints, before the first search or write of a process. With a login that may not create indexes, or while duplicate ids keep a constraint from being created, searching fails, not only saving. Accepted (owner, 2026-12-28): saving fails in the same cases, so the setup has to be repaired anyway. It would matter for a login that is meant to only read.
+
+### The search by words does not know word endings
+
+"duplicates" does not find "duplicate" by words; the search by meaning usually does. It matters more when MindMesh runs without vectors (`search.vector: false`, MM-009 SQLite lite store).
 
 ## Vectors and scope
 

@@ -1,6 +1,8 @@
 import { AdminService } from "../core/admin/adminService.ts";
 import { GraphReadService } from "../core/graph/graphReadService.ts";
 import { GraphWriteService } from "../core/graph/graphWriteService.ts";
+import { GraphSearch } from "../core/search/graphSearch.ts";
+import { searchSettings } from "../core/search/searchSettings.ts";
 import { createGraphStore } from "../adapters/neo4j/providerFactory.ts";
 import { HitlService } from "../core/proposals/hitlService.ts";
 import { ProposalStorage } from "../core/proposals/proposalStorage.ts";
@@ -43,6 +45,8 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 	const { withLlm = true, llmProviderName } = overrides;
 	// Process-wide: which kinds of scope are in use (config scope.nodes / scope.relations).
 	setScopeSettings(config.scope);
+	// Checked before anything is opened: a wrong search setting stops the start.
+	searchSettings(config.search);
 	const prompts = overrides.prompts ?? loadPrompts(config);
 	const llmProvider = overrides.llmProvider !== undefined
 		? overrides.llmProvider
@@ -51,13 +55,14 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 	const vectorStore = overrides.vectorStore ?? await createVectorStore(config);
 	const graphWriteService = new GraphWriteService({ graphStore, vectorStore });
 	const appDataStore = overrides.appDataStore ?? await createAppDataStore(config, { baseDir: PROJECT_ROOT });
-	const proposalStorage = new ProposalStorage({ appData: appDataStore, index: vectorStore });
-	const graphReadService = new GraphReadService({ graphStore, vectorStore, schemaConfig: config });
+	const proposalStorage = new ProposalStorage({ appData: appDataStore, index: vectorStore, settings: config.search });
+	const graphSearch = new GraphSearch({ graphStore, vectorStore, settings: config.search });
+	const graphReadService = new GraphReadService({ graphStore, vectorStore, graphSearch, schemaConfig: config });
 
 	const ingestionService = new IngestionService({
 		llmProvider,
 		graphStore,
-		vectorStore,
+		graphSearch,
 		proposals: proposalStorage,
 		prompts,
 		logging: config.logging,
@@ -81,10 +86,11 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 	const ragService = new HybridRagService({
 		llmProvider,
 		graphStore,
-		vectorStore,
+		graphSearch,
 		proposals: proposalStorage,
 		prompts,
 		topK: config.rag?.topK,
+		proposalTopK: config.rag?.proposalTopK,
 		depth: config.rag?.depth,
 		logging: config.logging,
 		memoryEnabled: config.rag?.memory?.enabled,
@@ -107,6 +113,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 		appDataStore,
 		// Optional features the configured stores support (src/core/capabilities.ts).
 		capabilities: storeCapabilities(graphStore, vectorStore),
+		graphSearch,
 		graphReadService,
 		graphWriteService,
 		proposalStorage,

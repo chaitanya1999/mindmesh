@@ -85,7 +85,9 @@ export interface EmbeddingConfig {
 }
 
 export interface RagConfig {
+	// Nodes kept, and pending proposals kept, by Ask.
 	topK?: number;
+	proposalTopK?: number;
 	depth?: number;
 	memory?: { enabled?: boolean; maxMessages?: number; maxMessageChars?: number };
 }
@@ -94,8 +96,22 @@ export interface IngestionConfig {
 	mode?: "auto" | "hitl" | string;
 	hitlDefaultUserName?: string;
 	contextEnabled?: boolean;
+	// Nodes kept; pending proposals kept by search; newest pending proposals added whatever their topic.
 	contextTopK?: number;
+	contextProposalTopK?: number;
+	contextRecentProposals?: number;
 	contextDepth?: number;
+}
+
+// Which searches run, and how their results are merged (src/core/search/searchSettings.ts has the defaults).
+export interface SearchConfig {
+	// The search by words (BM25), and the search by meaning (vectors). Not both false.
+	bm25?: boolean;
+	vector?: boolean;
+	candidates?: number;
+	bm25Share?: number;
+	rrfK?: number;
+	nameWeight?: number;
 }
 
 export interface LoggingConfig {
@@ -126,6 +142,7 @@ export interface MindMeshConfig {
 	embedding: EmbeddingConfig;
 	rag?: RagConfig;
 	ingestion?: IngestionConfig;
+	search?: SearchConfig;
 	schema?: { path?: string };
 	scope?: Partial<ScopeSettings>;
 	logging?: LoggingConfig;

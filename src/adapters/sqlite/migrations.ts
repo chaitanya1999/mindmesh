@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 // The app data schema, one step per version: `PRAGMA user_version` holds how many steps a database has applied.
-// A released step is never edited; a change to the schema is a new step at the end.
+// A released step is never edited; a change to the schema is a new step at the end. The word index of the proposals is
+// not a step: it is derived from them, and proposals.ts creates and refreshes it at start when the search by words is on.
 export const MIGRATIONS: readonly string[] = [
 	// 1: proposals. The body is the records as pipe text; the counts are recomputed whenever the text changes.
 	`CREATE TABLE proposals (

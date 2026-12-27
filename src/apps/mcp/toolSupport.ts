@@ -6,6 +6,8 @@ import * as z from "zod/v4";
 
 import type { MindMesh } from "../../bootstrap/createMindMesh.ts";
 import type { Capabilities } from "../../core/capabilities.ts";
+import type { SearchSettings } from "../../core/search/searchSettings.ts";
+import type { MatchedBy } from "../../core/contracts/records.ts";
 import { scopeDimensions, scopeEnabled } from "../../core/contracts/scope.ts";
 import type { ScopeDimension, ScopeInput } from "../../core/contracts/scope.ts";
 import type { ProposalListItem } from "../../core/proposals/proposalViews.ts";
@@ -46,7 +48,7 @@ export function toolError(toolName: string, error: unknown): McpError {
 }
 
 // Short list form of a pending proposal, shared by search_proposals and list_proposals.
-export function proposalSummary(item: ProposalListItem & { distance?: number | null }) {
+export function proposalSummary(item: ProposalListItem & { distance?: number | null; matchedBy?: MatchedBy[] }) {
 	return {
 		ref: hitlShortRef(item.id),
 		id: item.id,
@@ -65,7 +67,7 @@ export function proposalSummary(item: ProposalListItem & { distance?: number | n
 		},
 		signals: { ambiguity: item.ambiguityCount, contradiction: item.contradictionCount },
 		reviewerNotes: item.reviewerNotes,
-		...(item.distance === undefined ? {} : { distance: item.distance }),
+		...(item.matchedBy ? { matchedBy: item.matchedBy, distance: item.distance } : {}),
 	};
 }
 
@@ -127,9 +129,18 @@ export function scopeArguments(schema: GraphSchema): ScopeArguments {
 	return { nodeScopes, scopeArgument, scopeFilter, relationScopeFilter, ingestScope, scopeSummary };
 }
 
+// Which searches run (config.json search.bm25 / search.vector), for tool descriptions: an agent has to know that a
+// synonym finds nothing by words, and that an exact code can be missed by meaning.
+export type SearchSwitches = Pick<SearchSettings, "bm25" | "vector">;
+
+export function searchedBy({ bm25, vector }: SearchSwitches): string {
+	return [bm25 && "by words", vector && "by meaning"].filter(Boolean).join(" and ");
+}
+
 // What a tool file needs to register its tools.
 export interface ToolContext {
 	services: MindMesh;
+	search: SearchSwitches;
 	capabilities: Capabilities;
 	scopes: ScopeArguments;
 	registerTool<Shape extends ZodRawShapeCompat>(name: string, annotations: ToolAnnotations, title: string, description: string, inputSchema: Shape, handler: ToolHandler<Shape>): void;

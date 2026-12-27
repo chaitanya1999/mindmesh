@@ -274,14 +274,18 @@ describe("MCP read tools", () => {
 		assert.match(withPending.pending.proposals[0].ref, /^#/);
 	});
 
-	it("search_nodes semantic returns graph records, filters by type, and skips stale vectors", async () => {
+	it("search_nodes returns graph records, says which search found them, filters by type, and skips stale vectors", async () => {
 		await seedGraph({ nodes: [node("a_screen", "screen", "A Screen", "From Neo4j."), node("b_api", "api", "B API")] });
 		await services.vectorStore.upsertNode({ ...node("ghost_screen", "screen", "Ghost"), description: "" });
 
 		const all = await callTool("search_nodes", { query: "anything" });
-		assert.equal(all.match, "semantic");
+		assert.equal(all.match, "hybrid");
 		assert.deepEqual(all.results.map((item: Item) => item.id).sort(), ["node:a_screen", "node:b_api"]);
 		assert.equal(all.results.find((item: Item) => item.id === "node:a_screen").description, "From Neo4j.");
+
+		const named = (await callTool("search_nodes", { query: "b_api" })).results;
+		assert.deepEqual(named[0].matchedBy, ["text", "meaning"]);
+		assert.deepEqual(named.find((item: Item) => item.id === "node:a_screen").matchedBy, ["meaning"]);
 
 		const screens = await callTool("search_nodes", { query: "anything", type: "screen" });
 		assert.deepEqual(screens.results.map((item: Item) => item.id), ["node:a_screen"]);

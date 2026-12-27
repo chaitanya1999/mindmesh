@@ -153,11 +153,11 @@ export function AdminApp() {
 			<div class="admin-body">
 				{statusLine}
 				{tab === "overview" && <AdminOverview overview={overview} loading={loadingOverview} onRefresh={loadOverview} />}
-				{tab === "maintenance" && <AdminMaintenance request={request} onMessage={showMessage} onChanged={loadOverview} />}
+				{tab === "maintenance" && <AdminMaintenance request={request} capabilities={overview?.capabilities} onMessage={showMessage} onChanged={loadOverview} />}
 				{tab === "query" && (overview
 					? <AdminQueryConsole request={request} collections={overview.chroma.collections} capabilities={overview.capabilities} onMessage={showMessage} />
 					: <p class="muted-copy">Loading collections...</p>)}
-				{tab === "danger" && <AdminDangerZone request={request} onMessage={showMessage} onChanged={loadOverview} />}
+				{tab === "danger" && <AdminDangerZone request={request} capabilities={overview?.capabilities} onMessage={showMessage} onChanged={loadOverview} />}
 				{tab === "audit" && <AdminAuditLog request={request} onMessage={showMessage} />}
 			</div>
 		</main>

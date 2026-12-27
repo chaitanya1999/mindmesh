@@ -116,8 +116,11 @@ export interface Proposal {
 	contradictionCount?: number;
 }
 
-// A proposal found by meaning, with its distance to the query.
-export type ProposalHit = Proposal & { distance?: number | null };
+// Which searches found a hit: the search by words (BM25), the search by meaning (vectors), or both.
+export type MatchedBy = "text" | "meaning";
+
+// A proposal found by a search. `distance` is null when only the search by words found it.
+export type ProposalHit = Proposal & { distance?: number | null; matchedBy?: MatchedBy[] };
 
 export interface ProposalPage {
 	notes: Proposal[];

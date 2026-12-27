@@ -11,7 +11,7 @@ export async function createAppDataStore(config: MindMeshConfig, { baseDir }: { 
 		const { SqliteAppDataStore } = await import("./sqliteAppDataStore.ts");
 		const configured = config.appData?.sqlite?.path ?? "";
 		const filePath = configured && configured !== ":memory:" ? path.resolve(baseDir, configured) : configured;
-		return new SqliteAppDataStore(filePath);
+		return new SqliteAppDataStore(filePath, { textSearch: config.search?.bm25 !== false });
 	}
 
 	throw new Error(provider

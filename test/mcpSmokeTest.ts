@@ -3,15 +3,23 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PROJECT_ROOT, getConfig } from "../src/core/config.ts";
+import type { Proposal } from "../src/core/contracts/records.ts";
 import { createGraphStore } from "../src/adapters/neo4j/providerFactory.ts";
 import { createVectorStore } from "../src/adapters/chroma/providerFactory.ts";
 import { createAppDataStore } from "../src/adapters/sqlite/providerFactory.ts";
+import { createMindMesh } from "../src/bootstrap/createMindMesh.ts";
 import { ProposalStorage } from "../src/core/proposals/proposalStorage.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serverPath = path.join(__dirname, "..", "src", "apps", "mcp", "server.ts");
 const SMOKE_SOURCE_NAME = "mcp_smoke_test_node";
 const SMOKE_TARGET_NAME = "mcp_smoke_test_target";
+// What the searches must find by half of a name (seedSearch()). The words exist nowhere else.
+const SEARCH_NODES = [
+	{ name: "mcp_smoke_test_search_node", label: "ZzquokkaLedger" },
+	{ name: "mcp_smoke_test_search_target", label: "ZznumbatScreen" },
+] as const;
+const SEARCH_PROPOSAL_ID = "hitl:mcp-smoke-test-search";
 let createdHitlNoteId: string | null = null;
 // stdout must carry only MCP protocol messages; anything else breaks strict clients.
 const nonJsonLines: string[] = [];
@@ -77,8 +85,32 @@ child.on("exit", (code) => {
 	console.error(`[server exited with code ${code}]`);
 });
 
+// Saves two nodes, a relation and a proposal, as an approval and an ingest would, for the server to find.
+async function seedSearch(): Promise<{ bm25: boolean; vector: boolean }> {
+	const services = await createMindMesh(getConfig(), { withLlm: false });
+	try {
+		const [source, target] = SEARCH_NODES;
+		for (const { name, label } of SEARCH_NODES) {
+			await services.graphWriteService.writeNode({ id: `node:${name}`, name, label, type: "screen", description: "A node created by the MCP smoke test.", scope: [] });
+		}
+		await services.graphWriteService.writeRelation({ id: "rel:mcp_smoke_test_search", sourceId: `node:${source.name}`, targetId: `node:${target.name}`, relation: "uses", information: "calls ZzwallabyQueue", description: "", scope: [] });
+		await services.proposalStorage.create({
+			id: SEARCH_PROPOSAL_ID,
+			status: "pending",
+			source: "mcp-smoke-test",
+			userInput: "ZzbilbyReport is created by the MCP smoke test.",
+			llmResponse: "",
+			createdAt: new Date().toISOString(),
+		} as Proposal);
+		return services.graphSearch.settings;
+	} finally {
+		await services.close();
+	}
+}
+
 async function main() {
 	try {
+		const search = await seedSearch();
 		const init = await send("initialize", {
 			protocolVersion: "2025-03-26",
 			capabilities: {},
@@ -102,6 +134,21 @@ async function main() {
 				throw new Error(`${name} returned error: ${result.content?.[0]?.text ?? "no message"}`);
 			}
 			return JSON.parse(result.content?.[0]?.text ?? "{}");
+		}
+
+		// The searches on the real stores. By words, half of a name finds the record; by meaning alone, it only has to
+		// be among the results.
+		for (const [tool, query, id] of [
+			["search_nodes", "zzquokka", `node:${SEARCH_NODES[0].name}`],
+			["search_relations", "zzwallaby", "rel:mcp_smoke_test_search"],
+			["search_proposals", "zzbilby", SEARCH_PROPOSAL_ID],
+		] as const) {
+			const { results } = await callTool(tool, { query, limit: 50 });
+			const found = results.find((item: { id: string }) => item.id === id);
+			if (!found || (search.bm25 && !found.matchedBy.includes("text"))) {
+				throw new Error(`${tool} did not find ${id} by "${query}" (${results.length} results).`);
+			}
+			console.log(`${tool} OK: found ${id} by "${query}" (${found.matchedBy.join(", ")})`);
 		}
 
 		const contextParsed = await callTool("search_context", { query: "What does the Booking screen use?" });
@@ -159,7 +206,12 @@ async function main() {
 		console.error("\nSMOKE TEST FAILED:", error instanceof Error ? error.message : error);
 		process.exitCode = 1;
 	} finally {
-		child.kill();
+		// Opening the app data store in the moment a killed process still holds it fails on Windows ("disk I/O error").
+		if (child.exitCode === null && child.signalCode === null) {
+			const exited = new Promise((resolve) => child.once("exit", resolve));
+			child.kill();
+			await exited;
+		}
 		try {
 			await cleanUp();
 		} catch (error) {
@@ -177,11 +229,9 @@ async function cleanUp() {
 	const appDataStore = await createAppDataStore(config, { baseDir: PROJECT_ROOT });
 
 	try {
-		if (createdHitlNoteId) {
-			await new ProposalStorage({ appData: appDataStore, index: vectorStore }).delete([createdHitlNoteId]);
-		}
+		await new ProposalStorage({ appData: appDataStore, index: vectorStore }).delete([SEARCH_PROPOSAL_ID, ...(createdHitlNoteId ? [createdHitlNoteId] : [])]);
 
-		const nodeIds = [`node:${SMOKE_SOURCE_NAME}`, `node:${SMOKE_TARGET_NAME}`];
+		const nodeIds = [SMOKE_SOURCE_NAME, SMOKE_TARGET_NAME, ...SEARCH_NODES.map(({ name }) => name)].map((name) => `node:${name}`);
 		const relationIds = [];
 		for (const nodeId of nodeIds) {
 			const result = await graphStore.deleteNode(nodeId);
@@ -191,7 +241,7 @@ async function cleanUp() {
 		if (relationIds.length > 0) {
 			await vectorStore.deleteRelations(relationIds);
 		}
-		console.log(`cleanup OK: removed smoke test nodes${createdHitlNoteId ? " and HITL proposal" : ""}.`);
+		console.log(`cleanup OK: removed smoke test nodes and proposals.`);
 	} finally {
 		await graphStore.close();
 		await appDataStore.close();

@@ -305,10 +305,10 @@ export class HitlService {
 		return this.proposals.clear();
 	}
 
-	// Pending proposals ranked by meaning (vector search over the proposal collection). Always unverified.
+	// The pending proposals that fit the text best, by words and by meaning. Always unverified.
 	async searchProposals({ query, limit = 10 }: { query: string; limit?: number }) {
 		const notes = await this.proposals.search(query, limit);
-		return notes.map((note) => ({ ...this.listItem(note), distance: note.distance, verified: false }));
+		return notes.map((note) => ({ ...this.listItem(note), matchedBy: note.matchedBy, distance: note.distance, verified: false }));
 	}
 
 	// Pending changes that would touch one node: its own records and relations that use it.

@@ -1,5 +1,5 @@
 // Ingestion context settings: ingestion.contextTopK / contextDepth win; when they are not configured, ingestion
-// uses rag.topK / rag.depth; with neither, the defaults 5 and 1. The admin runtime summary shows the same values.
+// uses rag.topK / rag.depth; with neither, the defaults 25 and 1. The admin runtime summary shows the same values.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createMindMesh } from "../src/bootstrap/createMindMesh.ts";
@@ -34,7 +34,7 @@ describe("ingestion context settings", () => {
 		assert.deepEqual(await contextSettings({ rag: { topK: 8, depth: 3 }, ingestion: { contextTopK: 2 } }), [2, 3], "each setting falls back on its own");
 	});
 
-	it("use 5 and 1 when neither section sets them", async () => {
-		assert.deepEqual(await contextSettings({ ingestion: {} }), [5, 1]);
+	it("use 25 and 1 when neither section sets them", async () => {
+		assert.deepEqual(await contextSettings({ ingestion: {} }), [25, 1]);
 	});
 });
