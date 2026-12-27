@@ -128,7 +128,7 @@ export function describeRuntime(config: Partial<MindMeshConfig>): Record<string,
 		ingestMode: config.ingestion?.mode,
 		ingestContextEnabled: config.ingestion?.contextEnabled,
 		// What ingestion uses: its own setting, else the rag one (createMindMesh()), else the IngestionService default.
-		ingestContextTopK: config.ingestion?.contextTopK ?? config.rag?.topK ?? 5,
+		ingestContextTopK: config.ingestion?.contextTopK ?? config.rag?.topK ?? 15,
 		ingestContextDepth: config.ingestion?.contextDepth ?? config.rag?.depth ?? 1,
 		ragMemoryEnabled: config.rag?.memory?.enabled,
 		ragMemoryMaxMessages: config.rag?.memory?.maxMessages,

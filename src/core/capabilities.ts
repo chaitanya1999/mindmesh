@@ -6,7 +6,6 @@ import type { GraphStore, SearchStore } from "./contracts/stores.ts";
 export interface Capabilities {
 	cypher: boolean;
 	paths: boolean;
-	relationSearch: boolean;
 	vectorInspection: boolean;
 }
 
@@ -24,7 +23,6 @@ export function storeCapabilities(graphStore: MaybeStore<GraphStore>, vectorStor
 	return {
 		cypher: declares(graphStore, "cypher", "runReadOnlyQuery"),
 		paths: declares(graphStore, "paths", "findPaths"),
-		relationSearch: declares(vectorStore, "relationSearch", "queryRelations"),
 		vectorInspection: declares(vectorStore, "vectorInspection", "listCollectionsWithCounts", "queryCollections"),
 	};
 }
@@ -32,7 +30,6 @@ export function storeCapabilities(graphStore: MaybeStore<GraphStore>, vectorStor
 const FEATURE_NAMES: Record<Capability, string> = {
 	cypher: "Cypher queries",
 	paths: "Path search",
-	relationSearch: "Relation search",
 	vectorInspection: "Vector index inspection",
 };
 

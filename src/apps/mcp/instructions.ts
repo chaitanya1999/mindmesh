@@ -10,7 +10,7 @@ export function serverInstructions({ capabilities, scopes, allowReviewDecisions 
 	const { nodeScopes, scopeSummary } = scopes;
 	const deeperTools = [
 		"search_nodes",
-		capabilities.relationSearch && "search_relations",
+		"search_relations",
 		"get_node",
 		"explore_graph",
 		capabilities.paths && "find_paths",

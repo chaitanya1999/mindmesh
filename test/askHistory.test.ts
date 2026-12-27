@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, describe, it } from "node:test";
 import { HybridRagService } from "../src/core/rag/hybridRagService.ts";
-import type { VectorStore } from "../src/core/contracts/stores.ts";
+import type { GraphSearch } from "../src/core/search/graphSearch.ts";
 import type { ProposalStorage } from "../src/core/proposals/proposalStorage.ts";
 import { createTestServices, records } from "./helpers/testServices.ts";
 
@@ -19,10 +19,10 @@ describe("Ask with chat history", async () => {
 	after(() => services.cleanUp());
 
 	const searched: { nodes: string[]; proposals: string[] } = { nodes: [], proposals: [] };
-	const vectorStore: VectorStore = Object.assign(Object.create(services.vectorStore), {
-		queryNodes(...args: Parameters<VectorStore["queryNodes"]>) {
+	const graphSearch: GraphSearch = Object.assign(Object.create(services.graphSearch), {
+		searchNodes(...args: Parameters<GraphSearch["searchNodes"]>) {
 			searched.nodes.push(args[0]);
-			return services.vectorStore.queryNodes(...args);
+			return services.graphSearch.searchNodes(...args);
 		},
 	});
 	const proposals: ProposalStorage = Object.assign(Object.create(services.ragService.proposals), {
@@ -32,7 +32,7 @@ describe("Ask with chat history", async () => {
 		},
 	});
 	const ragWith = (options: { memoryEnabled: boolean; memoryMaxMessages?: number }) =>
-		new HybridRagService({ ...services.ragService, vectorStore, proposals, ...options });
+		new HybridRagService({ ...services.ragService, graphSearch, proposals, ...options });
 
 	beforeEach(async () => {
 		services.reset();

@@ -10,7 +10,7 @@ import { createMcpServer } from "../src/apps/mcp/server.ts";
 import { storeCapabilities } from "../src/core/capabilities.ts";
 import { createTestServices, startHttp } from "./helpers/testServices.ts";
 
-const OPTIONAL_TOOLS = ["search_relations", "find_paths", "query_cypher"];
+const OPTIONAL_TOOLS = ["find_paths", "query_cypher"];
 
 async function mcpClient(services: Awaited<ReturnType<typeof createTestServices>>) {
 	const client = new Client({ name: "mindmesh-test", version: "0.0.0" });
@@ -28,15 +28,15 @@ describe("storeCapabilities", () => {
 
 	it("counts a feature only when the store declares it and has its methods", () => {
 		const graph = { capabilities: { cypher: true, paths: true }, runReadOnlyQuery: method, findPaths: method };
-		const vector = { capabilities: { relationSearch: true, vectorInspection: true }, queryRelations: method, listCollectionsWithCounts: method, queryCollections: method };
-		assert.deepEqual(storeCapabilities(graph, vector), { cypher: true, paths: true, relationSearch: true, vectorInspection: true });
+		const vector = { capabilities: { vectorInspection: true }, listCollectionsWithCounts: method, queryCollections: method };
+		assert.deepEqual(storeCapabilities(graph, vector), { cypher: true, paths: true, vectorInspection: true });
 	});
 
 	it("ignores a declaration without the method, and a method without a declaration", () => {
 		const graph = { capabilities: { cypher: true }, findPaths: method };
 		const vector = { capabilities: { vectorInspection: true }, listCollectionsWithCounts: method };
-		assert.deepEqual(storeCapabilities(graph, vector), { cypher: false, paths: false, relationSearch: false, vectorInspection: false });
-		assert.deepEqual(storeCapabilities(null, undefined), { cypher: false, paths: false, relationSearch: false, vectorInspection: false });
+		assert.deepEqual(storeCapabilities(graph, vector), { cypher: false, paths: false, vectorInspection: false });
+		assert.deepEqual(storeCapabilities(null, undefined), { cypher: false, paths: false, vectorInspection: false });
 	});
 });
 
@@ -45,7 +45,7 @@ describe("stores with every optional feature (Neo4j + Chroma)", async () => {
 	after(() => services.cleanUp());
 
 	it("report every feature", async () => {
-		assert.deepEqual(services.capabilities, { cypher: true, paths: true, relationSearch: true, vectorInspection: true });
+		assert.deepEqual(services.capabilities, { cypher: true, paths: true, vectorInspection: true });
 		assert.deepEqual((await services.adminService.overview()).capabilities, services.capabilities);
 	});
 
@@ -70,7 +70,7 @@ describe("stores without the optional features", async () => {
 		const chroma = services.vectorStore as typeof services.vectorStore & { getNodeCollection(): Promise<unknown> };
 		await chroma.getNodeCollection();
 		assert.ok((await chroma.listCollectionsWithCounts!()).length > 0);
-		assert.deepEqual(services.capabilities, { cypher: false, paths: false, relationSearch: false, vectorInspection: false });
+		assert.deepEqual(services.capabilities, { cypher: false, paths: false, vectorInspection: false });
 		const overview = await services.adminService.overview();
 		assert.deepEqual(overview.capabilities, services.capabilities);
 		assert.deepEqual(overview.chroma.collections, [], "no collection listing without vector inspection");
@@ -85,7 +85,7 @@ describe("stores without the optional features", async () => {
 			assert.doesNotMatch(instructions, new RegExp(name));
 		}
 		assert.ok(names.includes("search_nodes") && names.includes("explore_graph"), "the other tools stay");
-		assert.match(instructions, /use `search_nodes`, `get_node`, and `explore_graph` to go deeper/);
+		assert.match(instructions, /use `search_nodes`, `search_relations`, `get_node`, and `explore_graph` to go deeper/);
 		await client.close();
 	});
 
@@ -93,7 +93,6 @@ describe("stores without the optional features", async () => {
 		const refusals: Array<[string, () => Promise<unknown>, RegExp]> = [
 			["cypher", () => services.graphReadService.queryCypher({ cypher: "MATCH (n) RETURN n" }), /Cypher queries are not supported/],
 			["paths", () => services.graphReadService.findPaths({ from: "a", to: "b" }), /Path search is not supported/],
-			["relation search", () => services.graphReadService.searchRelations({ query: "uses", limit: 10 }), /Relation search is not supported/],
 			["vector match", () => services.adminService.vectorMatch({ query: "x", collections: ["c"], topK: 5 }), /Vector index inspection is not supported/],
 		];
 		for (const [label, call, message] of refusals) {

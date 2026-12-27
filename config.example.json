@@ -79,6 +79,7 @@
 	},
 	"rag": {
 		"topK": 5,
+		"proposalTopK": 5,
 		"depth": 4,
 		"memory": {
 			"enabled": true,
@@ -90,8 +91,17 @@
 		"mode": "auto",
 		"hitlDefaultUserName": "web-user",
 		"contextEnabled": true,
-		"contextTopK": 5,
+		"contextTopK": 15,
+		"contextProposalTopK": 5,
+		"contextRecentProposals": 10,
 		"contextDepth": 1
+	},
+	"search": {
+		"candidates": 20,
+		"rrfK": 60,
+		"textWeight": 1,
+		"vectorWeight": 1,
+		"nameWeight": 3
 	},
 	"schema": {
 		"path": "./schema/graphSchema.json"

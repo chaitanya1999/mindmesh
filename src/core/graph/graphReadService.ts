@@ -5,13 +5,14 @@ import { normalizeScopeFilter, scopeDimensions } from "../contracts/scope.ts";
 import type { Scope, ScopeInput } from "../contracts/scope.ts";
 import type { GraphNode, GraphRelation, GraphSlice } from "../contracts/records.ts";
 import type { ExpandOptions, GraphStore, QueryRows, SearchStore } from "../contracts/stores.ts";
+import type { GraphSearch } from "../search/graphSearch.ts";
 import { requireCapability, storeCapabilities } from "../capabilities.ts";
 import type { Capabilities } from "../capabilities.ts";
 import { nodeIdFromReference } from "./graphIdentity.ts";
 import { httpError } from "../../shared/httpError.ts";
 
-// Read-only views of the approved graph for agents (MCP). Chroma finds candidates by meaning; the records
-// returned are always read from Neo4j, the source of truth. Pending proposals are HitlService's business.
+// Read-only views of the approved graph for agents (MCP). GraphSearch finds candidates; the records returned are
+// always read from the graph store, the source of truth. Pending proposals are HitlService's business.
 
 const MAX_LIMIT = 50;
 const QUERY_TIMEOUT_MS = 10000;
@@ -99,13 +100,13 @@ function nodeSummary(node: GraphNode | undefined, fallbackId: string): NodeSumma
 
 export class GraphReadService {
 	graphStore: GraphStore;
-	vectorStore: SearchStore;
+	graphSearch: GraphSearch;
 	schemaConfig: SchemaSource;
 	capabilities: Capabilities;
 
-	constructor({ graphStore, vectorStore, schemaConfig }: { graphStore: GraphStore; vectorStore: SearchStore; schemaConfig: SchemaSource }) {
+	constructor({ graphStore, vectorStore, graphSearch, schemaConfig }: { graphStore: GraphStore; vectorStore: SearchStore; graphSearch: GraphSearch; schemaConfig: SchemaSource }) {
 		this.graphStore = graphStore;
-		this.vectorStore = vectorStore;
+		this.graphSearch = graphSearch;
 		this.schemaConfig = schemaConfig;
 		this.capabilities = storeCapabilities(graphStore, vectorStore);
 	}
@@ -130,9 +131,10 @@ export class GraphReadService {
 		return new Map(nodes.map((node) => [node.id, node]));
 	}
 
-	// match "semantic" ranks by meaning (Chroma); "text" is a case-insensitive name/text match (Neo4j).
+	// match "hybrid" searches by words and by meaning (GraphSearch); "text" finds the query as typed, parts of words
+	// included.
 	// `scope` keeps nodes that state the filtered value, or no value, in each filtered dimension.
-	async searchNodes({ query, match = "semantic", type = "", scope = "", limit }: { query: string; match?: string; type?: string; scope?: ScopeInput; limit?: number }) {
+	async searchNodes({ query, match = "hybrid", type = "", scope = "", limit }: { query: string; match?: string; type?: string; scope?: ScopeInput; limit?: number }) {
 		const count = safeLimit(limit);
 		const nodeType = toSnakeCase(type);
 		const scopeFilter = this.scopeFilter(scope);
@@ -141,22 +143,21 @@ export class GraphReadService {
 			return { match, results: nodes.map(nodeView) };
 		}
 
-		const hits = await this.vectorStore.queryNodes(query, count, { type: nodeType, scope: scopeFilter });
+		const hits = await this.graphSearch.searchNodes(query, count, { type: nodeType, scope: scopeFilter });
 		const byId = await this.nodesById(hits.map((hit) => hit.id));
 		return {
-			match: "semantic",
-			// distance: lower is closer. Hits whose node is no longer in Neo4j (stale vectors) are skipped.
+			match: "hybrid",
+			// distance: lower is closer, null when only the words matched. Hits whose node is no longer in the graph
+			// (stale vectors) are skipped.
 			results: hits.flatMap((hit) => {
 				const node = byId.get(hit.id);
-				return node ? [{ ...nodeView(node), distance: hit.distance }] : [];
+				return node ? [{ ...nodeView(node), matchedBy: hit.matchedBy, distance: hit.distance }] : [];
 			}),
 		};
 	}
 
 	async searchRelations({ query, relationType = "", scope = "", limit }: { query: string; relationType?: string; scope?: ScopeInput; limit?: number }) {
-		requireCapability(this.capabilities, "relationSearch");
-		// The capability check guarantees the method.
-		const hits = await this.vectorStore.queryRelations!(query, safeLimit(limit), { relation: toSnakeCase(relationType), scope: this.scopeFilter(scope) });
+		const hits = await this.graphSearch.searchRelations(query, safeLimit(limit), { relation: toSnakeCase(relationType), scope: this.scopeFilter(scope) });
 		const relations = await this.graphStore.getRelationsByIds(hits.map((hit) => hit.id));
 		const relationById = new Map(relations.map((relation) => [relation.id, relation]));
 		const endpoints = await this.nodesById(relations.flatMap((relation) => [relation.sourceId, relation.targetId]));
@@ -171,6 +172,7 @@ export class GraphReadService {
 					...relationView(relation),
 					source: nodeSummary(endpoints.get(relation.sourceId), relation.sourceId),
 					target: nodeSummary(endpoints.get(relation.targetId), relation.targetId),
+					matchedBy: hit.matchedBy,
 					distance: hit.distance,
 				}];
 			}),

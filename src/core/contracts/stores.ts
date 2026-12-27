@@ -49,8 +49,6 @@ export interface GraphStoreCapabilities {
 }
 
 export interface SearchStoreCapabilities {
-	// queryRelations(): relation search by meaning (MCP search_relations).
-	relationSearch?: boolean;
 	// listCollectionsWithCounts() and queryCollections(): raw index inspection (admin overview and query console).
 	vectorInspection?: boolean;
 }
@@ -167,8 +165,7 @@ export interface SearchStore {
 	deleteRelations(relationIds: string[]): Promise<void>;
 	deleteRelationsForNodes(nodeIds: string[]): Promise<void>;
 	queryNodes(query: string, topK: number, options?: { type?: string; scope?: ScopeInput }): Promise<IndexHit[]>;
-	// Capability "relationSearch".
-	queryRelations?(query: string, topK: number, options?: { relation?: string; scope?: ScopeInput }): Promise<IndexHit[]>;
+	queryRelations(query: string, topK: number, options?: { relation?: string; scope?: ScopeInput }): Promise<IndexHit[]>;
 	// Node and relation ids in the index (admin consistency check).
 	listIndexIds(): Promise<{ nodeIds: string[]; relationIds: string[] }>;
 	// Drops only the node and relation index (kg:reindex-vectors); returns the names of the dropped collections.

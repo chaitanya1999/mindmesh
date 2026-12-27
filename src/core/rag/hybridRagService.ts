@@ -4,7 +4,8 @@ import type { LoggingConfig } from "../contracts/config.ts";
 import type { DebugLogger, LlmProvider } from "../contracts/providers.ts";
 import type { GraphNode, GraphRelation, ProposalHit } from "../contracts/records.ts";
 import type { ScopeInput } from "../contracts/scope.ts";
-import type { GraphStore, IndexHit, VectorStore } from "../contracts/stores.ts";
+import type { GraphStore } from "../contracts/stores.ts";
+import type { GraphHit, GraphSearch } from "../search/graphSearch.ts";
 import type { Prompts } from "../prompts/promptRegistry.ts";
 import { createDebugLogger, errorDetails, logStep } from "../logging/debugLogger.ts";
 import { loadGraphSchema } from "../schema/graphSchema.ts";
@@ -25,7 +26,7 @@ export interface RetrievedContext {
 	query: string;
 	retrievalQuery: string;
 	memoryMessages: MemoryMessage[];
-	entryNodes: IndexHit[];
+	entryNodes: GraphHit[];
 	graph: RetrievedGraph;
 	context: string;
 	unverifiedNotes: ProposalHit[];
@@ -36,7 +37,7 @@ export interface RetrievedContext {
 
 export interface AskAnswer {
 	answer: string;
-	entryNodes: IndexHit[];
+	entryNodes: GraphHit[];
 	graph: RetrievedGraph;
 	context: string;
 	depth: number;
@@ -130,10 +131,11 @@ function buildAnswerPrompt({ context, conversation, query, unverifiedContext = "
 export class HybridRagService {
 	llmProvider: LlmProvider | null;
 	graphStore: GraphStore;
-	vectorStore: VectorStore;
+	graphSearch: GraphSearch;
 	proposals: ProposalStorage;
 	prompts: Prompts;
 	topK: number;
+	proposalTopK: number;
 	depth: number;
 	logging: LoggingConfig | null;
 	memoryEnabled: boolean;
@@ -144,10 +146,11 @@ export class HybridRagService {
 	constructor({
 		llmProvider,
 		graphStore,
-		vectorStore,
+		graphSearch,
 		proposals,
 		prompts,
 		topK = 5,
+		proposalTopK = 5,
 		depth = 1,
 		logging = null,
 		memoryEnabled = true,
@@ -156,10 +159,11 @@ export class HybridRagService {
 	}: {
 		llmProvider: LlmProvider | null;
 		graphStore: GraphStore;
-		vectorStore: VectorStore;
+		graphSearch: GraphSearch;
 		proposals: ProposalStorage;
 		prompts: Prompts;
 		topK?: number;
+		proposalTopK?: number;
 		depth?: number;
 		logging?: LoggingConfig | null;
 		memoryEnabled?: boolean;
@@ -168,10 +172,11 @@ export class HybridRagService {
 	}) {
 		this.llmProvider = llmProvider;
 		this.graphStore = graphStore;
-		this.vectorStore = vectorStore;
+		this.graphSearch = graphSearch;
 		this.proposals = proposals;
 		this.prompts = prompts;
 		this.topK = topK;
+		this.proposalTopK = proposalTopK;
 		this.depth = depth;
 		this.logging = logging;
 		this.memoryEnabled = memoryEnabled;
@@ -208,28 +213,28 @@ export class HybridRagService {
 			: [];
 		const retrievalQuery = buildRetrievalQuery(query, memoryMessages);
 		log(`Loaded ${memoryMessages.length} browser session message(s).`);
-		log(`Retrieval settings: topK=${this.topK}, depth=${depth}, scope=${scope || "none"}`);
+		log(`Retrieval settings: topK=${this.topK}, proposalTopK=${this.proposalTopK}, depth=${depth}, scope=${scope || "none"}`);
 		if (retrievalQuery !== query) {
 			debugLogger?.section("Retrieval Query", retrievalQuery);
 		}
 
-		log("Querying vector store for entry nodes...");
-		const entryNodes = await this.vectorStore.queryNodes(retrievalQuery, this.topK, { scope });
+		log("Searching for entry nodes by words and by meaning...");
+		const entryNodes = await this.graphSearch.searchNodes(retrievalQuery, this.topK, { scope });
 		const nodeIds = [...new Set(entryNodes.map((node) => node.id).filter(Boolean))];
-		debugLogger?.json("Vector Entry Nodes", entryNodes);
-		log(`Vector search returned ${entryNodes.length} result(s), ${nodeIds.length} unique node id(s).`);
+		debugLogger?.json("Entry Nodes", entryNodes);
+		log(`Search returned ${entryNodes.length} entry node(s).`);
 
 		let unverifiedNotes: ProposalHit[] = [];
 		if (includeUnverifiedKnowledge) {
 			log("Querying pending HITL notes for unverified knowledge...");
-			unverifiedNotes = await this.proposals.search(retrievalQuery, this.topK, { scope });
+			unverifiedNotes = await this.proposals.search(retrievalQuery, this.proposalTopK, { scope });
 			debugLogger?.json("Unverified HITL Notes", unverifiedNotes);
 			log(`Unverified knowledge search returned ${unverifiedNotes.length} pending note(s).`);
 		}
 
 		log(nodeIds.length > 0
 			? `Expanding graph from entry nodes: ${nodeIds.join(", ")}`
-			: "No vector entry nodes found; using empty graph context.");
+			: "No entry nodes found; using empty graph context.");
 		const graph: RetrievedGraph = nodeIds.length > 0
 			? await this.graphStore.expandFromNodes(nodeIds, depth, { scope })
 			: { nodes: [], relations: [] };
@@ -264,7 +269,7 @@ export class HybridRagService {
 			if (sessionId) {
 				log(`Session: ${sessionId}`);
 			}
-			debugLogger.section("Runtime", { source, sessionId, topK: this.topK, depth: this.depth, includeUnverifiedKnowledge, scope });
+			debugLogger.section("Runtime", { source, sessionId, topK: this.topK, proposalTopK: this.proposalTopK, depth: this.depth, includeUnverifiedKnowledge, scope });
 			debugLogger.section("User Query", query);
 
 			const retrieved = await this.retrieveContext({ query, memoryMessages, includeUnverifiedKnowledge, scope, debugLogger });

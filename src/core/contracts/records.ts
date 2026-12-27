@@ -116,6 +116,9 @@ export interface Proposal {
 	contradictionCount?: number;
 }
 
+// Which searches found a hit: the search by words (BM25), the search by meaning (vectors), or both.
+export type MatchedBy = "text" | "meaning";
+
 // A proposal found by meaning, with its distance to the query.
 export type ProposalHit = Proposal & { distance?: number | null };
 

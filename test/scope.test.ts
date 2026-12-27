@@ -304,7 +304,7 @@ describe("Scope filters for reads", () => {
 	});
 
 	it("search_nodes keeps nodes stating the value or no value in each filtered dimension", async () => {
-		for (const match of ["semantic", "text"]) {
+		for (const match of ["hybrid", "text"]) {
 			const byUnit = await callTool("search_nodes", { query: "_", match, scope: { bu: "roofing" } });
 			assert.deepEqual(byUnit.results.map((item: { id: string }) => item.id).sort(), ["node:roofing_intake_screen", "node:shared_api", "node:warranty_rule"], match);
 
