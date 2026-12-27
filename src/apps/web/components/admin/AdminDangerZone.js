@@ -19,7 +19,7 @@ const WIPE_ACTIONS = [
 	{
 		target: "proposals",
 		title: "Delete all proposals",
-		description: "Deletes the Chroma proposal collection: every pending HITL proposal. Proposals cannot be rebuilt; download a backup first.",
+		description: "Deletes every pending HITL proposal. Proposals cannot be rebuilt; download a backup first.",
 	},
 	{
 		target: "all",
@@ -105,8 +105,10 @@ function RestoreBackup({ busy, run, request, onMessage }) {
 	);
 }
 
-export function AdminDangerZone({ request, onMessage, onChanged }) {
+export function AdminDangerZone({ request, capabilities, onMessage, onChanged }) {
 	const [busy, setBusy] = useState("");
+	// False when the search by meaning is switched off: there are no vectors to rebuild or delete.
+	const hasVectors = capabilities?.vectorSearch !== false;
 
 	async function run(label, action) {
 		setBusy(label);
@@ -134,7 +136,7 @@ export function AdminDangerZone({ request, onMessage, onChanged }) {
 				</div>
 			</section>
 
-			<section class="admin-card">
+			{hasVectors && <section class="admin-card">
 				<h3>Reindex vectors</h3>
 				<p class="muted-copy">Empties the node and relation vectors and rebuilds them from Neo4j (like npm run kg:reindex-vectors). Proposals are not touched.</p>
 				<div class="admin-toolbar">
@@ -145,9 +147,9 @@ export function AdminDangerZone({ request, onMessage, onChanged }) {
 						{busy === "reindex" ? "Reindexing..." : "Reindex"}
 					</button>
 				</div>
-			</section>
+			</section>}
 
-			{WIPE_ACTIONS.map((action) => (
+			{WIPE_ACTIONS.filter((action) => hasVectors || action.target !== "vectors").map((action) => (
 				<section class="admin-card admin-danger" key={action.target}>
 					<h3>{action.title}</h3>
 					<AdminConfirm

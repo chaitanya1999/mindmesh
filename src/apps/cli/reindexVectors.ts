@@ -2,6 +2,7 @@
 
 import { getConfig, describeRuntime } from "../../core/config.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
+import { requireCapability } from "../../core/capabilities.ts";
 
 function parseLimit(argv: string[]): number {
 	const limitIndex = argv.findIndex((arg) => arg === "--limit" || arg === "-l");
@@ -20,6 +21,7 @@ async function main() {
 	const fresh = argv.includes("--fresh");
 
 	try {
+		requireCapability(services.capabilities, "vectorSearch");
 		const result = await services.graphWriteService.reindexVectors({ fresh, limit: parseLimit(argv) });
 		// The proposal index is rebuilt from the app data store, emptied first with --fresh.
 		const proposalIndex = await services.proposalStorage.rebuildIndex({ fresh });

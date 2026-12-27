@@ -44,8 +44,8 @@ describe("GraphSearch", () => {
 
 		assert.deepEqual(await graphSearch.searchNodes("anything", 5), [
 			{ id: "node:both", metadata: { label: "Both", name: "both", type: "api" }, distance: 0.3, matchedBy: ["text", "meaning"] },
-			{ id: "node:words", metadata: { label: "Words", name: "words", type: "api" }, distance: null, matchedBy: ["text"] },
 			{ id: "node:meaning", metadata: { label: "vector node:meaning" }, distance: 0.2, matchedBy: ["meaning"] },
+			{ id: "node:words", metadata: { label: "Words", name: "words", type: "api" }, distance: null, matchedBy: ["text"] },
 		]);
 	});
 
@@ -61,14 +61,25 @@ describe("GraphSearch", () => {
 	});
 
 	it("uses the numbers of config.json `search`", async () => {
-		const stores = { text: [node("words", "api")], vector: [hit("node:meaning")] };
-		const { graphSearch, calls } = searchOver(stores, { candidates: 7, nameWeight: 9, textWeight: 1, vectorWeight: 2 });
-		assert.deepEqual((await graphSearch.searchNodes("x1", 5)).map((item) => item.id), ["node:meaning", "node:words"]);
+		const stores = { text: ["w1", "w2", "w3", "w4"].map((name) => node(name, "api")), vector: ["m1", "m2", "m3", "m4"].map((id) => hit(id)) };
+		const { graphSearch, calls } = searchOver(stores, { candidates: 7, nameWeight: 9, bm25Share: 0.75 });
+		const found = await graphSearch.searchNodes("x1", 4);
+		assert.deepEqual(found.map((item) => item.matchedBy[0]).sort(), ["meaning", "text", "text", "text"], "three of four places");
 		assert.deepEqual([(calls.text as unknown[])[1], (calls.vector as unknown[])[1]], [7, 7]);
 		assert.equal((calls.text as { nameWeight: number }[])[2]?.nameWeight, 9);
+	});
 
-		const wordsFirst = searchOver(stores, { textWeight: 2 }).graphSearch;
-		assert.deepEqual((await wordsFirst.searchNodes("x1", 5)).map((item) => item.id), ["node:words", "node:meaning"]);
+	it("does not ask a search that is switched off", async () => {
+		const stores = { text: [node("words", "api")], vector: [hit("node:meaning")] };
+		const wordsOnly = searchOver(stores, { vector: false });
+		assert.deepEqual((await wordsOnly.graphSearch.searchNodes("x1", 5)).map((item) => item.id), ["node:words"]);
+		await wordsOnly.graphSearch.searchRelations("x1", 5);
+		assert.deepEqual(Object.keys(wordsOnly.calls).sort(), ["text", "textRelations"]);
+
+		const meaningOnly = searchOver(stores, { bm25: false });
+		assert.deepEqual((await meaningOnly.graphSearch.searchNodes("x1", 5)).map((item) => item.id), ["node:meaning"]);
+		await meaningOnly.graphSearch.searchRelations("x1", 5);
+		assert.deepEqual(Object.keys(meaningOnly.calls).sort(), ["vector", "vectorRelations"]);
 	});
 
 	it("fails when one of the searches fails", async () => {

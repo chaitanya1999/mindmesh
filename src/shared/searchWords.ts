@@ -1,6 +1,9 @@
 // Text -> the words full-text search (BM25) compares. Both sides use it, so a store's own tokenizer does not decide
 // what is found: tokenizers disagree on underscores, dots and camel case (Neo4j keeps `apex_account_helper` and
 // `Invoice__c.Status__c` as one word each, SQLite splits both).
+// Changing how words are split means refreshing the words already stored: raise WORDS_VERSION in
+// src/adapters/sqlite/proposals.ts, and rewrite searchNames / searchText on the nodes and relations in Neo4j, which
+// are otherwise filled only when they are missing.
 
 // Words too common to say anything about a question.
 const COMMON_WORDS = new Set((
@@ -10,12 +13,19 @@ const COMMON_WORDS = new Set((
 ).split(" "));
 
 // "AccountHelper" -> Account, Helper; "apex_account_helper" -> apex, account, helper; "HTTPServer" -> HTTP, Server.
+// No part is a single letter: at the start of a name it stays with the next part ("OAuthToken" -> OAuth, Token),
+// anywhere else it is dropped ("Invoice__c" -> Invoice). Single digits stay.
 function wordParts(word: string): string[] {
-	return word
-		.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1_$2")
-		.replace(/(\p{Lu})(\p{Lu}\p{Ll}{2})/gu, "$1_$2")
-		.split("_")
-		.filter((part) => part.length > 1 || /\p{N}/u.test(part));
+	return word.split("_").flatMap((segment) => {
+		const [first = "", second, ...rest] = segment
+			.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1_$2")
+			.replace(/(\p{Lu})(\p{Lu}\p{Ll}{2})/gu, "$1_$2")
+			.split("_");
+		if (second === undefined) {
+			return [first];
+		}
+		return /^\p{L}$/u.test(first) ? [first + second, ...rest] : [first, second, ...rest];
+	}).filter((part) => part.length > 1 || /\p{N}/u.test(part));
 }
 
 // Every word of the text in order, repeats included, in lower case: each name whole and, when it is made of several

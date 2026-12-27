@@ -56,10 +56,12 @@ export function AdminOverview({ overview, onRefresh, loading }) {
 
 				<section class="admin-card">
 					<h3>Chroma</h3>
-					<dl class="admin-facts">
-						<dt>URL</dt><dd>{chroma.url}</dd>
-						<dt>Tenant / database</dt><dd>{chroma.tenant} / {chroma.database}</dd>
-					</dl>
+					{capabilities.vectorSearch ? (
+						<dl class="admin-facts">
+							<dt>URL</dt><dd>{chroma.url}</dd>
+							<dt>Tenant / database</dt><dd>{chroma.tenant} / {chroma.database}</dd>
+						</dl>
+					) : <p class="muted-copy">Not used: the search by meaning is switched off (search.vector in config.json).</p>}
 					{capabilities.vectorInspection && (
 						<table class="admin-table">
 							<thead><tr><th>Collection</th><th>Role</th><th class="admin-number">Records</th></tr></thead>

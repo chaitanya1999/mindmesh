@@ -74,7 +74,7 @@ HitlService / IngestionService / HybridRagService / AdminService / MCP resources
        importMany()                                admin restore: proposals.createMany() (one transaction), indexInBatches()
        get() / list() / listNotes()                AppDataStore.proposals
        search(query, topK, { scope })              proposals.textSearch() + SearchStore.queryProposalIndex() (4 x candidates
-                                                   ids each) -> fuseRankings() -> proposals.getMany(); index ids
+                                                   ids each) -> proposals.getMany() -> mergeRankings(); index ids
                                                    with no row deleted from the index; pending only, matchesScope()
        clearIndex() / rebuildIndex({ fresh })      admin wipe of vectors (proposalIndexError(), 503) / admin reindex and
                                                    kg:reindex-vectors (batches of 100)
@@ -84,7 +84,8 @@ HitlService / IngestionService / HybridRagService / AdminService / MCP resources
        migrate(db, MIGRATIONS)                     src/adapters/sqlite/migrations.ts (PRAGMA user_version, BEGIN IMMEDIATE)
        SqliteProposals                             src/adapters/sqlite/proposals.ts (proposals table, row <-> Proposal;
                                                    update() is UPDATE ... WHERE status = 'pending';
-                                                   textSearch() over the FTS5 table proposals_text, kept by triggers)
+                                                   textSearch() over the FTS5 table proposal_words: proposalWords(),
+                                                   written with the row, refreshWordIndex() at start, WORDS_VERSION)
   -> ChromaVectorStore upsert/delete/query/clearProposalIndex()   the proposalCollection (default kg_proposals)
 ```
 
@@ -129,19 +130,21 @@ README: Search, Configuration (`search`).
 
 ```text
 HybridRagService.retrieveContext(), IngestionService.retrieveExistingContext(), GraphReadService.searchNodes()/searchRelations()
-  -> GraphSearch                                   src/core/search/graphSearch.ts (settings: searchSettings.ts, config `search`)
+  -> GraphSearch                                   src/core/search/graphSearch.ts (settings: searchSettings.ts, config `search`:
+                                                   defaults, checks, the switches bm25 / vector)
        searchWords(query)                          src/shared/searchWords.ts
        GraphStore.textSearchNodes/Relations()      by words: src/adapters/neo4j/neo4jGraphStore.ts (textQueries(), 400 words each,
                                                    scores added up; indexes knowledge_node_text, relates_to_text)
        SearchStore.queryNodes/queryRelations()     by meaning: src/adapters/chroma/chromaVectorStore.ts
-       fuseRankings()                              src/core/search/rankFusion.ts (RRF, first hit of each list kept)
+       mergeRankings()                             src/core/search/rankFusion.ts (first hits, found by both, then bm25Share)
 Proposals: ProposalStorage.search() (see Proposal Storage), same helpers and settings
 ```
 
+- Switches: `createVectorStore()` returns `NoVectorStore` (`src/adapters/chroma/noVectorStore.ts`) for `search.vector: false`, capability `vectorSearch` guards `AdminService` and the admin UI; `createAppDataStore()` passes `textSearch: false` for `search.bm25: false`; MCP texts through `searchedBy()` (`toolSupport.ts`) and `serverInstructions()`. Test: `test/searchSwitches.test.ts`.
 - What the Neo4j indexes read: `nodeSearchProperties()` / `relationSearchProperties()` (`neo4jRecords.ts`, `searchTokens()`), written by `writeSearchProperties()` in every write transaction; `toPlainValue()` hides them; `backfillSearchProperties()` in `createConstraints()` fills older records.
 - Typed-text match without this search: `Neo4jGraphStore.searchNodes()` (`GET /api/nodes/search`, MCP `match: "text"`).
 - Other names (`Also called:`): OTHER NAMES RULE in `prompts/extraction-system-custom.md`; no code reads it.
-- Tests: `test/search.test.ts` (words, merge), `test/graphSearch.test.ts` (both searches in Ask, ingest and the reads), `test/proposalStorage.test.ts` and `test/appDataStore.test.ts` (proposals). The in-memory graph store counts words, it has no BM25; the Neo4j queries need a live server.
+- Tests: `test/search.test.ts` (words, merge), `test/graphSearch.test.ts` (both searches in Ask, ingest and the reads), `test/proposalStorage.test.ts` and `test/appDataStore.test.ts` (proposals). The in-memory graph store counts words, it has no BM25; the Neo4j queries need a live server (`test/mcpSmokeTest.ts` finds a node, a relation and a proposal by half of a name).
 
 ## Schema
 

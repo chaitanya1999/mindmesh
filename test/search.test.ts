@@ -1,7 +1,8 @@
-// The search helpers: text -> words, and merging result lists by rank.
+// The search helpers: text -> words, merging the two result lists, and the settings.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { fuseRankings } from "../src/core/search/rankFusion.ts";
+import { mergeRankings } from "../src/core/search/rankFusion.ts";
+import { searchSettings } from "../src/core/search/searchSettings.ts";
 import { searchTokens, searchWords } from "../src/shared/searchWords.ts";
 
 describe("searchWords", () => {
@@ -15,6 +16,13 @@ describe("searchWords", () => {
 	it("splits field references and error codes at their punctuation", () => {
 		assert.deepEqual(searchWords("Invoice__c.Status__c"), ["invoice__c", "invoice", "status__c", "status"]);
 		assert.deepEqual(searchWords("PRM-4012"), ["prm", "4012"]);
+	});
+
+	it("no part is a single letter: at the start it stays with the next part, elsewhere it is dropped", () => {
+		assert.deepEqual(searchWords("OAuthToken"), ["oauthtoken", "oauth", "token"]);
+		assert.deepEqual(searchWords("eBay iPhone15Pro xAxis"), ["ebay", "iphone15pro", "iphone15", "pro", "xaxis"]);
+		assert.deepEqual(searchWords("PlanB x_axis"), ["planb", "plan", "x_axis", "axis"]);
+		assert.deepEqual(searchWords("Step_2 3DModel"), ["step_2", "step", "2", "3dmodel", "3", "model"], "single digits stay");
 	});
 
 	it("drops common words and query syntax, and repeats a word only once", () => {
@@ -33,36 +41,75 @@ describe("searchWords", () => {
 	});
 });
 
-describe("fuseRankings", () => {
-	const list = (ids: string[], weight = 1) => ({ ids, weight });
+describe("mergeRankings", () => {
+	const ids = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `${prefix}${index}`);
+	const merge = (words: string[], meaning: string[], limit: number, bm25Share = 0.5, k = 60) => mergeRankings(words, meaning, { limit, k, bm25Share });
+	const count = (merged: string[], prefix: string) => merged.filter((id) => id.startsWith(prefix)).length;
 
-	it("ranks what both lists find above what one list finds", () => {
-		assert.deepEqual(fuseRankings([list(["a", "b", "c"]), list(["b", "d"])], { limit: 10, k: 60 }), ["b", "a", "d", "c"]);
+	it("ranks what both searches find above what one finds", () => {
+		assert.deepEqual(merge(["a", "b", "c"], ["b", "d"], 10), ["b", "a", "d", "c"]);
 	});
 
-	it("keeps the first hit of each list, where plain RRF would drop it", () => {
-		const shared = Array.from({ length: 20 }, (_, index) => `shared${index}`);
-		const fused = fuseRankings([list(shared), list(["exact", ...shared])], { limit: 5, k: 60 });
-		assert.equal(fused.length, 5);
-		assert.ok(fused.includes("exact"));
-		assert.equal(fused[0], "shared0");
+	it("divides the places between the searches by bm25Share, whatever the limit", () => {
+		const shares = (bm25Share: number) => [5, 15, 25].map((limit) => {
+			const merged = merge(ids("w", 25), ids("m", 25), limit, bm25Share);
+			assert.equal(merged.length, limit);
+			return [count(merged, "w"), count(merged, "m")];
+		});
+		assert.deepEqual(shares(0.5), [[3, 2], [8, 7], [13, 12]]);
+		assert.deepEqual(shares(0.6), [[3, 2], [9, 6], [15, 10]]);
+		assert.deepEqual(shares(0.2), [[1, 4], [3, 12], [5, 20]]);
+		assert.deepEqual(shares(1), [[4, 1], [14, 1], [24, 1]], "the first hit of each search is always kept");
+		assert.deepEqual(shares(0), [[1, 4], [1, 14], [1, 24]]);
 	});
 
-	it("applies the weights", () => {
-		assert.deepEqual(fuseRankings([list(["a", "b"], 1), list(["c", "d"], 2)], { limit: 4, k: 60 }), ["c", "d", "a", "b"]);
+	it("the share applies to the places left after what both found", () => {
+		const merged = merge(["both0", "both1", "both2", ...ids("w", 10)], ["both0", "both1", "both2", ...ids("m", 10)], 9);
+		assert.deepEqual([count(merged, "both"), count(merged, "w"), count(merged, "m")], [3, 3, 3]);
+	});
+
+	it("one search takes the places the other cannot fill", () => {
+		assert.equal(count(merge(ids("w", 20), ["m0"], 10), "w"), 9);
+		assert.equal(count(merge(["w0"], ids("m", 20), 10), "m"), 9);
+		assert.deepEqual(merge([], ["a", "b"], 5), ["a", "b"], "also when the other is switched off");
+		assert.deepEqual(merge(["a", "b"], [], 5, 0), ["a", "b"]);
+	});
+
+	it("keeps the first hit of each search, even when both found enough to fill every place", () => {
+		const shared = ids("shared", 20);
+		const merged = merge(shared, ["exact", ...shared], 5);
+		assert.equal(merged.length, 5);
+		assert.ok(merged.includes("exact"));
+		assert.equal(merged[0], "shared0");
 	});
 
 	it("a smaller k favours the top ranks", () => {
-		const lists = [list(["top", "x", "both"]), list(["y", "z", "both"])];
-		assert.equal(fuseRankings(lists, { limit: 1, k: 60 })[0], "top", "with room for one, a first hit wins");
-		assert.equal(fuseRankings(lists, { limit: 5, k: 60 })[0], "both");
-		assert.equal(fuseRankings(lists, { limit: 5, k: 0.5 })[0], "top");
+		const lists = [["top", "x", "both"], ["y", "z", "both"]] as const;
+		assert.equal(merge([...lists[0]], [...lists[1]], 5)[0], "both");
+		assert.equal(merge([...lists[0]], [...lists[1]], 5, 0.5, 0.5)[0], "top");
 	});
 
 	it("handles empty lists, repeats and small limits", () => {
-		assert.deepEqual(fuseRankings([list([]), list([])], { limit: 5, k: 60 }), []);
-		assert.deepEqual(fuseRankings([list(["a", "a", "b"]), list([])], { limit: 5, k: 60 }), ["a", "b"]);
-		assert.equal(fuseRankings([list(["a"]), list(["b"])], { limit: 1, k: 60 }).length, 1);
-		assert.deepEqual(fuseRankings([list(["a"])], { limit: 0, k: 60 }), []);
+		assert.deepEqual(merge([], [], 5), []);
+		assert.deepEqual(merge(["a", "a", "b"], [], 5), ["a", "b"]);
+		assert.deepEqual(merge(["a"], ["b"], 1), ["a"]);
+		assert.deepEqual(merge(["a"], ["b"], 0), []);
+	});
+});
+
+describe("searchSettings", () => {
+	it("has defaults: both searches on, half of the places each", () => {
+		const defaults = { bm25: true, vector: true, candidates: 20, bm25Share: 0.5, rrfK: 60, nameWeight: 1.5 };
+		assert.deepEqual(searchSettings(), defaults);
+		assert.deepEqual(searchSettings(null), defaults);
+		assert.deepEqual(searchSettings({ vector: false, bm25Share: 0 }), { ...defaults, vector: false, bm25Share: 0 });
+	});
+
+	it("refuses both searches off, and values of the wrong kind", () => {
+		assert.throws(() => searchSettings({ bm25: false, vector: false }), /search\.bm25 and search\.vector are both false/);
+		assert.throws(() => searchSettings({ vector: "false" as unknown as boolean }), /search\.vector in config\.json must be true or false \(got "false"\)/);
+		for (const bm25Share of [1.5, -0.1, Number.NaN, "0.5" as unknown as number]) {
+			assert.throws(() => searchSettings({ bm25Share }), /search\.bm25Share in config\.json must be a number from 0 to 1/);
+		}
 	});
 });

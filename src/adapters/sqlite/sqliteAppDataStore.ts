@@ -6,12 +6,13 @@ import { migrate } from "./migrations.ts";
 import { SqliteProposals } from "./proposals.ts";
 
 // The app data store in one SQLite file (Node's built-in node:sqlite; no npm package, no server). One connection,
-// shared by every area. ":memory:" keeps the database in memory (tests).
+// shared by every area. ":memory:" keeps the database in memory (tests). `textSearch: false` (search.bm25 in
+// config.json) leaves out the search by words, so MindMesh also runs on a Node build without SQLite's FTS5.
 export class SqliteAppDataStore implements AppDataStore {
 	db: DatabaseSync;
 	proposals: SqliteProposals;
 
-	constructor(filePath: string) {
+	constructor(filePath: string, { textSearch = true }: { textSearch?: boolean } = {}) {
 		if (!filePath) {
 			throw new Error("Missing appData.sqlite.path in config.json (for example data/appdata/mindmesh.db).");
 		}
@@ -31,7 +32,7 @@ export class SqliteAppDataStore implements AppDataStore {
 		// process instead of failing at once. WAL lets one read while the other writes.
 		this.db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
 		migrate(this.db);
-		this.proposals = new SqliteProposals(this.db);
+		this.proposals = new SqliteProposals(this.db, { textSearch });
 	}
 
 	async verifyConnectivity(): Promise<void> {

@@ -111,8 +111,8 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `schema/graphSchema.json`: schema registry for allowed node types, relationship types, required properties, and LLM-facing descriptions.
 - `src/core/schema/graphSchema.ts`: loads the schema registry and formats the schema catalog injected into extraction prompts.
 - `src/adapters/neo4j/neo4jGraphStore.ts`: Neo4j persistence, search, graph expansion, direct CRUD, and smoke test implementation. `neo4jRecords.ts` beside it turns Neo4j values into records, builds what the full-text indexes read, and holds the scope filter and merge as Cypher.
-- `src/adapters/chroma/chromaVectorStore.ts`: Chroma node and relation collections, the proposal index, vector query, and smoke test implementation.
-- `src/adapters/sqlite/`: the SQLite app data store. `sqliteAppDataStore.ts` (opens the file, WAL, migrations on open), `migrations.ts` (numbered schema steps), `proposals.ts` (the proposals table and its full-text search).
+- `src/adapters/chroma/chromaVectorStore.ts`: Chroma node and relation collections, the proposal index, vector query, and smoke test implementation. `noVectorStore.ts` beside it takes its place when `search.vector` is `false`.
+- `src/adapters/sqlite/`: the SQLite app data store. `sqliteAppDataStore.ts` (opens the file, WAL, migrations on open), `migrations.ts` (numbered schema steps), `proposals.ts` (the proposals table and its word index).
 - `src/adapters/embedding/geminiEmbeddingProvider.ts`: Gemini embedding adapter used to precompute Chroma vectors without downloading Hugging Face models.
 - `src/adapters/embedding/hubEmbeddingProvider.ts`: OpenAI-compatible hub embedding adapter.
 - `src/core/rag/hybridRagService.ts`: entry nodes from the search, Neo4j expansion, context formatting, and final answer generation.
@@ -133,7 +133,7 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 
 ## Setup
 
-MindMesh needs Node.js 22.18 or newer (developed on Node 24; the tests also pass on 22.18.0). Run `node --version` to check. It needs two features that are built into Node from that version on: running `.ts` files directly (type stripping) and SQLite (`node:sqlite`, for the app data store). Node 20 has neither and is out of support. `npm install` refuses an older Node (`EBADENGINE`, from `engines` in `package.json` and `engine-strict` in `.npmrc`); `npm run` and `node` do not check, and an older Node started on a `.ts` file fails with `ERR_UNKNOWN_FILE_EXTENSION` (`Unknown file extension ".ts"`). On Node 22, SQLite prints `ExperimentalWarning: SQLite is an experimental feature` on stderr once per process; it is harmless (stdout, which carries the MCP protocol, stays clean). Node 24 prints no warning. The backend and the tests are TypeScript (strict mode); the browser code under `src/apps/web` stays JavaScript. Node runs the `.ts` files directly by stripping the types, with no build step and no generated JavaScript, and `npm run typecheck` checks the types. Only TypeScript that Node can strip is used (no enums, namespaces or constructor parameter properties; `tsconfig.json` enforces it).
+MindMesh needs Node.js 22.18 or newer (developed on Node 24; the tests also pass on 22.18.0; Node 23 has no FTS5, so it needs `search.bm25: false`, see Search). Run `node --version` to check. It needs two features that are built into Node from that version on: running `.ts` files directly (type stripping) and SQLite (`node:sqlite`, for the app data store). Node 20 has neither and is out of support. `npm install` refuses an older Node (`EBADENGINE`, from `engines` in `package.json` and `engine-strict` in `.npmrc`); `npm run` and `node` do not check, and an older Node started on a `.ts` file fails with `ERR_UNKNOWN_FILE_EXTENSION` (`Unknown file extension ".ts"`). On Node 22, SQLite prints `ExperimentalWarning: SQLite is an experimental feature` on stderr once per process; it is harmless (stdout, which carries the MCP protocol, stays clean). Node 24 prints no warning. The backend and the tests are TypeScript (strict mode); the browser code under `src/apps/web` stays JavaScript. Node runs the `.ts` files directly by stripping the types, with no build step and no generated JavaScript, and `npm run typecheck` checks the types. Only TypeScript that Node can strip is used (no enums, namespaces or constructor parameter properties; `tsconfig.json` enforces it).
 
 Install dependencies from the repo root:
 
@@ -151,7 +151,7 @@ Neo4j database: neo4j   (set graph.neo4j.database for a named database)
 Chroma: http://localhost:8000
 ```
 
-Start a local Chroma server with the Python CLI (`pip install chromadb`) from the repository root: `chroma run` keeps its data in `./chroma` (gitignored; `--path <folder>` picks another folder). There is no npm script for it: inside npm scripts, `chroma` resolves to the CLI of the `chromadb` npm package, which on Windows runs only on ARM64. The app data store keeps its SQLite file in the gitignored `data/` folder, `data/appdata/mindmesh.db` by default (created on first start; set by `appData.sqlite.path`).
+(Not needed with `search.vector: false`, see Search.) Start a local Chroma server with the Python CLI (`pip install chromadb`) from the repository root: `chroma run` keeps its data in `./chroma` (gitignored; `--path <folder>` picks another folder). There is no npm script for it: inside npm scripts, `chroma` resolves to the CLI of the `chromadb` npm package, which on Windows runs only on ARM64. The app data store keeps its SQLite file in the gitignored `data/` folder, `data/appdata/mindmesh.db` by default (created on first start; set by `appData.sqlite.path`).
 
 Create a local POC config and graph schema if needed (`config.json`, `config.replacements.json`, and `schema/graphSchema.json` are gitignored, so a fresh clone only has the examples):
 
@@ -209,21 +209,22 @@ Replacement model:
 
 `appData.provider` (`sqlite`, the only one) and `appData.sqlite.path` (relative to the repository root whatever folder a process starts in, so the web server, the MCP server and the CLIs share one file; or absolute; `:memory:` keeps everything in memory and is for tests) say where the app data store keeps HITL proposals. Missing folders are created. When the file does not exist yet, the process creates it and says so on stderr (`[appdata] Created a new app data store at <full path>.`); a new empty database where one was expected usually means a wrong path. The file is opened with a 5-second busy timeout (set first) and in WAL mode, because the web server and the MCP server open it at the same time. On open, the store brings the database schema up to date (numbered steps in `src/adapters/sqlite/migrations.ts`, tracked in SQLite's `user_version`, each run in one transaction) and refuses a database written by a newer MindMesh. Back the file up with the admin backup (or copy it while no MindMesh process is running).
 
-These numbers tune retrieval. A change needs a restart, never a reindex; a missing key takes the value below, so an older `config.json` keeps working.
+These settings tune retrieval. A change needs a restart; only switching `search.vector` back on needs a reindex too. A missing key takes the value below, so an older `config.json` keeps working.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `rag.topK` | 5 | Nodes kept for Ask and MCP `search_context`; each is then expanded |
 | `rag.proposalTopK` | 5 | Pending proposals kept for Ask when it includes unapproved knowledge |
 | `rag.depth` | 1 (4 in `config.example.json`) | Relation hops Ask expands from those nodes |
-| `ingestion.contextTopK` | `rag.topK`, else 15 (15 in `config.example.json`) | Existing nodes ingest looks up for the whole text. A missed node can come back as a duplicate |
+| `ingestion.contextTopK` | `rag.topK`, else 25 (25 in `config.example.json`) | Existing nodes ingest looks up for the whole text. A missed node can come back as a duplicate |
 | `ingestion.contextProposalTopK` | 5 | Pending proposals ingest finds by search |
 | `ingestion.contextRecentProposals` | 10 | Newest pending proposals ingest adds whatever their topic, so a fact submitted a moment ago is not proposed again |
 | `ingestion.contextDepth` | `rag.depth`, else 1 | Relation hops ingest expands; 1 keeps the extraction grounded |
+| `search.bm25` | true | The search by words (BM25) runs. See Search for both switches |
+| `search.vector` | true | The search by meaning (vectors) runs |
 | `search.candidates` | 20 | Results taken from each search before merging (the number asked for, when that is higher) |
-| `search.rrfK` | 60 | How much the rank counts: at 60 the 1st and 5th place score almost the same, at 10 the 1st clearly wins |
-| `search.textWeight` | 1.25 | How much the search by words counts in the merge |
-| `search.vectorWeight` | 1 | How much the search by meaning counts in the merge; only the ratio of the two matters |
+| `search.bm25Share` | 0.5 | How the places are shared out between results that only one search found, from 0 to 1: 0.5 gives each search half, 0.6 gives 60% to the search by words. What both searches found comes first |
+| `search.rrfK` | 60 | Orders the merged results: at 60, being found by both searches counts most; at 10, a 1st place in one search counts more |
 | `search.nameWeight` | 1.5 | In the search by words over the graph, how many times more a match in the name counts than one in the description |
 
 `admin.passwordHash` (written by `npm run kg:admin:password`, empty by default, which disables the admin panel) and `admin.sessionMinutes` (default 30) configure the admin panel; see Admin Panel.
@@ -526,10 +527,10 @@ Tabs:
 
 - **Overview**: runtime (providers, models, Neo4j and Chroma addresses), the Neo4j version and edition, constraints and indexes, nodes outside `KnowledgeNode`, node and relation counts per type, every Chroma collection with its role (`nodes`, `relations`, `proposals` for the proposal index, or other) and count, and the number of pending proposals (from the app data store). The runtime list includes the app data provider and path. Schema health lists types present in the graph but missing from the schema, and approved types no node or relation uses.
 - **Maintenance**:
-  - The consistency check compares Neo4j ids with the node and relation vectors and reports records without a vector and vectors without a record. **Repair** indexes the missing records and deletes the orphan vectors.
+  - (Only with vectors, see Search.) The consistency check compares Neo4j ids with the node and relation vectors and reports records without a vector and vectors without a record. **Repair** indexes the missing records and deletes the orphan vectors.
   - **Download backup** saves a JSON file (`format: "mindmesh-backup"`, `version: 2`) with the graph schema (the schema file's content: types, field guidance, scope dimensions), the graph (up to 10000 nodes; `truncated` says when there were more) and all pending proposals, the only data that cannot be rebuilt. Vectors are not included; they are rebuilt from the graph.
 - **Query console** (each part shows only when the stores support it: capabilities `cypher` and `vectorInspection`, see Provider Interfaces): read-only Cypher with JSON parameters and a row limit, under the same rules as MCP `query_cypher`, with the results in a table. Vector match runs one text query against the selected Chroma collections and lists the top matches per collection; a collection that fails (for example one built with another embedding) shows its error without stopping the others.
-- **Danger zone**:
+- **Danger zone** (with `search.vector: false`, Reindex and Delete graph vectors are hidden, and their API routes answer 501):
   - **Reindex** rebuilds `kg_nodes` and `kg_relationships` from Neo4j and the proposal index from the app data store, like `npm run kg:reindex-vectors`.
   - **Delete Neo4j data** removes every `KnowledgeNode` and its relations (in batches of 1000) and clears the graph vectors to keep the stores in sync. Other node labels, constraints, and indexes are kept.
   - **Delete graph vectors** clears every derived vector: `kg_nodes`, `kg_relationships` and the proposal index. The proposals themselves are kept. Run Reindex afterwards (Repair restores only the graph vectors).
@@ -990,17 +991,32 @@ Every search over approved nodes, approved relations and pending proposals runs 
 | | By words (BM25) | By meaning (vectors) |
 |---|---|---|
 | Nodes, relations | Neo4j full-text indexes `knowledge_node_text`, `relates_to_text` | Chroma `kg_nodes`, `kg_relationships` |
-| Pending proposals | SQLite FTS5 table `proposals_text` | Chroma `kg_proposals` |
+| Pending proposals | SQLite FTS5 table `proposal_words` | Chroma `kg_proposals` |
 
-Each store has one fixed search job; no setting chooses between stores. The words are searched in the store that owns the text, in an index that changes in the same transaction as the data, so there is nothing to reindex. The search by words finds exact names, API and field names, error codes and `Also called:` names; the search by meaning finds what is described in other words. `GraphSearch` (`src/core/search/graphSearch.ts`) serves Ask, ingestion and the MCP tools; `ProposalStorage.search()` does the same for proposals. When one of the two searches fails, the request fails.
+Each store has one fixed search job; no setting chooses between stores, but each search can be switched off (see Switches). The words are searched in the store that owns the text, in an index that changes in the same transaction as the data, so there is nothing to reindex. The search by words finds exact names, API and field names, error codes and `Also called:` names; the search by meaning finds what is described in other words. `GraphSearch` (`src/core/search/graphSearch.ts`) serves Ask, ingestion and the MCP tools; `ProposalStorage.search()` does the same for proposals. A search that is switched on must answer: when it fails (for example because Chroma is not running), the request fails.
 
-**Words.** `src/shared/searchWords.ts` splits both the stored text and the query, so no store's own splitting decides what is found. A name is searched whole and in parts, in lower case: `AccountHelper` and `apex_account_helper` are both found by "account helper", and `Invoice__c.Status__c` by `Status__c`. Common English words are left out of a query unless it has no others. Nothing in a query is read as query syntax. Word endings are not handled: "duplicates" does not find "duplicate" by words.
+**Switches.** `search.bm25` and `search.vector` (both `true`) say which searches run. A change needs a restart.
+
+- `search.vector: false`: MindMesh runs without a vector database and without an embedding model. Chroma is never contacted, also not when saving, and the `vector` and `embedding` settings are not needed. The admin panel hides what checks, rebuilds or deletes vectors (their API routes and `npm run kg:reindex-vectors` refuse with the reason). After switching it back on, run Reindex once: what was saved meanwhile has no vectors.
+- `search.bm25: false`: neither Neo4j nor SQLite is searched by words, and SQLite's FTS5 is not used, so MindMesh also runs on a Node version without it (Node 23; with `true` it stops at start and says so). Nothing to do after switching it back on: the proposals saved meanwhile are indexed at the next start, and the words of nodes and relations are always kept.
+- Both `false`: MindMesh refuses to start. Ask would find nothing, and ingest would not see the existing nodes and create duplicates.
+
+The MCP server tells the agent which searches run, in its instructions and tool descriptions: without vectors it has to search again with other words, without BM25 an exact code can be missed.
+
+**Words.** `src/shared/searchWords.ts` splits both the stored text and the query, so no store's own splitting decides what is found. Text is cut at every character that is not a letter, digit or underscore. A name is searched whole and in parts, in lower case; parts are cut at underscores, before a capital that follows a small letter or digit, and where a run of capitals ends (`HTTPServer`). So `AccountHelper` and `apex_account_helper` are both found by "account helper", and `Invoice__c.Status__c` by `Status__c`. No part is a single letter: at the start of a name it stays with the next part (`OAuthToken`: oauth, token), elsewhere it is dropped; single digits stay. A name with no such sign (`accounthelper`) cannot be cut. Common English words are left out of a query unless it has no others. Nothing in a query is read as query syntax. Word endings are not handled: "duplicates" does not find "duplicate" by words.
 
 - A node's `searchNames` holds its label and name, its `searchText` the description. A relation's `searchNames` holds the names of both endpoints and the relation type, its `searchText` the information and description. A match in the names counts `search.nameWeight` times.
-- Records written before the full-text indexes existed get the two properties once, when the graph store creates its indexes.
+- Records written before the full-text indexes existed get the two properties once, when the graph store creates its indexes. A description edited directly in Neo4j does not update them; edit through MindMesh.
+- A proposal's row in `proposal_words` holds the words of its input and records. It is written in the same transaction as the proposal, and every start indexes what is missing or outdated.
 - A long query (Neo4j refuses more than 1,024 terms) is sent as several queries of 400 words in one Cypher call, and their scores are added up, which gives the same result as one query. A whole document can be searched.
 
-**Merge.** Reciprocal rank fusion (`src/core/search/rankFusion.ts`): a result scores `weight / (search.rrfK + rank)` in each list that has it, and the sums decide the order. Only ranks are used, because the scores of the two searches are not comparable. The first result of each search is always kept, so an exact name that only one search finds is not pushed out.
+**Merge** (`src/core/search/rankFusion.ts`). Only ranks are used, because the scores of the two searches are not comparable.
+
+1. The first result of each search is always kept, so an exact name that only one search finds is not pushed out.
+2. Results that both searches found come next.
+3. `search.bm25Share` divides the places that are left between the results only one search found. With 15 places, nothing found by both and a share of 0.6, the search by words gets 9 and the search by meaning 6. Places one search cannot fill go to the other.
+
+The order is reciprocal rank fusion: a result scores `1 / (search.rrfK + rank)` in each list that has it, and the sum decides.
 
 The search by meaning reads only the start of a long text with the default embedding model (`docs/knownIssues.md`); the search by words reads all of it. The search box of the web UI does not use this search: it matches the typed text as it is (`GET /api/nodes/search`; the same match as MCP `search_nodes` with `match: "text"`).
 
@@ -1013,7 +1029,7 @@ HITL proposals live in the app data store (SQLite, `appData` in the config), one
 
 Approving or rejecting a proposal deletes its row. A change to a proposal (reviewer notes, a regeneration) is saved only while the proposal is still pending: the update and the check are one SQL statement. A change that arrives after the proposal was approved or rejected (another tab, an agent, or a regeneration that was still waiting for the model) fails with `PROPOSAL_NOT_PENDING` (409, "Proposal <id> is no longer pending, so the change was not saved. Refresh the list.") and does not bring the proposal back.
 
-`ProposalStorage` (`src/core/proposals/proposalStorage.ts`) is the only code that writes proposals (`test/writeGate.test.ts` enforces it). A create, update or delete writes the row first and then the proposal index. A proposal change always wins: when only the index step fails, the change is kept and the request still succeeds, with a warning on stderr that names `npm run kg:reindex-vectors`. A new or changed proposal also carries it as `hitlNote.indexWarning` in the web response (`warning` in MCP `submit_ingest`), so nobody resubmits and stores it twice; until the next reindex, that proposal is in the review lists and found by its words, but not by meaning. An approve or reject whose index cleanup fails still succeeds. Only the admin wipe of the proposal index (**Delete graph vectors**) fails with `PROPOSAL_INDEX_SYNC_FAILED` (503) when Chroma refuses. Search (ingestion's pending context, Ask's unverified knowledge, MCP `search_proposals`) looks by words in the app data store and by meaning in the index, merges both lists (see Search) and reads the proposals from the app data store. It asks each search for four times as many ids as it needs, because the scope filter and stale entries drop some. The words come from the original input and the records, kept in the FTS5 table `proposals_text`, which triggers update with the `proposals` table. An index entry with no row behind it (left by a failed index delete, or from before the app data store) is skipped and deleted from the index. With a scope filter, search keeps proposals whose ingest scope matches it like a node scope (a dimension the proposal does not name matches). Lists are sorted by creation time across all pending proposals before the page is cut.
+`ProposalStorage` (`src/core/proposals/proposalStorage.ts`) is the only code that writes proposals (`test/writeGate.test.ts` enforces it). A create, update or delete writes the row first and then the proposal index. A proposal change always wins: when only the index step fails, the change is kept and the request still succeeds, with a warning on stderr that names `npm run kg:reindex-vectors`. A new or changed proposal also carries it as `hitlNote.indexWarning` in the web response (`warning` in MCP `submit_ingest`), so nobody resubmits and stores it twice; until the next reindex, that proposal is in the review lists and found by its words, but not by meaning. An approve or reject whose index cleanup fails still succeeds. Only the admin wipe of the proposal index (**Delete graph vectors**) fails with `PROPOSAL_INDEX_SYNC_FAILED` (503) when Chroma refuses. Search (ingestion's pending context, Ask's unverified knowledge, MCP `search_proposals`) looks by words in the app data store and by meaning in the index, merges both lists (see Search) and reads the proposals from the app data store. It asks each search for four times as many ids as it needs, because the scope filter and stale entries drop some. The words come from the original input and the records, kept in the FTS5 table `proposal_words` (see Search). An index entry with no row behind it (left by a failed index delete, or from before the app data store) is skipped and deleted from the index. With a scope filter, search keeps proposals whose ingest scope matches it like a node scope (a dimension the proposal does not name matches). Lists are sorted by creation time across all pending proposals before the page is cut.
 
 Proposals that were stored in Chroma before the app data store existed are not moved; they disappear from the lists.
 
@@ -1170,7 +1186,7 @@ Stores implement the interfaces in `src/core/contracts/stores.ts`, which list ev
 
 - `GraphStore`: the graph, the source of truth (Neo4j): writes through `applyGraph()` and the single-record upserts and deletes, reads, expansion, the search by words `textSearchNodes()` / `textSearchRelations()` (required; words in, records best first, type and scope filters applied before the limit), maintenance (`deleteAllKnowledge()`, `restoreGraph()`, `listIds()`, `getDatabaseInfo()`), `close()`.
 - `SearchStore` (also exported as `VectorStore`): derived search indexes, all rebuildable (Chroma). The node and relation index, derived from the graph: `upsertGraphIndex()`, `queryNodes()`, `queryRelations()`, the deletes, `listIndexIds()` (admin consistency check), `clearGraphIndex()` (`kg:reindex-vectors`). The proposal index, derived from the app data store: `upsertProposalIndex()`, `deleteProposalIndex()`, `queryProposalIndex(query, topK)` (ids and distances only), `clearProposalIndex()`.
-- `AppDataStore` (`src/core/contracts/appData.ts`): the app's own data, the source of truth for it (SQLite): `proposals` (`create()`, which fails on an existing id; `createMany()`, all or none; `update()`, which changes only a pending proposal and returns whether it did; `get()`, `getMany()` in the order of the ids, `list({ status, limit, offset, order })` sorted by `createdAt` then id before the page is cut (`limit` 0 returns all), `textSearch(words, limit)` (required; ids of pending proposals, best first), `delete()`, `clear()`), `verifyConnectivity()`, `close()`. Later areas (users, spaces) become further members next to `proposals`.
+- `AppDataStore` (`src/core/contracts/appData.ts`): the app's own data, the source of truth for it (SQLite): `proposals` (`create()`, which fails on an existing id; `createMany()`, all or none; `update()`, which changes only a pending proposal and returns whether it did; `get()`, `getMany()` in the order of the ids, `list({ status, limit, offset, order })` sorted by `createdAt` then id before the page is cut (`limit` 0 returns all), `textSearch(words, limit)` (required; ids of pending proposals, best first; not called with `search.bm25: false`), `delete()`, `clear()`), `verifyConnectivity()`, `close()`. Later areas (users, spaces) become further members next to `proposals`.
 
 Optional features. A store declares the ones it supports in its `capabilities` property; a feature counts only when it is declared and its methods exist (`src/core/capabilities.ts`). The services expose the result as `capabilities`, and the admin overview (`GET /api/admin/overview`) reports it.
 
@@ -1178,11 +1194,12 @@ Optional features. A store declares the ones it supports in its `capabilities` p
 |---|---|---|
 | `cypher` | graph store: `runReadOnlyQuery(cypher, params, { limit, timeoutMs })`, which enforces read-only itself | no MCP `query_cypher`; the admin Cypher console is hidden and `POST /api/admin/query/cypher` answers 501 |
 | `paths` | graph store: `findPaths(fromId, toId, { maxDepth, relationTypes, limit })` | no MCP `find_paths` |
+| `vectorSearch` | search store: `queryNodes()`; missing only when `search.vector` is `false` (see Search) | the admin consistency check, Reindex and Delete graph vectors are hidden and answer 501 |
 | `vectorInspection` | search store: `listCollectionsWithCounts()`, `queryCollections(names, query, topK)` | the admin overview shows no collections, the admin vector match is hidden and `POST /api/admin/query/vector` answers 501 |
 
-Neo4j declares `cypher` and `paths`; Chroma declares `vectorInspection`. The MCP server instructions name only the tools that are registered. The connection checks (`kg:test-db`) also call each store's `smokeTest()`, outside the contracts.
+Neo4j declares `cypher` and `paths`; Chroma declares `vectorSearch` and `vectorInspection`. The MCP server instructions name only the tools that are registered. The connection checks (`kg:test-db`) also call each store's `smokeTest()`, outside the contracts.
 
-The Neo4j store also enforces id uniqueness itself (`ensureConstraints()`, called before writes); another graph store must guarantee unique node and relation ids in its own way.
+The Neo4j store also enforces id uniqueness itself (`ensureConstraints()`, called before writes and before searches by words); another graph store must guarantee unique node and relation ids in its own way.
 
 To add a provider, create the adapter and update the relevant `providerFactory.ts`. The factories are async and `import()` a provider's module only when it is configured; a provider that needs an npm package loads through `importOptional()` (`src/shared/modules.ts`), which turns a missing package into an install hint. `createMindMesh()` is therefore async.
 

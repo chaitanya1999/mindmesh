@@ -36,8 +36,12 @@ async function main() {
 		const results: boolean[] = [];
 		results.push(await runCheck("Neo4j connectivity", () => graphStore.verifyConnectivity()));
 		results.push(await runCheck("Neo4j write/read/delete smoke test", () => smokeTest(graphStore, "graph")));
-		results.push(await runCheck("Chroma connectivity", () => vectorStore.verifyConnectivity()));
-		results.push(await runCheck("Chroma collection add/query smoke test", () => smokeTest(vectorStore, "vector")));
+		if (config.search?.vector === false) {
+			console.log("[SKIP] Chroma: the search by meaning is switched off (search.vector in config.json)");
+		} else {
+			results.push(await runCheck("Chroma connectivity", () => vectorStore.verifyConnectivity()));
+			results.push(await runCheck("Chroma collection add/query smoke test", () => smokeTest(vectorStore, "vector")));
+		}
 
 		if (results.some((result) => !result)) {
 			process.exitCode = 1;

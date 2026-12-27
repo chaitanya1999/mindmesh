@@ -28,15 +28,16 @@ describe("storeCapabilities", () => {
 
 	it("counts a feature only when the store declares it and has its methods", () => {
 		const graph = { capabilities: { cypher: true, paths: true }, runReadOnlyQuery: method, findPaths: method };
-		const vector = { capabilities: { vectorInspection: true }, listCollectionsWithCounts: method, queryCollections: method };
-		assert.deepEqual(storeCapabilities(graph, vector), { cypher: true, paths: true, vectorInspection: true });
+		const vector = { capabilities: { vectorSearch: true, vectorInspection: true }, queryNodes: method, listCollectionsWithCounts: method, queryCollections: method };
+		assert.deepEqual(storeCapabilities(graph, vector), { cypher: true, paths: true, vectorSearch: true, vectorInspection: true });
 	});
 
 	it("ignores a declaration without the method, and a method without a declaration", () => {
 		const graph = { capabilities: { cypher: true }, findPaths: method };
 		const vector = { capabilities: { vectorInspection: true }, listCollectionsWithCounts: method };
-		assert.deepEqual(storeCapabilities(graph, vector), { cypher: false, paths: false, vectorInspection: false });
-		assert.deepEqual(storeCapabilities(null, undefined), { cypher: false, paths: false, vectorInspection: false });
+		const none = { cypher: false, paths: false, vectorSearch: false, vectorInspection: false };
+		assert.deepEqual(storeCapabilities(graph, vector), none);
+		assert.deepEqual(storeCapabilities(null, undefined), none);
 	});
 });
 
@@ -45,7 +46,7 @@ describe("stores with every optional feature (Neo4j + Chroma)", async () => {
 	after(() => services.cleanUp());
 
 	it("report every feature", async () => {
-		assert.deepEqual(services.capabilities, { cypher: true, paths: true, vectorInspection: true });
+		assert.deepEqual(services.capabilities, { cypher: true, paths: true, vectorSearch: true, vectorInspection: true });
 		assert.deepEqual((await services.adminService.overview()).capabilities, services.capabilities);
 	});
 
@@ -62,7 +63,7 @@ describe("stores with every optional feature (Neo4j + Chroma)", async () => {
 
 describe("stores without the optional features", async () => {
 	const PASSWORD = "correct horse battery";
-	const services = await createTestServices({ graphCapabilities: {}, vectorCapabilities: {}, adminPassword: PASSWORD });
+	const services = await createTestServices({ graphCapabilities: {}, vectorCapabilities: { vectorSearch: true }, adminPassword: PASSWORD });
 	after(() => services.cleanUp());
 
 	it("report none", async () => {
@@ -70,7 +71,7 @@ describe("stores without the optional features", async () => {
 		const chroma = services.vectorStore as typeof services.vectorStore & { getNodeCollection(): Promise<unknown> };
 		await chroma.getNodeCollection();
 		assert.ok((await chroma.listCollectionsWithCounts!()).length > 0);
-		assert.deepEqual(services.capabilities, { cypher: false, paths: false, vectorInspection: false });
+		assert.deepEqual(services.capabilities, { cypher: false, paths: false, vectorSearch: true, vectorInspection: false });
 		const overview = await services.adminService.overview();
 		assert.deepEqual(overview.capabilities, services.capabilities);
 		assert.deepEqual(overview.chroma.collections, [], "no collection listing without vector inspection");

@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 
-// Consistency check and repair, and backup download.
+// Consistency check and repair, and backup download. Without vectors (`capabilities.vectorSearch` false) there is
+// nothing to check against.
 
 function IdSummary({ label, summary }) {
 	return (
@@ -29,7 +30,7 @@ export async function downloadBackup() {
 	return name;
 }
 
-export function AdminMaintenance({ request, onMessage, onChanged }) {
+export function AdminMaintenance({ request, capabilities, onMessage, onChanged }) {
 	const [report, setReport] = useState(null);
 	const [busy, setBusy] = useState("");
 
@@ -47,7 +48,7 @@ export function AdminMaintenance({ request, onMessage, onChanged }) {
 
 	return (
 		<div class="admin-stack">
-			<section class="admin-card">
+			{capabilities?.vectorSearch !== false && <section class="admin-card">
 				<h3>Consistency check</h3>
 				<p class="muted-copy">Compares the ids in Neo4j with the vector index: records without a vector cannot be found by meaning, and vectors without a record point at deleted data.</p>
 				<div class="admin-toolbar">
@@ -83,7 +84,7 @@ export function AdminMaintenance({ request, onMessage, onChanged }) {
 						)}
 					</>
 				)}
-			</section>
+			</section>}
 
 			<section class="admin-card">
 				<h3>Backup</h3>

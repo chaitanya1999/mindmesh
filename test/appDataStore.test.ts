@@ -10,6 +10,7 @@ import { MIGRATIONS, migrate } from "../src/adapters/sqlite/migrations.ts";
 import { createAppDataStore } from "../src/adapters/sqlite/providerFactory.ts";
 import { SqliteAppDataStore } from "../src/adapters/sqlite/sqliteAppDataStore.ts";
 import type { MindMeshConfig } from "../src/core/contracts/config.ts";
+import { searchWords } from "../src/shared/searchWords.ts";
 import type { Proposal } from "../src/core/contracts/records.ts";
 
 function proposal(id: string, createdAt: string, fields: Partial<Proposal> = {}): Proposal {
@@ -67,10 +68,23 @@ describe("app data store: proposals", () => {
 		assert.deepEqual(await proposals.textSearch(["4012"], 5), ["a"], "approved proposals are left out");
 		assert.deepEqual(await proposals.textSearch(["apex_account_helper"], 5), ["a"]);
 		assert.deepEqual(await proposals.textSearch(["account"], 5), ["a"]);
+		assert.deepEqual(await proposals.textSearch(["apex_account"], 5), [], "a name is one word next to its parts");
 		assert.deepEqual(await proposals.textSearch(["permit"], 5), ["b", "a"]);
 		assert.deepEqual(await proposals.textSearch(["permit"], 1), ["b"]);
 		assert.deepEqual(await proposals.textSearch(["missing"], 5), []);
 		assert.deepEqual(await proposals.textSearch([], 5), []);
+	});
+
+	it("textSearch splits names like the graph does, and reads escaped line breaks", async () => {
+		await store.proposals.createMany([
+			proposal("camel", "2026-01-01", { userInput: "AccountHelper checks it.", llmResponse: "" }),
+			proposal("escaped", "2026-01-02", { userInput: "", llmResponse: "NODE_CREATE|x|X|screen|First line.\\npermit rules\\tnumbat \\| C:\\\\new||" }),
+		]);
+		const { proposals } = store;
+		assert.deepEqual(await proposals.textSearch(searchWords("account helper"), 5), ["camel"]);
+		assert.deepEqual(await proposals.textSearch(["permit"], 5), ["escaped"], "not npermit");
+		assert.deepEqual(await proposals.textSearch(["numbat"], 5), ["escaped"]);
+		assert.deepEqual(await proposals.textSearch(["new"], 5), ["escaped"], "an escaped backslash before an n is no line break");
 	});
 
 	it("textSearch takes any characters and thousands of words", async () => {
@@ -86,6 +100,9 @@ describe("app data store: proposals", () => {
 		const { proposals } = store;
 		await proposals.create(proposal("a", "2026-01-01", { userInput: "first" }));
 		assert.equal(await proposals.update(proposal("a", "2026-01-01", { userInput: "second" })), true);
+		assert.equal(await proposals.update(proposal("gone", "2026-01-01", { userInput: "unsaved" })), false);
+		assert.deepEqual(await proposals.textSearch(["unsaved"], 5), []);
+		assert.equal(Number((store.db.prepare("SELECT COUNT(*) AS n FROM proposal_words").get() as { n: number }).n), 1, "one index row, none left by the refused update");
 		assert.deepEqual([await proposals.textSearch(["first"], 5), await proposals.textSearch(["second"], 5)], [[], ["a"]]);
 
 		await assert.rejects(proposals.createMany([proposal("b", "2026-01-02", { userInput: "third" }), proposal("a", "2026-01-02")]));
@@ -98,14 +115,42 @@ describe("app data store: proposals", () => {
 		assert.deepEqual(await proposals.textSearch(["fourth"], 5), []);
 	});
 
-	it("an existing database from before the full-text search is indexed by the migration", async () => {
-		const db = new DatabaseSync(":memory:");
-		migrate(db, MIGRATIONS.slice(0, 1));
-		db.prepare("INSERT INTO proposals (id, user_input) VALUES ('old', 'numbat')").run();
-		migrate(db);
-		const rows = db.prepare("SELECT proposal_id FROM proposals_text WHERE proposals_text MATCH 'numbat'").all();
-		assert.deepEqual(rows.map((row) => row.proposal_id), ["old"]);
-		db.close();
+	it("the word index is brought up to date at every start, so what was written without it is found", async () => {
+		const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mindmesh-words-")), "mindmesh.db");
+		const warn = console.warn;
+		console.warn = () => {};
+		try {
+			const on = new SqliteAppDataStore(file);
+			await on.proposals.createMany([proposal("changed", "2026-01-01", { userInput: "before" }), proposal("removed", "2026-01-02", { userInput: "before" }), proposal("same", "2026-01-02", { userInput: "unchanged" })]);
+			const rowOf = (store: SqliteAppDataStore) => store.db.prepare("SELECT rowid FROM proposal_words WHERE proposal_id = 'same'").get()?.rowid;
+			const untouched = rowOf(on);
+			await on.close();
+
+			const off = new SqliteAppDataStore(file, { textSearch: false });
+			await off.proposals.update(proposal("changed", "2026-01-01", { userInput: "after" }));
+			await off.proposals.delete(["removed"]);
+			await off.proposals.create(proposal("added", "2026-01-03", { userInput: "after" }));
+			assert.deepEqual(await off.proposals.textSearch(["after"], 5), [], "switched off, it finds nothing");
+			await off.close();
+
+			const again = new SqliteAppDataStore(file);
+			assert.deepEqual((await again.proposals.textSearch(["after"], 5)).sort(), ["added", "changed"]);
+			assert.deepEqual(await again.proposals.textSearch(["before"], 5), []);
+			assert.deepEqual(await again.proposals.textSearch(["unchanged"], 5), ["same"]);
+			assert.equal(rowOf(again), untouched, "an unchanged proposal is not indexed again");
+			await again.close();
+		} finally {
+			console.warn = warn;
+			fs.rmSync(path.dirname(file), { recursive: true, force: true });
+		}
+	});
+
+	it("switched off, it creates no FTS5 table (a Node build may not have FTS5)", async () => {
+		const off = new SqliteAppDataStore(":memory:", { textSearch: false });
+		await off.proposals.create(proposal("a", "2026-01-01"));
+		assert.equal(await off.proposals.clear(), 1);
+		assert.deepEqual(off.db.prepare("SELECT name FROM sqlite_master WHERE sql LIKE '%fts5%'").all(), []);
+		await off.close();
 	});
 
 	it("fills the defaults a proposal leaves out", async () => {
@@ -267,7 +312,11 @@ describe("app data store: the file", () => {
 		const options = { baseDir: os.tmpdir() };
 		const store = await createAppDataStore(config({ provider: "sqlite", sqlite: { path: ":memory:" } }), options);
 		assert.equal((await store.proposals.list()).total, 0);
+		assert.equal((store as SqliteAppDataStore).proposals.hasWordIndex, true);
 		await store.close();
+		const wordsOff = await createAppDataStore({ appData: { provider: "sqlite", sqlite: { path: ":memory:" } }, search: { bm25: false } } as MindMeshConfig, options);
+		assert.equal((wordsOff as SqliteAppDataStore).proposals.hasWordIndex, false);
+		await wordsOff.close();
 		await assert.rejects(createAppDataStore(config(undefined), options), /Missing appData settings/);
 		await assert.rejects(createAppDataStore(config({ provider: "postgres" }), options), /Unsupported app data provider: postgres/);
 		await assert.rejects(createAppDataStore(config({ provider: "sqlite" }), options), /Missing appData.sqlite.path/);

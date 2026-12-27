@@ -39,8 +39,9 @@ export interface ProposalRepository {
 	// status. `limit` 0 returns all.
 	list(options?: ProposalListOptions): Promise<ProposalPage>;
 	// Full-text search (BM25): the ids of the pending proposals whose input or records contain any of the words
-	// (searchWords(), src/shared), best first. The index changes together with the proposal, never later. The words
-	// can be those of a long text (thousands).
+	// (searchWords(), src/shared), best first. A store indexes searchTokens() of the input and of the records (their
+	// escaped line breaks decoded), together with the proposal, never later. The words can be those of a long text
+	// (thousands). Not called when config.json switches the search by words off (search.bm25).
 	textSearch(words: string[], limit: number): Promise<string[]>;
 	delete(ids: string[]): Promise<void>;
 	// Deletes every proposal (admin wipe) and returns how many there were.

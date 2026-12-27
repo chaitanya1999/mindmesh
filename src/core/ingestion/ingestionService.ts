@@ -247,7 +247,7 @@ export class IngestionService {
 			mode: normalizeIngestionMode(ingestion.mode),
 			hitlDefaultUserName: ingestion.hitlDefaultUserName || "web-user",
 			contextEnabled: ingestion.contextEnabled ?? true,
-			contextTopK: ingestion.contextTopK ?? 15,
+			contextTopK: ingestion.contextTopK ?? 25,
 			contextProposalTopK: ingestion.contextProposalTopK ?? 5,
 			contextRecentProposals: ingestion.contextRecentProposals ?? 10,
 			contextDepth: ingestion.contextDepth ?? 1,

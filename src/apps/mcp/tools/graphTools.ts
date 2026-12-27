@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 
-import { hitlShortRef } from "../toolSupport.ts";
+import { hitlShortRef, searchedBy } from "../toolSupport.ts";
 import type { ToolContext } from "../toolSupport.ts";
 
 // Read tools over the approved graph. Tools for optional store features are registered only when the
@@ -15,7 +15,7 @@ const QUERY_CYPHER_DESCRIPTION = [
 	"Neo4j checks that the query only reads; writes, schema changes, LOAD CSV, dbms.* and apoc.* are refused. 10 second timeout, at most `limit` rows. Pending proposals are not in Neo4j.",
 ].join("");
 
-export function registerGraphTools({ services, capabilities, scopes, readTool }: ToolContext): void {
+export function registerGraphTools({ services, search, capabilities, scopes, readTool }: ToolContext): void {
 	const { graphReadService, hitlService, ragService } = services;
 	const { scopeFilter, relationScopeFilter } = scopes;
 
@@ -23,7 +23,7 @@ export function registerGraphTools({ services, capabilities, scopes, readTool }:
 		"search_context",
 		"Search Context",
 		[
-			"Builds MindMesh's ready-made context for a question: the nodes that fit it best, by words and by meaning, expanded through the graph. ",
+			`Builds MindMesh's ready-made context for a question: the nodes that fit it best, ${searchedBy(search)}, expanded through the graph. `,
 			"Use it as the first step for a question; use search_nodes, get_node, and the other read tools when it misses something. ",
 			"Cite node and relation ids in square brackets for graph-backed claims. With includePending, pending proposals are added as unverified knowledge: keep them separate from approved facts and say who contributed them.",
 		].join(""),
@@ -62,7 +62,10 @@ export function registerGraphTools({ services, capabilities, scopes, readTool }:
 		"search_nodes",
 		"Search Nodes",
 		[
-			"Finds approved graph nodes. match \"hybrid\" (default) searches by words (names, API and field names, error codes, other names in descriptions) and by meaning, and merges both; match \"text\" finds the query exactly as typed, also inside words. ",
+			"Finds approved graph nodes. match \"hybrid\" (default) searches ",
+			[search.bm25 && "by words (names, API and field names, error codes, other names in descriptions)", search.vector && "by meaning"].filter(Boolean).join(" and "),
+			search.bm25 && search.vector ? ", and merges both" : "",
+			"; match \"text\" finds the query exactly as typed, also inside words. ",
 			"Use it to check whether an entity already exists before proposing it. Results are full node records with ids; `matchedBy` says which search found each one.",
 		].join(""),
 		{
@@ -78,7 +81,7 @@ export function registerGraphTools({ services, capabilities, scopes, readTool }:
 	readTool(
 		"search_relations",
 		"Search Relations",
-		"Finds approved relations (facts between two nodes) by words (endpoint names, relation type, information, description) and by meaning, optionally of one relation type. Each result has the relation, its information and description, and both endpoint nodes.",
+		`Finds approved relations (facts between two nodes) ${searchedBy(search)}: endpoint names, relation type, information and description. Optionally of one relation type. Each result has the relation, its information and description, and both endpoint nodes.`,
 		{
 			query: z.string().describe("The fact or relationship to search for."),
 			relationType: z.string().optional().describe("Only relations of this type (see get_schema)."),

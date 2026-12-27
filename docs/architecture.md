@@ -182,6 +182,7 @@ flowchart TB
     subgraph CHR["chroma/"]
       chrFactory["providerFactory.ts"]
       chrStore["chromaVectorStore.ts"]
+      chrNone["noVectorStore.ts"]
     end
     subgraph SQL["sqlite/"]
       sqlFactory["providerFactory.ts"]
@@ -324,6 +325,7 @@ flowchart TB
   mindmesh --> sqlFactory
   mindmesh --> propStore
   mindmesh --> graphSearch
+  mindmesh --> searchSet
   mindmesh --> llmFactory
 
   %% core internals
@@ -424,6 +426,7 @@ flowchart TB
   neoStore ==> neo4jDb
   neoStore --> sharedHttp
   chrFactory -->|"import()"| chrStore
+  chrFactory --> chrNone
   chrFactory --> sharedMods
   chrFactory --> embFactory
   chrStore -.->|domain helper| scope
@@ -432,6 +435,7 @@ flowchart TB
   sqlFactory -->|"import()"| sqlStore
   sqlStore --> sqlMig
   sqlStore --> sqlProps
+  sqlProps --> sharedWords
   sqlStore ==> sqliteDb
   embFactory -->|"import()"| embGemini
   embFactory -->|"import()"| embHub
@@ -456,5 +460,5 @@ Notes on the graph:
 - `graphReadService.ts` and `graphSchema.ts` imported `graphPayload.ts` only for `toSnakeCase()`; since it moved to `shared/text.ts`, the record parser is used only by ingestion, proposals and the LLM adapters.
 - `ingestion/recordSyntax.ts` (the pipe text) imports only the record types from `graphPayload.ts` (normalization), so normalization never depends on the text format. `graph/graphIdentity.ts` is the one place relation ids and node names are derived. `ingestion/propertyConstraints.ts` is used only by tests so far (README Constraint Validation).
 - `proposals/proposalStorage.ts` is the only core file that holds the app data store; `HitlService`, `IngestionService` and `HybridRagService` receive it from the composition root (type imports only). `sqlite/` uses Node's built-in `node:sqlite`, so its factory needs no optional package.
-- `search/graphSearch.ts` holds the graph and vector stores for searching; Ask, ingestion and `GraphReadService` receive it from the composition root (type imports only). `shared/searchWords.ts` is shared because both sides use it: core splits the query, the Neo4j adapter splits what it indexes.
+- `search/graphSearch.ts` holds the graph and vector stores for searching; Ask, ingestion and `GraphReadService` receive it from the composition root (type imports only). `shared/searchWords.ts` is shared because both sides use it: core splits the query, the Neo4j and SQLite adapters split what they index.
 - `ingestion/reviewSignals.ts` imports nothing from the project; `jobs/kgJobsService.ts` imports `llm/llmRequests.ts`, `prompts/promptRegistry.ts` (`buildJobSystemPrompt`), the schema and the scope helpers.

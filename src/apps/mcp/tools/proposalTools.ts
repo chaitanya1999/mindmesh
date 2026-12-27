@@ -1,19 +1,19 @@
 import * as z from "zod/v4";
 
-import { DECISION_TOOL, RECORD_BLOCK, hitlShortRef, proposalSummary } from "../toolSupport.ts";
+import { DECISION_TOOL, RECORD_BLOCK, hitlShortRef, proposalSummary, searchedBy } from "../toolSupport.ts";
 import type { ToolContext } from "../toolSupport.ts";
 
 // Pending proposals: read tools (always unverified knowledge) and the review decisions, which are registered
 // only when config.mcp.allowReviewDecisions is true.
 
-export function registerProposalTools({ services, scopes, readTool }: ToolContext): void {
+export function registerProposalTools({ services, search, scopes, readTool }: ToolContext): void {
 	const { hitlService } = services;
 	const { nodeScopes, scopeArgument } = scopes;
 
 	readTool(
 		"search_proposals",
 		"Search Proposals",
-		"Finds pending (unapproved) proposals by words and by meaning; `matchedBy` says which search found each one. Results are unverified knowledge, never approved facts. Use get_proposal with a result's ref for details.",
+		`Finds pending (unapproved) proposals ${searchedBy(search)}; \`matchedBy\` says which search found each one. Results are unverified knowledge, never approved facts. Use get_proposal with a result's ref for details.`,
 		{
 			query: z.string().describe("Topic or text to search pending proposals for."),
 			limit: z.number().int().min(1).max(50).optional().describe("Maximum results. Default 10."),

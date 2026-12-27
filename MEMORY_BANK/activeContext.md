@@ -15,14 +15,16 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-MM-008 Full-text (BM25) search, branch `feature/MM-008-bm25`. Built and documented (2026-12-27), nothing committed. Design, numbers, measurements and what was built are in `roadmap.md`.
+None. MM-008 Full-text (BM25) search is done and waits for the merge into `master` when the owner asks. Next in the roadmap order: MM-009 SQLite lite store.
 
-- Checks: `npm test` 319 pass, typecheck clean; end-to-end on throwaway Neo4j 5.26 and Chroma servers with the real embedding model and MCP server, all checks pass.
-- The Neo4j search also passes on the owner's server (2026.04) with throwaway nodes, removed afterwards; the two full-text indexes stay there.
-- Left: `node test/mcpSmokeTest.ts` on the owner's stores (Chroma was not running), then commit (one commit per step) and merge when the owner asks.
-- For the owner: the local `config.json` still has `ingestion.contextTopK` 5 (15 in the example); the other new keys take their defaults. The first start on this branch moves `data/appdata/mindmesh.db` to schema version 2, which `master` refuses to open until the branch is merged.
+## Last Completed (2026-12-28, branch `feature/MM-008-bm25`, not merged yet)
+
+MM-008 Full-text (BM25) search: built (2026-12-27), reviewed, review fixes done (2026-12-28). Design, numbers, measurements and what was built are in `roadmap.md`.
+
+- Checks: `npm test` 336 pass, typecheck clean, the UI bundles. Live: `test/mcpSmokeTest.ts` passes on the owner's stores (every count unchanged), and in a throwaway copy with words only and with meaning only; the admin panel with `search.vector: false` and no Chroma; both switches off refuses to start.
+- Decided (owner, 2026-12-28): `search.bm25Share` 0.5 instead of two weights; switches for both searches, never both off; no refresh of the graph's word properties on Reindex; a read-only Neo4j login that cannot search stays a known issue.
 - Decided (owner, 2026-12-27): no 300-word pieces for the vector search; a better solution to the token limit is MM-035 Long texts beyond the embedding token limit.
-- To confirm (owner): `search.textWeight` 1.25 and `search.nameWeight` 1.5, changed from 1 and 3 after measuring.
+- Seen while testing (also on `master`): opening the app data file in the moment another MindMesh process is killed can fail with "disk I/O error" on Windows; opening it again works and the data is intact.
 - The usage test of the web UI and MCP on the real stores is done (owner, 2026-12-27); its findings are not recorded here.
 
 ## Last Completed (2026-12-26, branch `feature/MM-031-mcp-job-tools`, merged into `master`)

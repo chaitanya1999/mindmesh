@@ -8,7 +8,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { Express } from "express";
-import type { MindMeshConfig } from "../../src/core/contracts/config.ts";
+import type { MindMeshConfig, SearchConfig } from "../../src/core/contracts/config.ts";
 import type { GraphNode, GraphRelation } from "../../src/core/contracts/records.ts";
 import type { GraphSchemaFile, SchemaTypeEntry } from "../../src/core/schema/graphSchema.ts";
 import type { TextRequest } from "../../src/core/contracts/providers.ts";
@@ -68,11 +68,13 @@ export function createScriptedLlm(): ScriptedLlm {
 
 // `adminPassword` enables the admin panel (its hash goes into config.admin.passwordHash). `scope` is config.scope
 // (which kinds of scope are switched on; process-wide, so one setting per test file). `graphCapabilities` and
-// `vectorCapabilities` replace the stores' declared optional features (src/core/capabilities.ts).
-export async function createTestServices({ mode = "auto", adminPassword = "", scope = undefined, graphCapabilities = null, vectorCapabilities = null }: {
+// `vectorCapabilities` replace the stores' declared optional features (src/core/capabilities.ts). `search` is
+// config.search; with `vector: false` MindMesh makes its own (empty) vector store, and `vectorStore` stays unused.
+export async function createTestServices({ mode = "auto", adminPassword = "", scope = undefined, search = undefined, graphCapabilities = null, vectorCapabilities = null }: {
 	mode?: "auto" | "hitl";
 	adminPassword?: string;
 	scope?: { nodes?: boolean; relations?: boolean };
+	search?: SearchConfig;
 	graphCapabilities?: Record<string, boolean> | null;
 	vectorCapabilities?: Record<string, boolean> | null;
 } = {}) {
@@ -87,13 +89,14 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 		logging: { enabled: false, directory },
 		admin: { passwordHash: adminPassword ? hashPassword(adminPassword) : "" },
 		scope,
+		search,
 	} as MindMeshConfig;
 	const writeSchema = (schema: object = TEST_SCHEMA): void => fs.writeFileSync(schemaPath, `${JSON.stringify(schema, null, "\t")}\n`);
 	writeSchema();
 
 	const graphStore = new MemoryGraphStore();
 	const vectorStore = createMemoryVectorStore();
-	const appDataStore = new SqliteAppDataStore(":memory:");
+	const appDataStore = new SqliteAppDataStore(":memory:", { textSearch: search?.bm25 !== false });
 	if (graphCapabilities) {
 		graphStore.capabilities = graphCapabilities;
 	}
@@ -101,7 +104,7 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 		Object.assign(vectorStore, { capabilities: vectorCapabilities });
 	}
 	const llmProvider = createScriptedLlm();
-	const services = await createMindMesh(config, { graphStore, vectorStore, appDataStore, llmProvider });
+	const services = await createMindMesh(config, { graphStore, vectorStore: search?.vector === false ? undefined : vectorStore, appDataStore, llmProvider });
 
 	return {
 		...services,
@@ -116,7 +119,7 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 		reset(): void {
 			graphStore.reset();
 			vectorStore.reset();
-			appDataStore.db.exec("DELETE FROM proposals");
+			void appDataStore.proposals.clear();
 			llmProvider.nextResponse = records();
 			llmProvider.requests.length = 0;
 			services.ingestionService.ingestion.mode = mode;

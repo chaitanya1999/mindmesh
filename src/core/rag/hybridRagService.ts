@@ -51,13 +51,10 @@ function formatConversationHistory(messages: MemoryMessage[]): string {
 	.join("\n");
 }
 
-// The search text for nodes and proposals: the question, after the last chat messages when there are any.
+// The search text for nodes and proposals: the question, after the last chat messages when there are any. Without
+// "User:" and other labels, which would be searched as words.
 function buildRetrievalQuery(query: string, memoryMessages: MemoryMessage[]): string {
-	if (!memoryMessages.length) {
-		return query;
-	}
-
-	return `Conversation so far:\n${formatConversationHistory(memoryMessages.slice(-6))}\n\nCurrent question:\n${query}`;
+	return [...memoryMessages.slice(-6).map((message) => message.content), query].join("\n");
 }
 
 function normalizeMemoryMessages(messages: unknown, { maxMessages = 12, maxMessageChars = 2000 }: { maxMessages?: number; maxMessageChars?: number } = {}): MemoryMessage[] {
@@ -218,7 +215,7 @@ export class HybridRagService {
 			debugLogger?.section("Retrieval Query", retrievalQuery);
 		}
 
-		log("Searching for entry nodes by words and by meaning...");
+		log("Searching for entry nodes...");
 		const entryNodes = await this.graphSearch.searchNodes(retrievalQuery, this.topK, { scope });
 		const nodeIds = [...new Set(entryNodes.map((node) => node.id).filter(Boolean))];
 		debugLogger?.json("Entry Nodes", entryNodes);

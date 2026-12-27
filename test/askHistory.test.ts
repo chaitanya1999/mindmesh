@@ -56,11 +56,11 @@ describe("Ask with chat history", async () => {
 		assert.doesNotMatch(services.llmProvider.requests[0].prompt ?? "", /Current chat session context:/);
 	});
 
-	it("searches nodes and proposals with the last six messages and the question; the LLM sees every message", async () => {
+	it("searches with the last six messages and the question, without labels; the LLM sees every message", async () => {
 		const result = await ragWith({ memoryEnabled: true }).answer({ query: QUESTION, memoryMessages: HISTORY, includeUnverifiedKnowledge: true });
 
 		const recent = [2, 3, 4].map((turn) => `User: Question ${turn}?\nAssistant: Answer ${turn}.`).join("\n");
-		const searchText = `Conversation so far:\n${recent}\n\nCurrent question:\n${QUESTION}`;
+		const searchText = `${[2, 3, 4].map((turn) => `Question ${turn}?\nAnswer ${turn}.`).join("\n")}\n${QUESTION}`;
 		assert.deepEqual(searched, { nodes: [searchText], proposals: [searchText] });
 
 		const prompt = services.llmProvider.requests[0].prompt ?? "";

@@ -103,12 +103,14 @@ export interface IngestionConfig {
 	contextDepth?: number;
 }
 
-// How the search by words and the search by meaning are merged (src/core/search/searchSettings.ts has the defaults).
+// Which searches run, and how their results are merged (src/core/search/searchSettings.ts has the defaults).
 export interface SearchConfig {
+	// The search by words (BM25), and the search by meaning (vectors). Not both false.
+	bm25?: boolean;
+	vector?: boolean;
 	candidates?: number;
+	bm25Share?: number;
 	rrfK?: number;
-	textWeight?: number;
-	vectorWeight?: number;
 	nameWeight?: number;
 }
 

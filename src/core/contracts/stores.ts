@@ -49,6 +49,9 @@ export interface GraphStoreCapabilities {
 }
 
 export interface SearchStoreCapabilities {
+	// The store keeps vectors. Missing only when config.json switches the search by meaning off (search.vector): the
+	// admin panel then hides what checks, rebuilds or deletes vectors.
+	vectorSearch?: boolean;
 	// listCollectionsWithCounts() and queryCollections(): raw index inspection (admin overview and query console).
 	vectorInspection?: boolean;
 }

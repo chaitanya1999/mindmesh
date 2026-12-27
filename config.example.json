@@ -91,16 +91,17 @@
 		"mode": "auto",
 		"hitlDefaultUserName": "web-user",
 		"contextEnabled": true,
-		"contextTopK": 15,
+		"contextTopK": 25,
 		"contextProposalTopK": 5,
 		"contextRecentProposals": 10,
 		"contextDepth": 1
 	},
 	"search": {
+		"bm25": true,
+		"vector": true,
 		"candidates": 20,
+		"bm25Share": 0.5,
 		"rrfK": 60,
-		"textWeight": 1.25,
-		"vectorWeight": 1,
 		"nameWeight": 1.5
 	},
 	"schema": {

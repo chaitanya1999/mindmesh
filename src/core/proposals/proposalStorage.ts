@@ -5,7 +5,7 @@ import { matchesScope, scopeFilterEntries } from "../contracts/scope.ts";
 import type { ScopeInput } from "../contracts/scope.ts";
 import type { SearchStore } from "../contracts/stores.ts";
 import { searchWords } from "../../shared/searchWords.ts";
-import { fuseRankings } from "../search/rankFusion.ts";
+import { mergeRankings } from "../search/rankFusion.ts";
 import { searchSettings } from "../search/searchSettings.ts";
 import type { SearchSettings } from "../search/searchSettings.ts";
 import { proposalDocument } from "./proposalDocument.ts";
@@ -169,16 +169,16 @@ export class ProposalStorage {
 	}
 
 	// The `topK` pending proposals that fit the text best: the app data store searches by words (BM25), the proposal
-	// index by meaning, and the two lists are merged by rank, as GraphSearch does for the graph. The proposals are
-	// read from the app data store. Index entries with no proposal behind them (left by an index delete that failed,
+	// index by meaning, and the two lists are merged by rank, as GraphSearch does for the graph (a search that is
+	// switched off is not asked). The proposals are read from the app data store. Index entries with no proposal behind them (left by an index delete that failed,
 	// or from before the app data store) are skipped and deleted from the index. `scope` keeps proposals whose
 	// ingest scope matches it (a dimension the proposal does not name matches).
 	async search(query: string, topK: number, { scope = "" }: { scope?: ScopeInput } = {}): Promise<ProposalHit[]> {
-		const { candidates, rrfK, textWeight, vectorWeight } = this.settings;
+		const { bm25, vector, candidates, rrfK, bm25Share } = this.settings;
 		const count = Math.max(topK, candidates);
 		const [textIds, indexHits] = await Promise.all([
-			this.appData.proposals.textSearch(searchWords(query), count * SEARCH_OVERFETCH),
-			this.index.queryProposalIndex(query, count * SEARCH_OVERFETCH),
+			bm25 ? this.appData.proposals.textSearch(searchWords(query), count * SEARCH_OVERFETCH) : [],
+			vector ? this.index.queryProposalIndex(query, count * SEARCH_OVERFETCH) : [],
 		]);
 		const distances = new Map(indexHits.map((hit) => [hit.id, hit.distance ?? null]));
 		const stored = new Map((await this.appData.proposals.getMany([...new Set([...textIds, ...distances.keys()])])).map((proposal) => [proposal.id, proposal]));
@@ -194,7 +194,7 @@ export class ProposalStorage {
 		};
 		const byText = textIds.filter(usable).slice(0, count);
 		const byMeaning = [...distances.keys()].filter(usable).slice(0, count);
-		return fuseRankings([{ ids: byText, weight: textWeight }, { ids: byMeaning, weight: vectorWeight }], { limit: topK, k: rrfK }).map((id) => ({
+		return mergeRankings(byText, byMeaning, { limit: topK, k: rrfK, bm25Share }).map((id) => ({
 			...stored.get(id)!,
 			distance: distances.get(id) ?? null,
 			matchedBy: [...(byText.includes(id) ? ["text" as const] : []), ...(byMeaning.includes(id) ? ["meaning" as const] : [])],

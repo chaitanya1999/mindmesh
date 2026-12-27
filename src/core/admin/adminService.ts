@@ -192,6 +192,7 @@ export class AdminService {
 
 	// Compares Neo4j ids with the vector index: records without a vector, and vectors without a record.
 	async consistency() {
+		requireCapability(this.capabilities, "vectorSearch");
 		const graph = await this.graphStore.listIds();
 		const vectors = await this.vectorStore.listIndexIds();
 		const ids = {
@@ -282,6 +283,9 @@ export class AdminService {
 			vectors?: Awaited<ReturnType<GraphWriteService["clearGraphVectors"]>>;
 			proposals?: Awaited<ReturnType<HitlService["clearAllProposals"]>>;
 		} = {};
+		if (target === "vectors") {
+			requireCapability(this.capabilities, "vectorSearch");
+		}
 		if (target === "graph" || target === "all") {
 			result.graph = await this.graphWriteService.wipeGraph();
 		}
@@ -298,6 +302,7 @@ export class AdminService {
 	}
 
 	async reindexVectors() {
+		requireCapability(this.capabilities, "vectorSearch");
 		const graph = await this.graphWriteService.reindexVectors({ fresh: true });
 		const proposals = await this.hitlService.proposals.rebuildIndex();
 		return { ...graph, clearedCollections: [...graph.clearedCollections, ...proposals.clearedCollections], proposals: proposals.proposals };
@@ -308,6 +313,7 @@ export class AdminService {
 	}
 
 	async vectorMatch({ query, collections, topK }: { query?: unknown; collections?: unknown; topK?: unknown }) {
+		requireCapability(this.capabilities, "vectorSearch");
 		requireCapability(this.capabilities, "vectorInspection");
 		const text = String(query ?? "").trim();
 		if (!text) {
