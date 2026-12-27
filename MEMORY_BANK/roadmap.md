@@ -51,7 +51,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 
 5. MM-004 App data store (SQLite), starting with proposals: first version done (proposals in SQLite); the follow-ups listed in the item remain.
 6. ~~MM-031 MCP tools for graph jobs~~: done. The usage test of the web UI and MCP that followed is done too (owner, 2026-12-27).
-7. MM-008 Full-text (BM25) search in hybrid retrieval (other names through descriptions, not an aliases field): done, not merged yet.
+7. MM-008 Full-text (BM25) search in hybrid retrieval (other names through descriptions, not an aliases field): done.
 8. MM-009 SQLite lite store, starting with the single-file bundle run without `node_modules`.
 9. MM-030 Node mentions in agent chat.
 10. MM-021 Relation endpoint rules.
@@ -286,7 +286,7 @@ pages/
 
 ---
 
-## MM-008 Full-text (BM25) search in hybrid retrieval: **Done, not merged yet** (branch `feature/MM-008-bm25`, 2026-12-28)
+## MM-008 Full-text (BM25) search in hybrid retrieval: **Done** (branch `feature/MM-008-bm25`, merged into `master` 2026-12-28)
 
 **Goal.** Retrieval was vector-only (Chroma entry nodes; MCP `search_nodes` text mode is a `CONTAINS` scan). Embeddings match exact identifiers badly: Apex class and component API names (`AccountHelper`), field names, error codes. Since node name prefixes, ingest must find an existing `apex_…` node to reuse its name, so missing it creates a duplicate. Marked very important in `TODO.md`.
 

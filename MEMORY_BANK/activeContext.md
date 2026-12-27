@@ -15,9 +15,9 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-None. MM-008 Full-text (BM25) search is done and waits for the merge into `master` when the owner asks. Next in the roadmap order: MM-009 SQLite lite store.
+None. Next in the roadmap order: MM-009 SQLite lite store.
 
-## Last Completed (2026-12-28, branch `feature/MM-008-bm25`, not merged yet)
+## Last Completed (2026-12-28, branch `feature/MM-008-bm25`, merged into `master`)
 
 MM-008 Full-text (BM25) search: built (2026-12-27), reviewed, review fixes done (2026-12-28). Design, numbers, measurements and what was built are in `roadmap.md`.
 
