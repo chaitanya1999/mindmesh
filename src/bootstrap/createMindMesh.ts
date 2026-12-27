@@ -52,7 +52,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 	const vectorStore = overrides.vectorStore ?? await createVectorStore(config);
 	const graphWriteService = new GraphWriteService({ graphStore, vectorStore });
 	const appDataStore = overrides.appDataStore ?? await createAppDataStore(config, { baseDir: PROJECT_ROOT });
-	const proposalStorage = new ProposalStorage({ appData: appDataStore, index: vectorStore });
+	const proposalStorage = new ProposalStorage({ appData: appDataStore, index: vectorStore, settings: config.search });
 	const graphSearch = new GraphSearch({ graphStore, vectorStore, settings: config.search });
 	const graphReadService = new GraphReadService({ graphStore, vectorStore, graphSearch, schemaConfig: config });
 

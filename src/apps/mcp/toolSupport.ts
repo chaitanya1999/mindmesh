@@ -6,6 +6,7 @@ import * as z from "zod/v4";
 
 import type { MindMesh } from "../../bootstrap/createMindMesh.ts";
 import type { Capabilities } from "../../core/capabilities.ts";
+import type { MatchedBy } from "../../core/contracts/records.ts";
 import { scopeDimensions, scopeEnabled } from "../../core/contracts/scope.ts";
 import type { ScopeDimension, ScopeInput } from "../../core/contracts/scope.ts";
 import type { ProposalListItem } from "../../core/proposals/proposalViews.ts";
@@ -46,7 +47,7 @@ export function toolError(toolName: string, error: unknown): McpError {
 }
 
 // Short list form of a pending proposal, shared by search_proposals and list_proposals.
-export function proposalSummary(item: ProposalListItem & { distance?: number | null }) {
+export function proposalSummary(item: ProposalListItem & { distance?: number | null; matchedBy?: MatchedBy[] }) {
 	return {
 		ref: hitlShortRef(item.id),
 		id: item.id,
@@ -65,7 +66,7 @@ export function proposalSummary(item: ProposalListItem & { distance?: number | n
 		},
 		signals: { ambiguity: item.ambiguityCount, contradiction: item.contradictionCount },
 		reviewerNotes: item.reviewerNotes,
-		...(item.distance === undefined ? {} : { distance: item.distance }),
+		...(item.matchedBy ? { matchedBy: item.matchedBy, distance: item.distance } : {}),
 	};
 }
 

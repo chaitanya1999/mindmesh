@@ -1,5 +1,5 @@
 // ProposalStorage over the real SQLite app data store (:memory:) and the real ChromaVectorStore proposal index on a
-// fake Chroma client: proposals live in SQLite, the index only finds their ids.
+// fake Chroma client: proposals live in SQLite, which also searches them by words; the index finds ids by meaning.
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import { ChromaVectorStore, DEFAULT_PROPOSAL_COLLECTION } from "../src/adapters/chroma/chromaVectorStore.ts";
@@ -83,6 +83,27 @@ describe("ProposalStorage", () => {
 		const hits = await storage.search("anything", 1, { scope: "bu:north" });
 
 		assert.deepEqual(hits.map((hit) => hit.id), ["hitl:north"]);
+	});
+
+	it("search finds a proposal by its words when the index misses it, and says which search found what", async () => {
+		await storage.create(proposal("hitl:other"));
+		await storage.create(proposal("hitl:exact", { userInput: "The save returns PRM-4012." }));
+		await index.deleteProposalIndex(["hitl:exact"]);
+
+		const hits = await storage.search("PRM-4012", 5);
+
+		assert.deepEqual(hits.map((hit) => [hit.id, hit.matchedBy, hit.distance]), [["hitl:exact", ["text"], null], ["hitl:other", ["meaning"], 0]]);
+	});
+
+	it("the search by words holds the scope filter and the limit", async () => {
+		await storage.create(proposal("hitl:south", { scope: "bu:south", userInput: "numbat numbat" }));
+		await storage.create(proposal("hitl:north", { scope: "bu:north", userInput: "numbat" }));
+		await storage.create(proposal("hitl:north2", { scope: "bu:north", userInput: "something else" }));
+		await index.clearProposalIndex();
+
+		setScopeSettings({ nodes: true });
+		assert.deepEqual((await storage.search("numbat", 5, { scope: "bu:north" })).map((hit) => hit.id), ["hitl:north"]);
+		assert.equal((await storage.search("numbat something", 1)).length, 1);
 	});
 
 	it("an index failure on save keeps the proposal and returns a warning that names the reindex command", async () => {

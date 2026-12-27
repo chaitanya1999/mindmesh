@@ -132,6 +132,21 @@ export class SqliteProposals implements ProposalRepository {
 		return { notes: rows.map(fromRow), total };
 	}
 
+	// FTS5 splits text at every character that is not a letter or digit, so a quoted name (`"apex_account_helper"`) is
+	// a phrase of its parts, and nothing in a word is read as query syntax.
+	async textSearch(words: string[], limit: number): Promise<string[]> {
+		if (words.length === 0) {
+			return [];
+		}
+		const query = words.map((word) => `"${word.replaceAll("\"", "\"\"")}"`).join(" OR ");
+		const rows = this.db.prepare(
+			`SELECT proposals.id AS id FROM proposals_text JOIN proposals ON proposals.id = proposals_text.proposal_id
+			WHERE proposals_text MATCH ? AND proposals.status = 'pending'
+			ORDER BY bm25(proposals_text), proposals.id LIMIT ?`,
+		).all(query, limit) as Row[];
+		return rows.map((row) => String(row.id));
+	}
+
 	async delete(ids: string[]): Promise<void> {
 		const doomed = (ids ?? []).filter(Boolean).map(String);
 		if (doomed.length > 0) {

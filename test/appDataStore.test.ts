@@ -57,6 +57,57 @@ describe("app data store: proposals", () => {
 		assert.equal(await store.proposals.get("hitl:missing"), null);
 	});
 
+	it("textSearch finds pending proposals by any word of their input or records, best first", async () => {
+		await store.proposals.createMany([
+			proposal("a", "2026-01-01", { userInput: "The permit check returns PRM-4012.", llmResponse: "NODE_CREATE|apex_account_helper|AccountHelper|screen|||" }),
+			proposal("b", "2026-01-02", { userInput: "The permit screen. The permit form. The permit.", llmResponse: "" }),
+			proposal("c", "2026-01-03", { userInput: "The permit check returns PRM-4012.", status: "approved" }),
+		]);
+		const { proposals } = store;
+		assert.deepEqual(await proposals.textSearch(["4012"], 5), ["a"], "approved proposals are left out");
+		assert.deepEqual(await proposals.textSearch(["apex_account_helper"], 5), ["a"]);
+		assert.deepEqual(await proposals.textSearch(["account"], 5), ["a"]);
+		assert.deepEqual(await proposals.textSearch(["permit"], 5), ["b", "a"]);
+		assert.deepEqual(await proposals.textSearch(["permit"], 1), ["b"]);
+		assert.deepEqual(await proposals.textSearch(["missing"], 5), []);
+		assert.deepEqual(await proposals.textSearch([], 5), []);
+	});
+
+	it("textSearch takes any characters and thousands of words", async () => {
+		await store.proposals.create(proposal("a", "2026-01-01", { userInput: "needle" }));
+		for (const word of ["what's", "\"", "a\"b", "NEAR(", "*", "^", "-x", "user_input:needle", "AND"]) {
+			await store.proposals.textSearch([word], 5);
+		}
+		const words = [...Array.from({ length: 10000 }, (_, index) => `word${index}`), "needle"];
+		assert.deepEqual(await store.proposals.textSearch(words, 5), ["a"]);
+	});
+
+	it("textSearch follows every change, and a rolled back batch leaves no trace", async () => {
+		const { proposals } = store;
+		await proposals.create(proposal("a", "2026-01-01", { userInput: "first" }));
+		assert.equal(await proposals.update(proposal("a", "2026-01-01", { userInput: "second" })), true);
+		assert.deepEqual([await proposals.textSearch(["first"], 5), await proposals.textSearch(["second"], 5)], [[], ["a"]]);
+
+		await assert.rejects(proposals.createMany([proposal("b", "2026-01-02", { userInput: "third" }), proposal("a", "2026-01-02")]));
+		assert.deepEqual(await proposals.textSearch(["third"], 5), []);
+
+		await proposals.delete(["a"]);
+		assert.deepEqual(await proposals.textSearch(["second"], 5), []);
+		await proposals.createMany([proposal("c", "2026-01-03", { userInput: "fourth" }), proposal("d", "2026-01-03", { userInput: "fourth" })]);
+		assert.equal(await proposals.clear(), 2, "the count is that of the proposals, not of the index rows");
+		assert.deepEqual(await proposals.textSearch(["fourth"], 5), []);
+	});
+
+	it("an existing database from before the full-text search is indexed by the migration", async () => {
+		const db = new DatabaseSync(":memory:");
+		migrate(db, MIGRATIONS.slice(0, 1));
+		db.prepare("INSERT INTO proposals (id, user_input) VALUES ('old', 'numbat')").run();
+		migrate(db);
+		const rows = db.prepare("SELECT proposal_id FROM proposals_text WHERE proposals_text MATCH 'numbat'").all();
+		assert.deepEqual(rows.map((row) => row.proposal_id), ["old"]);
+		db.close();
+	});
+
 	it("fills the defaults a proposal leaves out", async () => {
 		await store.proposals.create({ id: "hitl:bare" } as Proposal);
 		const stored = await store.proposals.get("hitl:bare");

@@ -27,6 +27,21 @@ export const MIGRATIONS: readonly string[] = [
 		contradiction_count INTEGER NOT NULL DEFAULT 0
 	);
 	CREATE INDEX proposals_by_status_created ON proposals (status, created_at, id);`,
+
+	// 2: full-text search (BM25) over a proposal's input and records. Triggers keep the index in step inside the
+	// statement that changes the proposal. It holds the proposal's id and its own copy of the text: the rowid of
+	// `proposals` is not a stable key (VACUUM may change it).
+	`CREATE VIRTUAL TABLE proposals_text USING fts5(proposal_id UNINDEXED, user_input, llm_response);
+	INSERT INTO proposals_text (proposal_id, user_input, llm_response) SELECT id, user_input, llm_response FROM proposals;
+	CREATE TRIGGER proposals_text_insert AFTER INSERT ON proposals BEGIN
+		INSERT INTO proposals_text (proposal_id, user_input, llm_response) VALUES (new.id, new.user_input, new.llm_response);
+	END;
+	CREATE TRIGGER proposals_text_update AFTER UPDATE OF user_input, llm_response ON proposals BEGIN
+		UPDATE proposals_text SET user_input = new.user_input, llm_response = new.llm_response WHERE proposal_id = old.id;
+	END;
+	CREATE TRIGGER proposals_text_delete AFTER DELETE ON proposals BEGIN
+		DELETE FROM proposals_text WHERE proposal_id = old.id;
+	END;`,
 ];
 
 function schemaVersion(db: DatabaseSync): number {

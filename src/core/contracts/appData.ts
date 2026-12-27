@@ -38,6 +38,10 @@ export interface ProposalRepository {
 	// Sorted by createdAt, then id, before the page is cut. `status` defaults to "pending"; "" lists every
 	// status. `limit` 0 returns all.
 	list(options?: ProposalListOptions): Promise<ProposalPage>;
+	// Full-text search (BM25): the ids of the pending proposals whose input or records contain any of the words
+	// (searchWords(), src/shared), best first. The index changes together with the proposal, never later. The words
+	// can be those of a long text (thousands).
+	textSearch(words: string[], limit: number): Promise<string[]>;
 	delete(ids: string[]): Promise<void>;
 	// Deletes every proposal (admin wipe) and returns how many there were.
 	clear(): Promise<number>;
