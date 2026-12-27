@@ -21,6 +21,13 @@ export interface ExpandOptions {
 	scope?: ScopeInput;
 }
 
+// Options of the full-text searches. `nameWeight`: how many times more a match in the name counts than one in the
+// description.
+export interface TextSearchOptions {
+	scope?: ScopeInput;
+	nameWeight?: number;
+}
+
 export interface PathOptions {
 	maxDepth?: number;
 	relationTypes?: string[];
@@ -97,7 +104,14 @@ export interface GraphStore {
 	getGraphPreview(limit?: number): Promise<GraphSlice>;
 	getGraphSnapshot(limit?: number): Promise<GraphSlice>;
 	getRandomNode(): Promise<GraphNode | null>;
+	// Records whose text contains the query as it is typed, parts of words included (UI search box, MCP match "text").
 	searchNodes(query: string, limit?: number, options?: { type?: string; scope?: ScopeInput }): Promise<GraphNode[]>;
+	// Full-text search (BM25): the records that contain any of the words (searchWords(), src/shared), best first.
+	// Every store has it. A store indexes searchTokens() of the name fields and of the description, in the
+	// transaction that writes the record, and applies the filters before the limit. For a relation the name fields
+	// are the source, the relation type and the target. The words can be those of a long text (thousands).
+	textSearchNodes(words: string[], limit: number, options?: TextSearchOptions & { type?: string }): Promise<GraphNode[]>;
+	textSearchRelations(words: string[], limit: number, options?: TextSearchOptions & { relation?: string }): Promise<GraphRelation[]>;
 	getNode(nodeId: string): Promise<GraphNode | null>;
 	getNodeNeighborhood(nodeId: string, depth?: number): Promise<ExpandedGraph>;
 	getRelationsForNode(nodeId: string): Promise<GraphRelation[]>;

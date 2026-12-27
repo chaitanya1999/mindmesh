@@ -1,5 +1,5 @@
 import neo4j from "neo4j-driver";
-import type { Driver, Node, QueryResult, Relationship, SessionConfig } from "neo4j-driver";
+import type { Driver, ManagedTransaction, Node, QueryResult, Relationship, Session, SessionConfig } from "neo4j-driver";
 import type { Neo4jConfig } from "../../core/contracts/config.ts";
 import type { GraphNode, GraphPayload, GraphRelation, GraphSlice, StoredGraph } from "../../core/contracts/records.ts";
 import { parseScope, scopeFilterEntries } from "../../core/contracts/scope.ts";
@@ -13,13 +13,30 @@ import type {
 	PathOptions,
 	QueryRows,
 	ReadOnlyQueryOptions,
+	TextSearchOptions,
 	TypeCount,
 } from "../../core/contracts/stores.ts";
 import { httpError } from "../../shared/httpError.ts";
-import { formatNode, formatRelationship, formatRelationshipWithEndpoints, mergedScope, plainRows, scopeCondition, scopeParameters, toPlainValue } from "./neo4jRecords.ts";
+import {
+	formatNode,
+	formatRelationship,
+	formatRelationshipWithEndpoints,
+	mergedScope,
+	nodeSearchProperties,
+	plainRows,
+	relationSearchProperties,
+	scopeCondition,
+	scopeParameters,
+	toPlainValue,
+} from "./neo4jRecords.ts";
 
 // Upper bound on nodes returned by one expansion.
 const EXPANSION_NODE_LIMIT = 2000;
+// Words in one full-text query. Lucene refuses a query of more than 1,024 clauses, and each word is one clause per
+// indexed property (two); a longer text is several queries whose scores are added up.
+const TEXT_QUERY_WORDS = 400;
+// Records given their search properties per transaction when an older graph gets the full-text indexes.
+const SEARCH_BACKFILL_BATCH = 1000;
 
 function compactString(value: unknown): string {
 	return String(value ?? "").trim();
@@ -33,6 +50,36 @@ function sessionOptions(config: Neo4jConfig): SessionConfig {
 	}
 
 	return { database: config.database };
+}
+
+// Lucene queries for the words, each quoted so that nothing in it is read as query syntax.
+function textQueries(words: string[], nameWeight: number): string[] {
+	const clauses = words.map((word) => {
+		const term = `"${word.replace(/[\\"]/g, "\\$&")}"`;
+		return `searchNames:${term}^${nameWeight} searchText:${term}`;
+	});
+	const queries: string[] = [];
+	for (let start = 0; start < clauses.length; start += TEXT_QUERY_WORDS) {
+		queries.push(clauses.slice(start, start + TEXT_QUERY_WORDS).join(" "));
+	}
+	return queries;
+}
+
+// Sets what the full-text indexes read, from the records as stored (an update can keep a stored description), in the
+// transaction that stored them, so the index never differs from the graph.
+async function writeSearchProperties(tx: ManagedTransaction, { nodes = [], relations = [] }: Partial<GraphSlice>): Promise<void> {
+	if (nodes.length > 0) {
+		await tx.run(
+			"UNWIND $rows AS row MATCH (n:KnowledgeNode {id: row.id}) SET n.searchNames = row.searchNames, n.searchText = row.searchText",
+			{ rows: nodes.map((node) => ({ id: node.id, ...nodeSearchProperties(node) })) },
+		);
+	}
+	if (relations.length > 0) {
+		await tx.run(
+			"UNWIND $rows AS row MATCH ()-[r:RELATES_TO {id: row.id}]->() SET r.searchNames = row.searchNames, r.searchText = row.searchText",
+			{ rows: relations.map((relation) => ({ id: relation.id, ...relationSearchProperties(relation) })) },
+		);
+	}
 }
 
 export class Neo4jGraphStore implements GraphStore {
@@ -53,8 +100,8 @@ export class Neo4jGraphStore implements GraphStore {
 		await this.driver.verifyConnectivity();
 	}
 
-	// Uniqueness of the custom `id` is enforced by Neo4j constraints, created once per process before
-	// the first write. Requires Neo4j 5.23+ (calendar versions such as 2025.x count as newer).
+	// Uniqueness of the custom `id` is enforced by Neo4j constraints. They and the indexes are created once per
+	// process, before the first write or full-text search. Requires Neo4j 5.23+ (calendar versions such as 2025.x count as newer).
 	ensureConstraints(): Promise<void> {
 		this.constraintsReady ??= this.createConstraints().catch((error) => {
 			this.constraintsReady = null;
@@ -85,9 +132,31 @@ export class Neo4jGraphStore implements GraphStore {
 			// Type filters in search, traversal, and agent queries.
 			await session.run("CREATE INDEX knowledge_node_type IF NOT EXISTS FOR (n:KnowledgeNode) ON (n.type)");
 			await session.run("CREATE INDEX relates_to_relation IF NOT EXISTS FOR ()-[r:RELATES_TO]-() ON (r.relation)");
+			// Full-text search (BM25). They change with the transaction that changes the record.
+			await session.run("CREATE FULLTEXT INDEX knowledge_node_text IF NOT EXISTS FOR (n:KnowledgeNode) ON EACH [n.searchNames, n.searchText]");
+			await session.run("CREATE FULLTEXT INDEX relates_to_text IF NOT EXISTS FOR ()-[r:RELATES_TO]-() ON EACH [r.searchNames, r.searchText]");
+			await this.backfillSearchProperties(session);
+			await session.run("CALL db.awaitIndex(\"knowledge_node_text\", 60)");
+			await session.run("CALL db.awaitIndex(\"relates_to_text\", 60)");
 		} finally {
 			await session.close();
 		}
+	}
+
+	// Records from before the full-text search, or written by other tools, have no search properties yet.
+	async backfillSearchProperties(session: Session): Promise<void> {
+		let written: number;
+		do {
+			written = await session.executeWrite(async (tx) => {
+				const limit = neo4j.int(SEARCH_BACKFILL_BATCH);
+				const nodeResult = await tx.run("MATCH (n:KnowledgeNode) WHERE n.id IS NOT NULL AND n.searchNames IS NULL RETURN n LIMIT $limit", { limit });
+				const relationResult = await tx.run("MATCH ()-[r:RELATES_TO]->() WHERE r.id IS NOT NULL AND r.searchNames IS NULL RETURN r LIMIT $limit", { limit });
+				const nodes = nodeResult.records.map((record) => formatNode(record.get("n")));
+				const relations = relationResult.records.map((record) => formatRelationship(record.get("r")));
+				await writeSearchProperties(tx, { nodes, relations });
+				return nodes.length + relations.length;
+			});
+		} while (written > 0);
 	}
 
 	// ---------- Reads ----------
@@ -429,6 +498,64 @@ export class Neo4jGraphStore implements GraphStore {
 		}
 	}
 
+	// Full-text search (BM25 is Neo4j's scoring): nodes that contain any of the words, best first. A score is a sum
+	// over the words, so adding up the scores of several queries equals one query with all words.
+	async textSearchNodes(words: string[], limit: number, { type = "", scope = "", nameWeight = 1 }: TextSearchOptions & { type?: string } = {}): Promise<GraphNode[]> {
+		if (words.length === 0) {
+			return [];
+		}
+		await this.ensureConstraints();
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run(
+					`
+					UNWIND $queries AS query
+					CALL db.index.fulltext.queryNodes("knowledge_node_text", query) YIELD node, score
+					WITH node AS n, sum(score) AS score
+					WHERE ($type = "" OR n.type = $type) AND ${scopeCondition("n")}
+					RETURN n
+					ORDER BY score DESC, n.id
+					LIMIT $limit
+					`,
+					{ queries: textQueries(words, nameWeight), type: compactString(type), nodeScopeFilter: scopeFilterEntries(scope, "node"), limit: neo4j.int(limit) },
+				),
+			);
+			return result.records.map((record) => formatNode(record.get("n")));
+		} finally {
+			await session.close();
+		}
+	}
+
+	async textSearchRelations(words: string[], limit: number, { relation = "", scope = "", nameWeight = 1 }: TextSearchOptions & { relation?: string } = {}): Promise<GraphRelation[]> {
+		if (words.length === 0) {
+			return [];
+		}
+		await this.ensureConstraints();
+		const session = this.driver.session(this.sessionOptions);
+
+		try {
+			const result = await session.executeRead((tx) =>
+				tx.run(
+					`
+					UNWIND $queries AS query
+					CALL db.index.fulltext.queryRelationships("relates_to_text", query) YIELD relationship, score
+					WITH relationship AS r, sum(score) AS score
+					WHERE ($relation = "" OR r.relation = $relation) AND ${scopeCondition("r", "relationScopeFilter")}
+					RETURN r
+					ORDER BY score DESC, r.id
+					LIMIT $limit
+					`,
+					{ queries: textQueries(words, nameWeight), relation: compactString(relation), relationScopeFilter: scopeFilterEntries(scope, "relation"), limit: neo4j.int(limit) },
+				),
+			);
+			return result.records.map((record) => formatRelationship(record.get("r")));
+		} finally {
+			await session.close();
+		}
+	}
+
 	// Shortest paths between two nodes, in either direction, up to maxDepth (1..6) relations.
 	async findPaths(fromId: string, toId: string, { maxDepth = 4, relationTypes = [], limit = 5 }: PathOptions = {}): Promise<GraphSlice[]> {
 		const depth = Math.max(1, Math.min(Number(maxDepth) || 4, 6));
@@ -629,6 +756,7 @@ export class Neo4jGraphStore implements GraphStore {
 						formatRelationshipWithEndpoints(record.get("r"), record.get("sourceId"), record.get("targetId"))
 					)));
 				}
+				await writeSearchProperties(tx, { nodes: storedNodes, relations: storedRelations });
 			});
 
 			return {
@@ -648,8 +776,8 @@ export class Neo4jGraphStore implements GraphStore {
 		const now = new Date().toISOString();
 
 		try {
-			const result = await session.executeWrite((tx) =>
-				tx.run(
+			return await session.executeWrite(async (tx) => {
+				const result = await tx.run(
 					`
 					MERGE (n:KnowledgeNode {id: $id})
 					ON CREATE SET n.createdAt = $now
@@ -670,10 +798,11 @@ export class Neo4jGraphStore implements GraphStore {
 						scope: parseScope(node.scope),
 						now,
 					},
-				),
-			);
-
-			return formatNode(result.records[0]!.get("n"));
+				);
+				const stored = formatNode(result.records[0]!.get("n"));
+				await writeSearchProperties(tx, { nodes: [stored] });
+				return stored;
+			});
 		} finally {
 			await session.close();
 		}
@@ -715,8 +844,8 @@ export class Neo4jGraphStore implements GraphStore {
 		const replaceIds = [...new Set([relation.id, replaceId].filter(Boolean))];
 
 		try {
-			const result = await session.executeWrite((tx) =>
-				tx.run(
+			return await session.executeWrite(async (tx) => {
+				const result = await tx.run(
 					`
 					MATCH (source:KnowledgeNode {id: $sourceId})
 					MATCH (target:KnowledgeNode {id: $targetId})
@@ -750,15 +879,15 @@ export class Neo4jGraphStore implements GraphStore {
 						replaceIds,
 						now,
 					},
-				),
-			);
-
-			const record = result.records[0];
-			if (!record) {
-				throw httpError("Source or target node was not found.", 404);
-			}
-
-			return formatRelationshipWithEndpoints(record.get("relationship"), record.get("sourceId"), record.get("targetId"));
+				);
+				const record = result.records[0];
+				if (!record) {
+					throw httpError("Source or target node was not found.", 404);
+				}
+				const stored = formatRelationshipWithEndpoints(record.get("relationship"), record.get("sourceId"), record.get("targetId"));
+				await writeSearchProperties(tx, { relations: [stored] });
+				return stored;
+			});
 		} finally {
 			await session.close();
 		}
@@ -873,10 +1002,12 @@ export class Neo4jGraphStore implements GraphStore {
 				if (relationResult.records.length !== relationRows.length) {
 					throw httpError(`Only ${relationResult.records.length} of ${relationRows.length} relations found their endpoints; nothing was restored.`, 409);
 				}
-				return {
+				const restored = {
 					nodes: nodeResult.records.map((record) => formatNode(record.get("n"))),
 					relations: relationResult.records.map((record) => formatRelationship(record.get("r"))),
 				};
+				await writeSearchProperties(tx, restored);
+				return restored;
 			});
 			return stored;
 		} finally {
