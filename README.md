@@ -1006,7 +1006,7 @@ If ingestion context config is omitted, `contextTopK` and `contextDepth` fall ba
 
 ## RAG Flow
 
-`HybridRagService.answer({ query, source, scope })` performs (with `scope`, steps 3, 5, and 6 use the scope filter; see Scope):
+`HybridRagService.answer({ query, source, scope })` performs (with `scope`, steps 3, 5, and 6 use the scope filter; see Scope). Steps 1 to 7 are `retrieveContext()`, which MCP `search_context` calls on its own:
 
 1. Normalize optional browser-session memory messages.
 2. Build a retrieval query from the current question plus recent memory. There is no LLM query rewriting (it would need an extra LLM call, which the MCP path cannot make).

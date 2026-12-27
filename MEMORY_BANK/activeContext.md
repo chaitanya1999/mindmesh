@@ -15,16 +15,13 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-Usage test of the web UI and MCP on the real stores, before MM-008 Full-text (BM25) search.
+MM-008 Full-text (BM25) search, branch `feature/MM-008-bm25`. Design, numbers, the 8-step plan and "Done when" are in `roadmap.md`.
 
-- Why: the app data store moved proposals to SQLite, the graph and Chroma were wiped for the live checks, and `npm test` runs on in-memory stores only. One session of real use also shows what to improve (MM-011 Lower HITL friction, MM-028 Graph exploration in the UI).
-- Setup: in the local `config.json`, replace `vector.chroma.hitlCollection` with `"proposalCollection": "kg_proposals"` (or delete the line; `appData` is already there); start Chroma (`chroma run`) and the web server (`npm run kg:web`); restart the MCP server in the IDE; run Reindex once in the admin panel.
-- Web UI: ingest a short real text; on `/hitl` edit a record, add reviewer notes and regenerate, approve one proposal, reject another.
-- Ask: about the new facts, with and without "include unverified".
-- MCP: the agent searches, submits an ingest; approve it in the UI. Run a scanner and a nugget with `get_job_prompt`.
-- Admin: backup, Reindex, consistency check.
-- Notes: write down everything slow, confusing or wrong; it becomes roadmap input.
-- Done when: every step works on the real stores, or each failure is fixed or recorded in `docs/knownIssues.md`.
+- Step 1 done, not committed (2026-12-27): `HybridRagService.answer()` uses `retrieveContext()`; the leftovers of the old LLM query rewrite and the copies of two logging helpers are gone. Files: `src/core/rag/hybridRagService.ts`, `test/askHistory.test.ts` (new). Checks: `npm test` 295 pass, typecheck clean.
+- Decided (owner, 2026-12-27): every tunable number goes into `config.json`; `contextRecentProposals` is 10; the chat history fix belongs to MM-034 Agentic Ask on the server.
+- Next: step 2 (core helpers). MM-034 Agentic Ask on the server comes later (owner, 2026-12-27); its bug is in `docs/knownIssues.md`.
+- Open: whether the vector search also takes a long text in pieces ("Long texts in the vector search" in MM-008); needed by step 4.
+- The usage test of the web UI and MCP on the real stores is done (owner, 2026-12-27); its findings are not recorded here.
 
 ## Last Completed (2026-12-26, branch `feature/MM-031-mcp-job-tools`, merged into `master`)
 

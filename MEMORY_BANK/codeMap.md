@@ -111,7 +111,7 @@ Entry points: `src/apps/cli/ask.ts`, `POST /api/ask`, MCP `search_context` (retr
 
 ```text
 HybridRagService.answer()                          src/core/rag/hybridRagService.ts
-  (MCP uses retrieveContext(): same retrieval, no LLM)
+  -> retrieveContext()                             all retrieval; MCP search_context calls it directly, no LLM
   -> ChromaVectorStore.queryNodes() -> Neo4jGraphStore.expandFromNodes()
   -> optional ProposalStorage.search(query, topK, { scope }) for unverified context
   -> formatGraphContext()                          src/core/rag/graphContext.ts
