@@ -174,6 +174,13 @@ export function graphStoreContract(name: string, openStore: () => Promise<GraphS
 				assert.deepEqual(sorted(names(nearby.nodes)), ["a", "e"]);
 			});
 
+			it("start from several nodes, each distance counted from the nearest", async () => {
+				await apply(chain());
+				const graph = await store.expandFromNodes([id("e"), id("c"), id("c"), id("missing")], 1);
+				assert.deepEqual(Object.fromEntries(graph.nodes.map((item) => [item.name.replace("zztest_", ""), item.distance]).sort()), { a: 1, b: 1, c: 0, d: 1, e: 0 });
+				assert.deepEqual(sorted(graph.relations.map((item) => item.id)), sorted([relation("b", "uses", "c"), relation("c", "uses", "d"), relation("e", "uses", "a")].map((item) => item.id)));
+			});
+
 			it("follow only the direction, types and scope asked for, up to the limit", async () => {
 				await apply(chain());
 				assert.deepEqual((await reached("a", 4, { direction: "out" })).nodes, { a: 0, b: 1, c: 2, d: 1 });

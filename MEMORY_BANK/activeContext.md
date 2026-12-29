@@ -23,7 +23,8 @@ MM-009 SQLite lite store: MindMesh runs with Node alone, the graph in `data/grap
 
 - Shared by both SQLite stores: `database.ts`, `wordIndex.ts`. Shared by both graph stores: `searchTexts.ts`, `test/helpers/graphStoreContract.ts`.
 - `GET /api/admin/overview` returns `graph` instead of `neo4j`; a backup names its source in `source.graphDatabase` (older files say `neo4jDatabase`; the UI reads both).
-- Checks: `npm test` 370 pass, typecheck clean, the UI bundles. Eleven deliberate breakages of the store are noticed by the tests. In a throwaway copy with only SQLite: `kg:test-db`, `test/mcpSmokeTest.ts`, and the admin pages in a real browser without page errors.
+- MCP `explore_graph` takes one start node or a list of up to 50 and returns one combined result; `from` in the result is always a list.
+- Checks: `npm test` 374 pass, typecheck clean, the UI bundles. Eleven deliberate breakages of the store are noticed by the tests. In a throwaway copy with only SQLite: `kg:test-db`, `test/mcpSmokeTest.ts`, and the admin pages in a real browser without page errors.
 - Not checked: `npm run test:neo4j` (Neo4j was not running). The Neo4j store changed only in where its indexed texts are built (`searchTexts.ts`).
 
 ## Last Completed (2026-12-28, branch `feature/MM-008-bm25`, merged into `master`)

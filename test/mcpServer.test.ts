@@ -460,6 +460,35 @@ describe("MCP graph exploration", () => {
 		assert.equal(cut.truncated, true);
 	});
 
+	it("explore_graph walks out from several nodes into one result", async () => {
+		await exploreGraphFixture();
+		const single = async (from: string) => (await callTool("explore_graph", { from, depth: 1 }));
+		const [api, other] = [await single("permit_api"), await single("booking_screen")];
+
+		const both = await callTool("explore_graph", { from: ["permit_api", "node:booking_screen", "node:permit_api"], depth: 1 });
+
+		assert.deepEqual(both.from, ["node:permit_api", "node:booking_screen"]);
+		const ids = both.nodes.map((item: { id: string }) => item.id);
+		assert.deepEqual([...ids].sort(), [...new Set([...api.nodes, ...other.nodes].map((item) => item.id))].sort());
+		assert.equal(new Set(both.relations.map((item: { id: string }) => item.id)).size, both.relations.length, "a relation found from both sides is listed once");
+		assert.deepEqual(both.nodes.filter((item: { distance: number }) => item.distance === 0).map((item: { id: string }) => item.id).sort(), ["node:booking_screen", "node:permit_api"]);
+	});
+
+	it("explore_graph always returns the start nodes, also above the limit", async () => {
+		await exploreGraphFixture();
+		const result = await callTool("explore_graph", { from: ["permit_api", "booking_screen"], limit: 1 });
+		assert.deepEqual(result.nodes.map((item: { id: string }) => item.id).sort(), ["node:booking_screen", "node:permit_api"]);
+		assert.equal(result.truncated, true);
+	});
+
+	it("explore_graph names every unknown start node, and refuses an empty list", async () => {
+		await exploreGraphFixture();
+		const message = await callToolError("explore_graph", { from: ["permit_api", "nothing_here", "nor_here"] });
+		assert.match(message, /node:nothing_here, node:nor_here/);
+		assert.doesNotMatch(message, /permit_api/);
+		await callToolError("explore_graph", { from: [] });
+	});
+
 	it("explore_graph points to search_nodes for an unknown start node", async () => {
 		assert.match(await callToolError("explore_graph", { from: "nothing_here" }), /search_nodes/);
 	});
