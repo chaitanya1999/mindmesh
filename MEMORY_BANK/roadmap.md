@@ -52,7 +52,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 5. MM-004 App data store (SQLite), starting with proposals: first version done (proposals in SQLite); the follow-ups listed in the item remain.
 6. ~~MM-031 MCP tools for graph jobs~~: done. The usage test of the web UI and MCP that followed is done too (owner, 2026-12-27).
 7. MM-008 Full-text (BM25) search in hybrid retrieval (other names through descriptions, not an aliases field): done.
-8. MM-009 SQLite lite store: built; what is left is in the item.
+8. MM-009 SQLite lite store: done.
 9. MM-030 Node mentions in agent chat.
 10. MM-021 Relation endpoint rules.
 
@@ -407,7 +407,7 @@ The first hit of each search is always kept; RRF fills the other places. Plain R
 
 ---
 
-## MM-009 SQLite lite store: **In progress** (built 2026-12-30, branch `feature/MM-009-sqlite-lite-store`)
+## MM-009 SQLite lite store: **Done** (branch `feature/MM-009-sqlite-lite-store`, merged into `master` 2026-12-30)
 
 **Goal.** Run MindMesh with Node alone: no database server, no npm packages on the machine and no embedding model (owner, 2026-12-11). It is the individual scale, and the way to run on a machine that allows nothing else.
 
@@ -422,10 +422,9 @@ The first hit of each search is always kept; RRF fills the other places. Plain R
 
 **Built.** `npm run build:dist` (both servers and the UI without `node_modules`), `SqliteGraphStore`, the setting `graph.provider: "sqlite"`, admin texts without a database name. README: Graph Storage, Run without npm install. Tested in `npm test` in a folder without npm packages and with only SQLite files: an agent submits over MCP, a person approves in the web UI, the agent finds it over MCP; a backup taken from Neo4j restores into SQLite.
 
-**Left.**
+The shared rules pass on Neo4j too (`npm run test:neo4j`, 2026-12-30).
 
-1. Run `npm run test:neo4j` once with Neo4j running. The rules have only run on SQLite so far.
-2. Commit `dist/` when another machine should get it (it is about 1.8 MB per committed build).
+**When needed.** Commit `dist/` when another machine should get it (it is about 1.8 MB per committed build).
 
 **Later, if needed.** Vectors in a SQLite table, compared in plain JavaScript, when an embedding endpoint is reachable but Chroma is not (fast enough for a few thousand nodes). That is a `SearchStore` of its own, never the app data store (core.md).
 

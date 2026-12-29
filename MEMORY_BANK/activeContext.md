@@ -15,18 +15,18 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-None. Next: finish what is left in MM-009 SQLite lite store (see `roadmap.md`), then MM-030 Node mentions in agent chat.
+None. Next: MM-030 Node mentions in agent chat.
 
-## Last Completed (2026-12-30, branch `feature/MM-009-sqlite-lite-store`, not merged)
+## Last Completed (2026-12-30, branch `feature/MM-009-sqlite-lite-store`, merged into `master`)
 
-MM-009 SQLite lite store: MindMesh runs with Node alone, the graph in `data/graph/graph.db` and the proposals in `data/appdata/mindmesh.db`. Design and what is left are in `roadmap.md`; locations in codeMap (Providers, Proposal Storage).
+MM-009 SQLite lite store: MindMesh runs with Node alone, the graph in `data/graph/graph.db` and the proposals in `data/appdata/mindmesh.db`. The design is in `roadmap.md`; locations in codeMap (Providers, Proposal Storage).
 
 - Shared by both SQLite stores: `database.ts`, `wordIndex.ts`. Shared by both graph stores: `searchTexts.ts`, `test/helpers/graphStoreContract.ts`.
 - `GET /api/admin/overview` returns `graph` instead of `neo4j`; a backup names its source in `source.graphDatabase` (older files say `neo4jDatabase`; the UI reads both).
 - MCP `explore_graph` takes one start node or a list of up to 50 and returns one combined result; `from` in the result is always a list.
 - A proposal over MCP needs a person's name: the agent asks for it (`author` is required), or it comes from the new setting `mcp.userName`. `mcp-agent` is no longer a default author.
 - Checks: `npm test` 379 pass, typecheck clean, the UI bundles. Eleven deliberate breakages of the store are noticed by the tests. In a throwaway copy with only SQLite: `kg:test-db`, `test/mcpSmokeTest.ts`, and the admin pages in a real browser without page errors.
-- Not checked: `npm run test:neo4j` (Neo4j was not running). The Neo4j store changed only in where its indexed texts are built (`searchTexts.ts`).
+- `npm run test:neo4j`: 21 pass on the configured Neo4j, which was left as it was.
 
 ## Last Completed (2026-12-28, branch `feature/MM-008-bm25`, merged into `master`)
 
