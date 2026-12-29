@@ -242,9 +242,9 @@ describe("app data store: proposals", () => {
 describe("app data store: migrations", () => {
 	it("brings a new database to the latest version", () => {
 		const db = new DatabaseSync(":memory:");
-		assert.equal(migrate(db), MIGRATIONS.length);
+		assert.equal(migrate(db, MIGRATIONS), MIGRATIONS.length);
 		assert.equal(version(db), MIGRATIONS.length);
-		assert.equal(migrate(db), MIGRATIONS.length, "running it again changes nothing");
+		assert.equal(migrate(db, MIGRATIONS), MIGRATIONS.length, "running it again changes nothing");
 	});
 
 	it("applies only the steps an older database lacks, keeping its data", () => {

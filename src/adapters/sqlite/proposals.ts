@@ -1,8 +1,9 @@
-import { createHash } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { ProposalRepository } from "../../core/contracts/appData.ts";
 import type { Proposal, ProposalListOptions, ProposalPage } from "../../core/contracts/records.ts";
-import { searchTokens } from "../../shared/searchWords.ts";
+import { inTransaction } from "./database.ts";
+import { anyWord, WordIndex } from "./wordIndex.ts";
+import type { IndexedRecord } from "./wordIndex.ts";
 
 // The proposals area of the SQLite app data store: its SQL, and rows <-> proposals.
 
@@ -58,24 +59,11 @@ function fromRow(row: Row): Proposal {
 	return proposal;
 }
 
-// The word index (FTS5, BM25): one row per proposal with the words of its input and records, split by searchTokens()
-// like the words of the graph. The tokenizer only cuts at spaces then ("_" is part of a word). It is derived from
-// `proposals`, written in the same transaction, and holds the proposal's id because the rowid of `proposals` is not a
-// stable key (VACUUM may change it). `source` says which text the words were made from (wordSource()).
-const CREATE_WORD_INDEX = "CREATE VIRTUAL TABLE IF NOT EXISTS proposal_words USING fts5(proposal_id UNINDEXED, source UNINDEXED, words, tokenize = \"unicode61 tokenchars '_'\")";
-
-// Records write a line break as "\n" (also \r, \t, \| and \\), which must not become part of the word after it.
-function proposalWords(row: Row): string {
+// What the search by words reads: the input and the records of a proposal. Records write a line break as "\n" (also \r,
+// \t, \| and \\), which must not become part of the word after it.
+function proposalWords(row: Row): IndexedRecord {
 	const recordText = String(row.llm_response ?? "").replace(/\\[nrt|\\]/g, " ");
-	return searchTokens(`${String(row.user_input ?? "")}\n${recordText}`).join(" ");
-}
-
-// Raise it when searchTokens() or proposalWords() changes: the next start then splits every proposal again.
-const WORDS_VERSION = 1;
-
-function wordSource(row: Row): string {
-	const text = JSON.stringify([row.user_input, row.llm_response]);
-	return `${WORDS_VERSION}:${createHash("sha1").update(text).digest("hex")}`;
+	return { id: String(row.id), texts: [`${String(row.user_input ?? "")}\n${recordText}`] };
 }
 
 function requireId(proposal: Proposal): void {
@@ -87,76 +75,38 @@ function requireId(proposal: Proposal): void {
 export class SqliteProposals implements ProposalRepository {
 	db: DatabaseSync;
 	hasWordIndex: boolean;
+	wordIndex: WordIndex;
 
 	constructor(db: DatabaseSync, { textSearch = true }: { textSearch?: boolean } = {}) {
 		this.db = db;
 		this.hasWordIndex = textSearch;
+		this.wordIndex = new WordIndex(db, { table: "proposal_words", idColumn: "proposal_id", columns: ["words"] });
 		if (textSearch) {
-			this.refreshWordIndex();
-		}
-	}
-
-	// Runs at every start and indexes what is missing or outdated, so the index is right whatever happened before: the
-	// search by words was switched off for a while, or a MindMesh version without this index wrote proposals.
-	refreshWordIndex(): void {
-		this.transaction(() => {
-			try {
-				this.db.exec(CREATE_WORD_INDEX);
-			} catch (error) {
-				if (/no such module: fts5/i.test((error as Error).message)) {
-					throw new Error(`Node ${process.version} has no FTS5, the SQLite feature the search by words needs. Use another Node version (22.18 or later 22.x, or 24 or later), or set search.bm25 to false in config.json.`, { cause: error });
-				}
-				throw error;
-			}
-			const indexed = new Map((this.db.prepare("SELECT proposal_id, source FROM proposal_words").all() as Row[]).map((row) => [row.proposal_id, row.source]));
-			const outdated: Row[] = [];
-			for (const row of this.db.prepare("SELECT id, user_input, llm_response FROM proposals").all() as Row[]) {
-				if (indexed.get(row.id) === wordSource(row)) {
-					indexed.delete(row.id);
-				} else {
-					outdated.push(row);
-				}
-			}
-			// What is left in `indexed`: rows of changed proposals, and of proposals that are gone.
-			this.deleteWords([...indexed.keys()].map(String));
-			outdated.forEach((row) => this.insertWords(row));
-		});
-	}
-
-	// All or nothing. BEGIN IMMEDIATE takes the write lock first, so nothing read inside can change before the write.
-	transaction<Result>(work: () => Result): Result {
-		this.db.exec("BEGIN IMMEDIATE");
-		try {
-			const result = work();
-			this.db.exec("COMMIT");
-			return result;
-		} catch (error) {
-			this.db.exec("ROLLBACK");
-			throw error;
+			inTransaction(db, () => this.wordIndex.refresh((db.prepare("SELECT id, user_input, llm_response FROM proposals").all() as Row[]).map(proposalWords)));
 		}
 	}
 
 	insertWords(row: Row): void {
 		if (this.hasWordIndex) {
-			this.db.prepare("INSERT INTO proposal_words (proposal_id, source, words) VALUES (?, ?, ?)").run(row.id ?? "", wordSource(row), proposalWords(row));
+			this.wordIndex.insert(proposalWords(row));
 		}
 	}
 
 	deleteWords(ids: string[]): void {
-		if (this.hasWordIndex && ids.length > 0) {
-			this.db.prepare("DELETE FROM proposal_words WHERE proposal_id IN (SELECT value FROM json_each(?))").run(JSON.stringify(ids));
+		if (this.hasWordIndex) {
+			this.wordIndex.remove(ids);
 		}
 	}
 
 	async create(proposal: Proposal): Promise<void> {
-		this.transaction(() => this.insert(proposal));
+		inTransaction(this.db, () => this.insert(proposal));
 	}
 
 	async createMany(proposals: Proposal[]): Promise<void> {
 		if (proposals.length === 0) {
 			return;
 		}
-		this.transaction(() => proposals.forEach((proposal) => this.insert(proposal)));
+		inTransaction(this.db, () => proposals.forEach((proposal) => this.insert(proposal)));
 	}
 
 	// Only a pending proposal is updated, in the same statement that checks it, so an approve or reject that
@@ -165,7 +115,7 @@ export class SqliteProposals implements ProposalRepository {
 		requireId(proposal);
 		const assignments = COLUMNS.filter((column) => column !== "id").map((column) => `${column} = :${column}`).join(", ");
 		const row = toRow(proposal);
-		return this.transaction(() => {
+		return inTransaction(this.db, () => {
 			const result = this.db.prepare(`UPDATE proposals SET ${assignments} WHERE id = :id AND status = 'pending'`).run(row);
 			if (Number(result.changes) === 0) {
 				return false;
@@ -212,24 +162,23 @@ export class SqliteProposals implements ProposalRepository {
 		return { notes: rows.map(fromRow), total };
 	}
 
-	// Finds nothing when the search by words is switched off. Quoted, nothing in a word is read as query syntax.
+	// Finds nothing when the search by words is switched off.
 	async textSearch(words: string[], limit: number): Promise<string[]> {
 		if (!this.hasWordIndex || words.length === 0) {
 			return [];
 		}
-		const query = words.map((word) => `"${word.replaceAll("\"", "\"\"")}"`).join(" OR ");
 		const rows = this.db.prepare(
 			`SELECT proposals.id AS id FROM proposal_words JOIN proposals ON proposals.id = proposal_words.proposal_id
 			WHERE proposal_words MATCH ? AND proposals.status = 'pending'
 			ORDER BY bm25(proposal_words), proposals.id LIMIT ?`,
-		).all(query, limit) as Row[];
+		).all(anyWord(words), limit) as Row[];
 		return rows.map((row) => String(row.id));
 	}
 
 	async delete(ids: string[]): Promise<void> {
 		const doomed = (ids ?? []).filter(Boolean).map(String);
 		if (doomed.length > 0) {
-			this.transaction(() => {
+			inTransaction(this.db, () => {
 				this.db.prepare("DELETE FROM proposals WHERE id IN (SELECT value FROM json_each(?))").run(JSON.stringify(doomed));
 				this.deleteWords(doomed);
 			});
@@ -237,9 +186,9 @@ export class SqliteProposals implements ProposalRepository {
 	}
 
 	async clear(): Promise<number> {
-		return this.transaction(() => {
+		return inTransaction(this.db, () => {
 			if (this.hasWordIndex) {
-				this.db.exec("DELETE FROM proposal_words");
+				this.wordIndex.clear();
 			}
 			return Number(this.db.prepare("DELETE FROM proposals").run().changes);
 		});

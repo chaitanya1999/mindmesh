@@ -1,4 +1,4 @@
-// Read-only overview: runtime, Neo4j, Chroma collections, pending proposals, and schema health.
+// Read-only overview: runtime, graph database, Chroma collections, pending proposals, and schema health.
 
 function CountTable({ title, rows, emptyText }) {
 	return (
@@ -25,7 +25,7 @@ export function AdminOverview({ overview, onRefresh, loading }) {
 		return <p class="muted-copy">{loading ? "Loading overview..." : "No overview loaded."}</p>;
 	}
 
-	const { runtime, neo4j, chroma, proposals, schemaHealth, capabilities } = overview;
+	const { runtime, graph, chroma, proposals, schemaHealth, capabilities } = overview;
 	const unapprovedNodes = schemaHealth.unapprovedTypesInGraph.nodeTypes;
 	const unapprovedRelations = schemaHealth.unapprovedTypesInGraph.relationTypes;
 
@@ -36,21 +36,21 @@ export function AdminOverview({ overview, onRefresh, loading }) {
 			</div>
 
 			<div class="admin-stats">
-				<div><span>Nodes</span><strong>{neo4j.totals.nodes}</strong></div>
-				<div><span>Relations</span><strong>{neo4j.totals.relations}</strong></div>
+				<div><span>Nodes</span><strong>{graph.totals.nodes}</strong></div>
+				<div><span>Relations</span><strong>{graph.totals.relations}</strong></div>
 				<div><span>Pending proposals</span><strong>{proposals.pending}</strong></div>
 				{capabilities.vectorInspection && <div><span>Chroma collections</span><strong>{chroma.collections.length}</strong></div>}
 			</div>
 
 			<div class="admin-grid">
 				<section class="admin-card">
-					<h3>Neo4j</h3>
+					<h3>Graph database</h3>
 					<dl class="admin-facts">
-						<dt>Server</dt><dd>{neo4j.name} {neo4j.version} ({neo4j.edition})</dd>
-						<dt>Database</dt><dd>{neo4j.database}</dd>
-						<dt>Nodes outside MindMesh</dt><dd>{neo4j.nodesOutsideMindMesh}</dd>
-						<dt>Constraints</dt><dd>{neo4j.constraints.map((item) => item.name).join(", ") || "none"}</dd>
-						<dt>Indexes</dt><dd>{neo4j.indexes.map((item) => `${item.name} (${item.state})`).join(", ") || "none"}</dd>
+						<dt>Product</dt><dd>{graph.name} {graph.version}{graph.edition && ` (${graph.edition})`}</dd>
+						<dt>Database</dt><dd>{graph.database}</dd>
+						{graph.nodesOutsideMindMesh !== undefined && [<dt key="o-k">Nodes outside MindMesh</dt>, <dd key="o-v">{graph.nodesOutsideMindMesh}</dd>]}
+						{graph.constraints && [<dt key="c-k">Constraints</dt>, <dd key="c-v">{graph.constraints.map((item) => item.name).join(", ") || "none"}</dd>]}
+						{graph.indexes && [<dt key="i-k">Indexes</dt>, <dd key="i-v">{graph.indexes.map((item) => (item.state ? `${item.name} (${item.state})` : item.name)).join(", ") || "none"}</dd>]}
 					</dl>
 				</section>
 
@@ -78,8 +78,8 @@ export function AdminOverview({ overview, onRefresh, loading }) {
 					)}
 				</section>
 
-				<CountTable title="Nodes per type" rows={neo4j.nodeTypes} emptyText="No nodes." />
-				<CountTable title="Relations per type" rows={neo4j.relationTypes} emptyText="No relations." />
+				<CountTable title="Nodes per type" rows={graph.nodeTypes} emptyText="No nodes." />
+				<CountTable title="Relations per type" rows={graph.relationTypes} emptyText="No relations." />
 
 				<section class="admin-card">
 					<h3>Schema health</h3>

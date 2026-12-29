@@ -43,28 +43,29 @@ function resolveReviewerNotes(notes: string | undefined, note: Proposal): { revi
 	throw Object.assign(new Error(`Proposal ${hitlShortRef(note.id)} has no saved reviewer notes. Pass \`notes\` with the user's instructions.`), { status: 400 });
 }
 
-const INGEST_INSTRUCTIONS = [
+const ingestInstructions = (asksUser: boolean): string => [
 	"1. Treat `extractionSystemPrompt` as your extraction instructions and follow its record format exactly.",
 	"2. The text is the only source of new facts. `retrievedNodes`, `pendingNodes`, and the context inside the prompt are only for recognising entities that already exist.",
 	"3. Before extracting, check every entity the text mentions against `retrievedNodes` and `pendingNodes` (see `retrievalQuality`). For each one that is missing, call `search_nodes` with its name, then with a short description, and `get_node` to confirm; reuse the exact existing name. Create a node only when nothing matches.",
 	"4. Write the complete record block between <start#$#$> and </end#$#$>.",
-	"5. Call `submit_ingest` with `records` (the whole block), `text` (the original text), `author` (the user, if known), and the same `scope` as here when scopes are in use.",
+	`5. Call \`submit_ingest\` with \`records\` (the whole block), \`text\` (the original text), ${asksUser ? "`author` (the user's name; ask them if they have not given it in this chat), " : ""}and the same \`scope\` as here when scopes are in use.`,
 	"6. Tell the user the outcome: applied, or pending with its ref and review reasons.",
 ].join("\n");
 
-const REGENERATE_INSTRUCTIONS = [
+const regenerateInstructions = (asksUser: boolean): string => [
 	"1. Treat `extractionSystemPrompt` as your extraction instructions; it already contains the original input, the context, the reviewer notes, and the previous proposal.",
 	"2. The reviewer notes have the highest priority: apply them without breaking the schema or the record format.",
 	"3. Keep every record of `previousProposal` unchanged unless the notes ask for a change.",
 	"4. If the notes mention entities that are not in `retrievedNodes`, look them up with `search_nodes` / `get_node` first and reuse exact names.",
 	"5. Write the COMPLETE revised block (not a diff) between <start#$#$> and </end#$#$>.",
-	"6. Call `submit_regeneration` with `ref`, `records`, and `notes` (the `reviewerNotes` returned here).",
+	`6. Call \`submit_regeneration\` with \`ref\`, \`records\`, ${asksUser ? "`author` (the user's name; ask them if they have not given it in this chat), " : ""}and \`notes\` (the \`reviewerNotes\` returned here).`,
 	"7. Tell the user the proposal was regenerated and give its ref; it stays pending for approval.",
 ].join("\n");
 
-export function registerIngestTools({ services, search, scopes, readTool, registerTool }: ToolContext): void {
+export function registerIngestTools({ services, search, scopes, author: proposalAuthor, readTool, registerTool }: ToolContext): void {
 	const { config, prompts, hitlService, ingestionService } = services;
 	const { nodeScopes, ingestScope } = scopes;
+	const { asksUser, authorArgument, authorName } = proposalAuthor;
 	// In auto mode submit_ingest can apply updates directly, which overwrite stored values.
 	const submitIngestAnnotations: ToolAnnotations = {
 		readOnlyHint: false,
@@ -105,7 +106,7 @@ export function registerIngestTools({ services, search, scopes, readTool, regist
 				})),
 				retrievalQuality: retrievalQuality(existingContext, search),
 				ingestionMode: ingestionService.ingestion.mode,
-				instructions: INGEST_INSTRUCTIONS,
+				instructions: ingestInstructions(asksUser),
 			};
 		},
 	);
@@ -123,15 +124,16 @@ export function registerIngestTools({ services, search, scopes, readTool, regist
 			records: z.string().describe(`The extracted records: ${RECORD_BLOCK}.`),
 			text: z.string().describe("The original text the records were extracted from."),
 			...ingestScope,
-			author: z.string().optional().describe("Who provided the text. Default mcp-agent."),
+			...authorArgument("Who provided the text."),
 			source: z.string().optional().describe("Short source label. Default mcp."),
 		},
 		async ({ records, text, scope, author, source }) => {
+			const userName = authorName(author);
 			const result = await hitlService.submitRecords({
 				graphRecords: records,
 				text,
 				scope,
-				userName: String(author || "mcp-agent").trim() || "mcp-agent",
+				userName,
 				source: String(source || "mcp").trim() || "mcp",
 				debugLogger: createDebugLogger({ ...config.logging, name: "ingest" }),
 			});
@@ -184,7 +186,7 @@ export function registerIngestTools({ services, search, scopes, readTool, regist
 				previousProposal: note.llmResponse,
 				extractionSystemPrompt: extractionPrompt,
 				retrievedNodes: existingContext.graph.nodes.map(compactNode),
-				instructions: REGENERATE_INSTRUCTIONS,
+				instructions: regenerateInstructions(asksUser),
 			};
 		},
 	);
@@ -198,9 +200,10 @@ export function registerIngestTools({ services, search, scopes, readTool, regist
 			ref: z.string().describe("Proposal id (hitl:...) or short ref such as #d964db."),
 			records: z.string().describe(`The revised records: ${RECORD_BLOCK}.`),
 			notes: z.string().optional().describe("The reviewer notes used for this revision. Omit to keep the notes saved on the proposal."),
-			author: z.string().optional().describe("Who asked for the revision. Default mcp-agent."),
+			...authorArgument("Who asked for the revision."),
 		},
 		async ({ ref, records, notes, author }) => {
+			const regeneratedBy = authorName(author);
 			const noteId = await hitlService.resolveRef(ref);
 			const note = await hitlService.getProposal(noteId);
 			const { reviewerNotes } = resolveReviewerNotes(notes, note);
@@ -208,7 +211,7 @@ export function registerIngestTools({ services, search, scopes, readTool, regist
 				note,
 				rawResponse: records,
 				reviewerNotes,
-				regeneratedBy: String(author || "mcp-agent").trim() || "mcp-agent",
+				regeneratedBy,
 				origin: "agent",
 			});
 			return {

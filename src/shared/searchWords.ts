@@ -2,7 +2,7 @@
 // what is found: tokenizers disagree on underscores, dots and camel case (Neo4j keeps `apex_account_helper` and
 // `Invoice__c.Status__c` as one word each, SQLite splits both).
 // Changing how words are split means refreshing the words already stored: raise WORDS_VERSION in
-// src/adapters/sqlite/proposals.ts, and rewrite searchNames / searchText on the nodes and relations in Neo4j, which
+// src/adapters/sqlite/wordIndex.ts, and rewrite searchNames / searchText on the nodes and relations in Neo4j, which
 // are otherwise filled only when they are missing.
 
 // Words too common to say anything about a question.

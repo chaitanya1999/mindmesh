@@ -1,8 +1,8 @@
-import { getConfig, describeRuntime } from "../../core/config.ts";
-import { createGraphStore } from "../../adapters/neo4j/providerFactory.ts";
+import { getConfig, describeRuntime, PROJECT_ROOT } from "../../core/config.ts";
+import { createGraphStore } from "../../adapters/graph/providerFactory.ts";
 import { createVectorStore } from "../../adapters/chroma/providerFactory.ts";
 
-// The Neo4j and Chroma stores each have a write/read smoke test outside the store contracts.
+// The graph and vector stores each have a write/read smoke test outside the store contracts.
 function smokeTest(store: object, name: string): Promise<unknown> {
 	const { smokeTest: run } = store as { smokeTest?: () => Promise<unknown> };
 	if (typeof run !== "function") {
@@ -25,7 +25,7 @@ async function runCheck(name: string, check: () => Promise<unknown>): Promise<bo
 
 async function main() {
 	const config = getConfig();
-	const graphStore = await createGraphStore(config);
+	const graphStore = await createGraphStore(config, { baseDir: PROJECT_ROOT });
 	const vectorStore = await createVectorStore(config);
 
 	console.log("MindMesh database connection test");
@@ -34,8 +34,8 @@ async function main() {
 
 	try {
 		const results: boolean[] = [];
-		results.push(await runCheck("Neo4j connectivity", () => graphStore.verifyConnectivity()));
-		results.push(await runCheck("Neo4j write/read/delete smoke test", () => smokeTest(graphStore, "graph")));
+		results.push(await runCheck(`Graph store connectivity (${config.graph.provider})`, () => graphStore.verifyConnectivity()));
+		results.push(await runCheck("Graph store write/read/delete smoke test", () => smokeTest(graphStore, "graph")));
 		if (config.search?.vector === false) {
 			console.log("[SKIP] Chroma: the search by meaning is switched off (search.vector in config.json)");
 		} else {

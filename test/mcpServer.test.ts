@@ -114,6 +114,7 @@ describe("MCP tools", () => {
 			records: records("NODE_CREATE|a_screen|A|screen|||", "NODE_CREATE|b_api|B|api|||", "RELATION_CREATE|a_screen|b_api|uses||||"),
 			text: "A uses B.",
 			scope: "",
+			author: "Asha",
 		});
 
 		assert.equal(result.status, "applied");
@@ -127,7 +128,7 @@ describe("MCP tools", () => {
 	it("submit_ingest stores a proposal for a delete and returns the reasons", async () => {
 		services.graphStore.seed({ nodes: [node("a_screen", "screen")] });
 
-		const result = await callTool("submit_ingest", { scope: "", records: records("NODE_DELETE|a_screen|"), text: "Remove A.", author: "agent" });
+		const result = await callTool("submit_ingest", { scope: "", records: records("NODE_DELETE|a_screen|"), text: "Remove A.", author: "Asha" });
 
 		assert.equal(result.status, "pending_hitl");
 		assert.match(result.ref, /^#[0-9a-f]{6}$/);
@@ -157,9 +158,10 @@ describe("MCP tools", () => {
 		assert.match(prompt.previousProposal, /NODE_CREATE\|a_screen/);
 		assert.match(prompt.instructions, /submit_regeneration/);
 
-		const regenerated = await callTool("submit_regeneration", { ref: stored.ref, records: records("NODE_CREATE|a_api|A|api|||"), notes: "A is an API." });
+		const regenerated = await callTool("submit_regeneration", { ref: stored.ref, records: records("NODE_CREATE|a_api|A|api|||"), notes: "A is an API.", author: "Ravi" });
 
 		assert.equal(regenerated.status, "pending_hitl");
+		assert.equal(regenerated.regeneratedBy, "Ravi");
 		assert.equal(regenerated.counts.nodes, 1);
 		const note = await services.hitlService.getProposal(stored.id);
 		assert.match(note.llmResponse, /NODE_CREATE\|a_api/);
@@ -182,8 +184,66 @@ describe("MCP tools", () => {
 	it("submit_regeneration leaves the proposal unchanged when the records are empty", async () => {
 		const stored = await propose("NODE_CREATE|a_screen|A|screen|||");
 
-		assert.match(await callToolError("submit_regeneration", { ref: stored.ref, records: "nothing", notes: "x" }), /no graph records/);
+		assert.match(await callToolError("submit_regeneration", { ref: stored.ref, records: "nothing", notes: "x", author: "Ravi" }), /no graph records/);
 		assert.match((await services.hitlService.getProposal(stored.id)).llmResponse, /NODE_CREATE\|a_screen/);
+	});
+});
+
+describe("The name on a proposal (config.mcp.userName)", () => {
+	const SUBMIT_TOOLS = ["submit_ingest", "submit_regeneration"];
+	const submission = { scope: "", records: records("NODE_CREATE|a_screen|A|screen|||"), text: "A is a screen." };
+	const inputOf = async (onClient: Client, name: string) => (await onClient.listTools()).tools.find((tool) => tool.name === name)!.inputSchema;
+
+	it("is asked for: required by both submit tools, and named in the instructions", async () => {
+		for (const name of SUBMIT_TOOLS) {
+			assert.ok((await inputOf(client, name)).required?.includes("author"), name);
+		}
+		assert.match(client.getInstructions() ?? "", /Ask the user for it once per chat/);
+		assert.match((await callTool("get_ingest_prompt", { text: "A is a screen.", scope: "" })).instructions, /ask them if they have not given it/);
+	});
+
+	it("without a real name nothing is stored or applied, and the agent is told to ask the user", async () => {
+		for (const mode of ["hitl", "auto"] as const) {
+			services.ingestionService.ingestion.mode = mode;
+			for (const author of [undefined, "", "  ", "mcp-agent", "User"]) {
+				assert.match(await callToolError("submit_ingest", { ...submission, author }), /Ask the user what name to use/, `${mode}: ${author}`);
+			}
+		}
+		assert.equal((await callTool("list_proposals", {})).total, 0);
+		assert.equal(services.graphStore.nodes.size, 0);
+	});
+
+	it("a regeneration without a name leaves the proposal unchanged", async () => {
+		const stored = await propose("NODE_CREATE|a_screen|A|screen|||");
+		assert.match(await callToolError("submit_regeneration", { ref: stored.ref, records: records("NODE_CREATE|a_api|A|api|||"), notes: "x" }), /Ask the user what name to use/);
+		assert.match((await services.hitlService.getProposal(stored.id)).llmResponse, /NODE_CREATE\|a_screen/);
+	});
+
+	it("is stored as given, without spaces around it", async () => {
+		services.ingestionService.ingestion.mode = "hitl";
+		await callTool("submit_ingest", { ...submission, author: " Asha " });
+		assert.deepEqual((await callTool("list_proposals", {})).results.map((item: { author: string }) => item.author), ["Asha"]);
+	});
+
+	it("comes from the config when set: the tools do not ask, and an agent cannot replace it", async () => {
+		const named = await connectClient({ ...services, config: { ...services.config, mcp: { userName: " Asha " } } });
+		try {
+			for (const name of SUBMIT_TOOLS) {
+				assert.ok(!("author" in ((await inputOf(named, name)).properties ?? {})), name);
+			}
+			assert.doesNotMatch(named.getInstructions() ?? "", /Ask the user for it once per chat/);
+			assert.doesNotMatch((await callTool("get_ingest_prompt", { text: "A is a screen.", scope: "" }, named)).instructions, /author/);
+
+			services.ingestionService.ingestion.mode = "hitl";
+			const stored = await callTool("submit_ingest", submission, named);
+			assert.equal((await services.hitlService.getProposal(stored.id)).userName, "Asha");
+			const other = await callTool("submit_ingest", { ...submission, records: records("NODE_CREATE|b_screen|B|screen|||"), author: "Ravi" }, named);
+			assert.equal((await services.hitlService.getProposal(other.id)).userName, "Asha");
+			const regenerated = await callTool("submit_regeneration", { ref: stored.ref, records: records("NODE_CREATE|a_api|A|api|||"), notes: "x" }, named);
+			assert.equal(regenerated.regeneratedBy, "Asha");
+		} finally {
+			await named.close();
+		}
 	});
 });
 
@@ -458,6 +518,35 @@ describe("MCP graph exploration", () => {
 		const cut = await callTool("explore_graph", { from: "permit_api", depth: 2, limit: 2 });
 		assert.equal(cut.nodes.length, 2);
 		assert.equal(cut.truncated, true);
+	});
+
+	it("explore_graph walks out from several nodes into one result", async () => {
+		await exploreGraphFixture();
+		const single = async (from: string) => (await callTool("explore_graph", { from, depth: 1 }));
+		const [api, other] = [await single("permit_api"), await single("booking_screen")];
+
+		const both = await callTool("explore_graph", { from: ["permit_api", "node:booking_screen", "node:permit_api"], depth: 1 });
+
+		assert.deepEqual(both.from, ["node:permit_api", "node:booking_screen"]);
+		const ids = both.nodes.map((item: { id: string }) => item.id);
+		assert.deepEqual([...ids].sort(), [...new Set([...api.nodes, ...other.nodes].map((item) => item.id))].sort());
+		assert.equal(new Set(both.relations.map((item: { id: string }) => item.id)).size, both.relations.length, "a relation found from both sides is listed once");
+		assert.deepEqual(both.nodes.filter((item: { distance: number }) => item.distance === 0).map((item: { id: string }) => item.id).sort(), ["node:booking_screen", "node:permit_api"]);
+	});
+
+	it("explore_graph always returns the start nodes, also above the limit", async () => {
+		await exploreGraphFixture();
+		const result = await callTool("explore_graph", { from: ["permit_api", "booking_screen"], limit: 1 });
+		assert.deepEqual(result.nodes.map((item: { id: string }) => item.id).sort(), ["node:booking_screen", "node:permit_api"]);
+		assert.equal(result.truncated, true);
+	});
+
+	it("explore_graph names every unknown start node, and refuses an empty list", async () => {
+		await exploreGraphFixture();
+		const message = await callToolError("explore_graph", { from: ["permit_api", "nothing_here", "nor_here"] });
+		assert.match(message, /node:nothing_here, node:nor_here/);
+		assert.doesNotMatch(message, /permit_api/);
+		await callToolError("explore_graph", { from: [] });
 	});
 
 	it("explore_graph points to search_nodes for an unknown start node", async () => {

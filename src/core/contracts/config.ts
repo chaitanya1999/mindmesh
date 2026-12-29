@@ -128,7 +128,7 @@ export interface PromptsConfig {
 	jobNuggetSystemPath?: string;
 }
 
-// The app data store (proposals; later users and spaces). `path` is relative to the working directory, ":memory:" for tests.
+// The app data store (proposals; later users and spaces). `path` is relative to the repository root, ":memory:" for tests.
 export interface AppDataConfig {
 	provider: string;
 	sqlite?: { path?: string };
@@ -136,7 +136,8 @@ export interface AppDataConfig {
 
 export interface MindMeshConfig {
 	llm: LlmConfig;
-	graph: { provider: string; neo4j?: Neo4jConfig };
+	// provider "neo4j" or "sqlite". The SQLite `path` is relative to the repository root, a file of its own.
+	graph: { provider: string; neo4j?: Neo4jConfig; sqlite?: { path?: string } };
 	vector: { provider: string; chroma?: ChromaConfig };
 	appData: AppDataConfig;
 	embedding: EmbeddingConfig;
@@ -147,6 +148,6 @@ export interface MindMeshConfig {
 	scope?: Partial<ScopeSettings>;
 	logging?: LoggingConfig;
 	prompts?: PromptsConfig;
-	mcp?: { allowReviewDecisions?: boolean };
+	mcp?: { allowReviewDecisions?: boolean; userName?: string };
 	admin?: { passwordHash?: string; sessionMinutes?: number };
 }

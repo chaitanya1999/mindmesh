@@ -1,0 +1,2 @@
+# Built files (npm run build:dist): kept byte for byte, and not shown line by line in diffs.
+dist/** -text -diff linguist-generated

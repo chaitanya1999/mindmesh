@@ -3,14 +3,14 @@ import { Console } from "node:console";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
-import { getConfig } from "../../core/config.ts";
+import { getConfig, PROJECT_ROOT } from "../../core/config.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
 import type { MindMesh } from "../../bootstrap/createMindMesh.ts";
 import { isMainModule } from "../../shared/process.ts";
 import { storeCapabilities } from "../../core/capabilities.ts";
 import { serverInstructions } from "./instructions.ts";
 import { registerResources } from "./resources.ts";
-import { scopeArguments, toolRegistrar } from "./toolSupport.ts";
+import { proposalAuthor, scopeArguments, toolRegistrar } from "./toolSupport.ts";
 import type { ToolContext } from "./toolSupport.ts";
 import { registerGraphTools } from "./tools/graphTools.ts";
 import { registerIngestTools } from "./tools/ingestTools.ts";
@@ -33,6 +33,7 @@ export function createMcpServer(services: MindMesh): McpServer {
 	// Tools for optional store features are registered only when the configured stores support them.
 	const capabilities = services.capabilities ?? storeCapabilities(graphStore, vectorStore);
 	const scopes = scopeArguments(hitlService.currentSchema());
+	const author = proposalAuthor(config.mcp?.userName);
 
 	const server = new McpServer(
 		{
@@ -45,11 +46,11 @@ export function createMcpServer(services: MindMesh): McpServer {
 				tools: {},
 				resources: {},
 			},
-			instructions: serverInstructions({ capabilities, scopes, search, allowReviewDecisions }),
+			instructions: serverInstructions({ capabilities, scopes, search, asksUserName: author.asksUser, allowReviewDecisions }),
 		},
 	);
 
-	const context: ToolContext = { services, search, capabilities, scopes, ...toolRegistrar(server) };
+	const context: ToolContext = { services, search, capabilities, scopes, author, ...toolRegistrar(server) };
 	registerGraphTools(context);
 	registerProposalTools(context);
 	registerIngestTools(context);
@@ -89,6 +90,8 @@ export function routeConsoleToStderr(): void {
 async function main() {
 	// First, before any service or driver can print anything.
 	routeConsoleToStderr();
+	// Relative paths in config.json (prompts, schema, logs) mean the repository, wherever the server was started.
+	process.chdir(PROJECT_ROOT);
 
 	const services = await createMindMesh(getConfig(), { withLlm: false });
 	const server = createMcpServer(services);

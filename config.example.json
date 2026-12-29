@@ -39,6 +39,9 @@
 			"database": "neo4j",
 			"username": "neo4j",
 			"password": "password"
+		},
+		"sqlite": {
+			"path": "data/graph/graph.db"
 		}
 	},
 	"vector": {
@@ -124,7 +127,8 @@
 		"jobNuggetSystemPath": "./prompts/job-nugget-system.md"
 	},
 	"mcp": {
-		"allowReviewDecisions": false
+		"allowReviewDecisions": false,
+		"userName": ""
 	},
 	"admin": {
 		"passwordHash": "",

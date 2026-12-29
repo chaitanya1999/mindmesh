@@ -331,12 +331,12 @@ describe("Scope filters for reads", () => {
 
 	it("keeps pending proposals of other units out of filtered context", async () => {
 		services.ingestionService.ingestion.mode = "hitl";
-		await callTool("submit_ingest", { records: records("NODE_CREATE|roofing_pending_screen|Pending|screen||bu:roofing|"), text: "Roofing pending.", scope: { bu: "roofing", module: "" } });
-		await callTool("submit_ingest", { records: records("NODE_CREATE|electrical_pending_screen|Pending|screen||bu:electrical|"), text: "Electrical pending.", scope: { bu: "electrical", module: "" } });
+		await callTool("submit_ingest", { records: records("NODE_CREATE|roofing_pending_screen|Pending|screen||bu:roofing|"), text: "Roofing pending.", scope: { bu: "roofing", module: "" }, author: "Asha" });
+		await callTool("submit_ingest", { records: records("NODE_CREATE|electrical_pending_screen|Pending|screen||bu:electrical|"), text: "Electrical pending.", scope: { bu: "electrical", module: "" }, author: "Asha" });
 
 		const context = await callTool("search_context", { query: "Pending", includePending: true, scope: { bu: "roofing" } });
 
-		assert.deepEqual(context.pending.proposals.map((proposal: { author: string }) => proposal.author), ["mcp-agent"]);
+		assert.deepEqual(context.pending.proposals.map((proposal: { author: string }) => proposal.author), ["Asha"]);
 		assert.match(context.pending.context, /roofing_pending_screen/);
 		assert.doesNotMatch(context.pending.context, /electrical_pending_screen/);
 	});
@@ -353,8 +353,8 @@ describe("Scope filters for reads", () => {
 
 	it("submit_ingest stores the scope on the proposal, and list_proposals filters by it", async () => {
 		services.ingestionService.ingestion.mode = "hitl";
-		const result = await callTool("submit_ingest", { records: records("NODE_CREATE|appliance_x_screen|X|screen||bu:appliance|"), text: "Appliance X.", scope: { bu: "appliance", module: "" } });
-		await callTool("submit_ingest", { records: records("NODE_CREATE|roofing_y_screen|Y|screen||bu:roofing|"), text: "Roofing Y.", scope: { bu: "roofing", module: "" } });
+		const result = await callTool("submit_ingest", { records: records("NODE_CREATE|appliance_x_screen|X|screen||bu:appliance|"), text: "Appliance X.", scope: { bu: "appliance", module: "" }, author: "Asha" });
+		await callTool("submit_ingest", { records: records("NODE_CREATE|roofing_y_screen|Y|screen||bu:roofing|"), text: "Roofing Y.", scope: { bu: "roofing", module: "" }, author: "Asha" });
 
 		const proposals = await callTool("list_proposals", { scope: { bu: "appliance" } });
 		assert.equal(proposals.total, 1);

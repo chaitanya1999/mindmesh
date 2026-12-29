@@ -174,7 +174,7 @@ export class AdminService {
 		return {
 			runtime: describeRuntime(this.config),
 			capabilities: this.capabilities,
-			neo4j: {
+			graph: {
 				...database,
 				totals: schema.totals,
 				nodeTypes: schema.nodeTypes.map((type) => ({ type: type.name, count: type.nodeCount })).filter((row) => row.count > 0),
@@ -190,7 +190,7 @@ export class AdminService {
 		};
 	}
 
-	// Compares Neo4j ids with the vector index: records without a vector, and vectors without a record.
+	// Compares the graph's ids with the vector index: records without a vector, and vectors without a record.
 	async consistency() {
 		requireCapability(this.capabilities, "vectorSearch");
 		const graph = await this.graphStore.listIds();
@@ -237,7 +237,7 @@ export class AdminService {
 			exportedAt: new Date().toISOString(),
 			schema: readEditableGraphSchema(this.config).schema,
 			source: {
-				neo4jDatabase: this.config.graph?.neo4j?.database,
+				graphDatabase: describeRuntime(this.config).graphDatabase,
 				chromaDatabase: this.config.vector?.chroma?.database,
 				proposalCollection: this.config.vector?.chroma?.proposalCollection,
 			},
@@ -252,7 +252,7 @@ export class AdminService {
 
 	// Replaces everything with a backup: the whole file is checked first, so a bad file changes nothing. Then
 	// the schema file is written, the graph, its vectors and the proposals are deleted, and the backed-up graph
-	// (through GraphWriteService, vectors indexed from what Neo4j stored) and proposals are written back.
+	// (through GraphWriteService, vectors indexed from what the store kept) and proposals are written back.
 	async restore(backup: unknown) {
 		const { schema, nodes, relations, proposals, truncated } = validateBackup(backup);
 		const wiped = await this.wipe("all");

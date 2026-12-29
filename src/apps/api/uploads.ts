@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import type { Request } from "express";
 import multer from "multer";
 import { httpError } from "../../shared/httpError.ts";
@@ -52,9 +53,20 @@ function uploadedFiles(req: Request): UploadedFile[] {
 	return [];
 }
 
-// The document readers load on the first upload of their kind, so the server starts even when one of them
-// cannot load (pdf-parse needs a native canvas build, an optional npm package).
+// pdf-parse draws with a native canvas package, which is missing in dist/ and where compiled code is blocked. Reading
+// text draws nothing, but the reader creates one DOMMatrix while it loads and fails without it; an empty one is enough.
+function allowPdfTextWithoutCanvas(): void {
+	try {
+		createRequire(import.meta.url)("@napi-rs/canvas");
+	} catch {
+		const globals = globalThis as { DOMMatrix?: unknown };
+		globals.DOMMatrix ??= class DOMMatrix {};
+	}
+}
+
+// The document readers load on the first upload of their kind, so the server starts even when one of them cannot load.
 async function extractPdfText(file: UploadedFile): Promise<string> {
+	allowPdfTextWithoutCanvas();
 	const { PDFParse } = await import("pdf-parse");
 	const parser = new PDFParse({ data: file.buffer });
 	try {

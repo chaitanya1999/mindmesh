@@ -218,10 +218,25 @@ export class GraphReadService {
 		return stored;
 	}
 
-	// Walks out from one node, `depth` hops (1..4). Nodes carry their hop `distance`; `truncated` is true when
-	// `limit` cut the result.
+	// The ids of several nodes, each once. Names every unknown one, so the agent can correct them together.
+	async requireNodeIds(references: string[]): Promise<string[]> {
+		const ids = [...new Set(references.map((reference) => this.nodeId(reference)))];
+		if (ids.length === 0) {
+			throw httpError("A node id or name is required.", 400);
+		}
+		const existing = new Set(await this.graphStore.getExistingNodeIds(ids));
+		const missing = ids.filter((id) => !existing.has(id));
+		if (missing.length > 0) {
+			throw httpError(`Node not found: ${missing.join(", ")}. Use search_nodes to find the exact name.`, 404);
+		}
+
+		return ids;
+	}
+
+	// Walks out from one or several nodes, `depth` hops (1..4), into one result without duplicates. Nodes carry their
+	// hop `distance` from the nearest start node; `truncated` is true when `limit` cut the result.
 	async exploreGraph({ from, depth = 1, direction = "both", relationTypes = [], nodeTypes = [], scope = "", limit = 100 }: {
-		from: string;
+		from: string | string[];
 		depth?: number;
 		direction?: NonNullable<ExpandOptions["direction"]>;
 		relationTypes?: string[];
@@ -229,9 +244,9 @@ export class GraphReadService {
 		scope?: ScopeInput;
 		limit?: number;
 	}) {
-		const start = await this.requireNode(from);
+		const startIds = await this.requireNodeIds([from].flat());
 		const hops = Math.max(1, Math.min(Number(depth) || 1, 4));
-		const result = await this.graphStore.expandFromNodes([start.id], hops, {
+		const result = await this.graphStore.expandFromNodes(startIds, hops, {
 			direction,
 			relationTypes: relationTypes.map((type) => toSnakeCase(type)).filter(Boolean),
 			nodeTypes: nodeTypes.map((type) => toSnakeCase(type)).filter(Boolean),
@@ -240,7 +255,7 @@ export class GraphReadService {
 		});
 
 		return {
-			from: start.id,
+			from: startIds,
 			depth: hops,
 			direction,
 			truncated: Boolean(result.truncated),

@@ -112,15 +112,15 @@ export function registerGraphTools({ services, search, capabilities, scopes, rea
 	readTool(
 		"explore_graph",
 		"Explore Graph",
-		"Walks the approved graph out from one node, up to `depth` hops (1-4), for impact and dependency questions: direction \"out\" follows relations the node starts (what it uses), \"in\" follows relations pointing at it (what uses it), \"both\" (default) follows all. Optional relation-type and node-type filters. Each node carries its hop `distance`; `truncated` is true when `limit` cut the result.",
+		"Walks the approved graph out from one node or several, up to `depth` hops (1-4), for impact and dependency questions. Several start nodes give one combined result without duplicates, so pass them together instead of calling once per node. Direction \"out\" follows relations the node starts (what it uses), \"in\" follows relations pointing at it (what uses it), \"both\" (default) follows all. Optional relation-type and node-type filters. Each node carries its hop `distance` from the nearest start node; `truncated` is true when `limit` cut the result.",
 		{
-			from: z.string().describe("Start node id (node:...) or exact name."),
+			from: z.union([z.string(), z.array(z.string()).min(1).max(50)]).describe("Start node id (node:...) or exact name, or a list of them (up to 50)."),
 			depth: z.number().int().min(1).max(4).optional().describe("Hops to walk. Default 1."),
 			direction: z.enum(["both", "out", "in"]).optional().describe("both (default), out, or in."),
 			relationTypes: z.array(z.string()).optional().describe("Only follow relations of these types."),
 			nodeTypes: z.array(z.string()).optional().describe("Only reach nodes of these types."),
 			...scopeFilter,
-			limit: z.number().int().min(1).max(500).optional().describe("Maximum nodes. Default 100."),
+			limit: z.number().int().min(1).max(500).optional().describe("Maximum nodes in the whole result. Start nodes count, but are always returned. Default 100."),
 		},
 		async ({ from, depth, direction, relationTypes, nodeTypes, scope, limit }) => graphReadService.exploreGraph({ from, depth, direction, relationTypes, nodeTypes, scope, limit }),
 	);

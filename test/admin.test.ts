@@ -191,15 +191,15 @@ describe("admin access", () => {
 });
 
 describe("admin overview", () => {
-	it("reports Neo4j counts, Chroma collections with roles, pending proposals, and schema health", async () => {
+	it("reports graph counts, Chroma collections with roles, pending proposals, and schema health", async () => {
 		await seedGraph({ nodes: [node("a_screen", "screen"), node("b_api", "api"), node("w", "gadget")], relations: [relation("a_screen", "uses", "b_api")] });
 		await propose("something new", "NODE_CREATE|c_screen|C|screen|||");
 		await (await services.vectorStore.client.getOrCreateCollection({ name: "old_smoke_leftover" })).upsert({ ids: ["x"], documents: ["x"] });
 
 		const { body } = await http.get("/api/admin/overview");
 
-		assert.deepEqual(body.neo4j.totals, { nodes: 3, relations: 1 });
-		assert.ok(body.neo4j.nodeTypes.some((row: { type: string; count: number }) => row.type === "screen" && row.count === 1));
+		assert.deepEqual(body.graph.totals, { nodes: 3, relations: 1 });
+		assert.ok(body.graph.nodeTypes.some((row: { type: string; count: number }) => row.type === "screen" && row.count === 1));
 		const roles = Object.fromEntries(body.chroma.collections.map((collection: { name: string; role: string }) => [collection.name, collection.role]));
 		assert.equal(roles.test_nodes, "nodes");
 		assert.equal(roles.test_proposals, "proposals");

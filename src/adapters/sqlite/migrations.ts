@@ -1,8 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
-// The app data schema, one step per version: `PRAGMA user_version` holds how many steps a database has applied.
-// A released step is never edited; a change to the schema is a new step at the end. The word index of the proposals is
-// not a step: it is derived from them, and proposals.ts creates and refreshes it at start when the search by words is on.
+// The tables of each database file, one step per version: `PRAGMA user_version` holds how many steps a file has applied.
+// A released step is never edited; a change to the tables is a new step at the end. The word indexes are not steps: they
+// are derived, and wordIndex.ts creates and refreshes them at start when the search by words is on.
+
+// The app data store.
 export const MIGRATIONS: readonly string[] = [
 	// 1: proposals. The body is the records as pipe text; the counts are recomputed whenever the text changes.
 	`CREATE TABLE proposals (
@@ -30,6 +32,37 @@ export const MIGRATIONS: readonly string[] = [
 	CREATE INDEX proposals_by_status_created ON proposals (status, created_at, id);`,
 ];
 
+// The graph store.
+export const GRAPH_MIGRATIONS: readonly string[] = [
+	// 1: nodes and relations. A scope is a JSON list of "dimension:value" entries. Deleting a node deletes its relations.
+	`CREATE TABLE nodes (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		label TEXT NOT NULL,
+		type TEXT NOT NULL,
+		description TEXT NOT NULL,
+		scope TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE INDEX nodes_by_type ON nodes (type);
+	CREATE INDEX nodes_by_updated ON nodes (updated_at DESC, label, id);
+	CREATE TABLE relations (
+		id TEXT PRIMARY KEY,
+		source_id TEXT NOT NULL REFERENCES nodes (id) ON DELETE CASCADE,
+		target_id TEXT NOT NULL REFERENCES nodes (id) ON DELETE CASCADE,
+		relation TEXT NOT NULL,
+		information TEXT NOT NULL,
+		description TEXT NOT NULL,
+		scope TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE INDEX relations_by_source ON relations (source_id);
+	CREATE INDEX relations_by_target ON relations (target_id);
+	CREATE INDEX relations_by_relation ON relations (relation);`,
+];
+
 function schemaVersion(db: DatabaseSync): number {
 	const row = db.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined;
 	return Number(row?.user_version ?? 0);
@@ -38,7 +71,7 @@ function schemaVersion(db: DatabaseSync): number {
 // Brings the database up to the latest step and returns its version. The steps run in one transaction, so a
 // failed step leaves the database as it was. BEGIN IMMEDIATE takes the write lock first: when the web server and
 // the MCP server start together, the second waits and then finds nothing left to do.
-export function migrate(db: DatabaseSync, migrations: readonly string[] = MIGRATIONS): number {
+export function migrate(db: DatabaseSync, migrations: readonly string[]): number {
 	if (schemaVersion(db) === migrations.length) {
 		return migrations.length;
 	}
@@ -47,7 +80,7 @@ export function migrate(db: DatabaseSync, migrations: readonly string[] = MIGRAT
 	try {
 		const current = schemaVersion(db);
 		if (current > migrations.length) {
-			throw new Error(`The app data database is at version ${current}, newer than this MindMesh knows (${migrations.length}). Update MindMesh.`);
+			throw new Error(`The database file is at version ${current}, newer than this MindMesh knows (${migrations.length}). Update MindMesh.`);
 		}
 		for (const step of migrations.slice(current)) {
 			db.exec(step);

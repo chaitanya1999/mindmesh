@@ -1,4 +1,4 @@
-// Builds MindMesh with in-memory stores (proposals in SQLite :memory:), a scripted LLM, and a temp schema file, and starts the web app on a
+// Builds MindMesh with in-memory stores (graph and proposals in SQLite :memory:), a scripted LLM, and a temp schema file, and starts the web app on a
 // random port. One set of services per test file; call reset() in beforeEach.
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -94,7 +94,7 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 	const writeSchema = (schema: object = TEST_SCHEMA): void => fs.writeFileSync(schemaPath, `${JSON.stringify(schema, null, "\t")}\n`);
 	writeSchema();
 
-	const graphStore = new MemoryGraphStore();
+	const graphStore = new MemoryGraphStore({ textSearch: search?.bm25 !== false });
 	const vectorStore = createMemoryVectorStore();
 	const appDataStore = new SqliteAppDataStore(":memory:", { textSearch: search?.bm25 !== false });
 	if (graphCapabilities) {
@@ -126,6 +126,7 @@ export async function createTestServices({ mode = "auto", adminPassword = "", sc
 			writeSchema();
 		},
 		cleanUp(): void {
+			void graphStore.close();
 			void appDataStore.close();
 			fs.rmSync(directory, { recursive: true, force: true });
 		},
