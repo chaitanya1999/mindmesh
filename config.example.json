@@ -127,7 +127,8 @@
 		"jobNuggetSystemPath": "./prompts/job-nugget-system.md"
 	},
 	"mcp": {
-		"allowReviewDecisions": false
+		"allowReviewDecisions": false,
+		"userName": ""
 	},
 	"admin": {
 		"passwordHash": "",

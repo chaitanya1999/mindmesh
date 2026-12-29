@@ -232,6 +232,8 @@ Replacement model:
 
 `mcp.allowReviewDecisions` (default `false`) registers the MCP tools `approve_proposal` and `reject_proposal`; see MCP Server.
 
+`mcp.userName` (default empty) is the name put on every proposal and regeneration submitted through this MCP server. When it is empty, the agent has to ask the user for a name; see MCP Server, Conventions.
+
 Relative paths in `config.json` (schema, prompts, logs) mean the repository root: both servers switch to that folder when they start, whatever folder they were started from.
 
 `scope.nodes` and `scope.relations` switch node and relation scopes on; both are off when not set. `config.example.json` turns node scopes on; see Scope.
@@ -481,6 +483,7 @@ On Windows, if a client cannot start `npm`, use `npm.cmd` as the command. After 
 - `node`, `from`, and `to` accept a node id (`node:booking_screen`) or a bare name (`booking_screen`); `ref` accepts a proposal id or a short ref (`#d964db`).
 - One node shape (`id`, `name`, `label`, `type`, `description`, `scope`) and one relation shape (`id`, `relation`, `sourceId`, `targetId`, `information`, `description`, `scope`).
 - `scope` arguments are an object with one string per scope dimension declared in the schema when the server starts (a `"bu:roofing;module:warranty"` string when none are declared), and exist only for the kinds of scope switched on in config: node scopes add it to `search_context`, `search_nodes`, `explore_graph`, `list_proposals`, `get_ingest_prompt`, and `submit_ingest`; relation scopes add it to `search_relations`. On the read tools it is an optional filter (see Scope). On `get_ingest_prompt` and `submit_ingest` it is required with a value for every dimension, and the description tells the agent to ask the user for each dimension they have not given; `""` means none for that dimension. Records are always read from Neo4j; vectors whose node is gone are skipped.
+- A proposal needs the name of the person it comes from. When `mcp.userName` is empty, `author` is required on `submit_ingest` and `submit_regeneration`, and the server instructions tell the agent to ask the user once per chat and never to guess. A missing or blank name, or a stand-in such as `mcp-agent` or `user`, is refused before anything is stored or applied. When `mcp.userName` is set, the two tools have no `author` argument and the server uses that name. The name is not proof of identity.
 - Pending proposals are unverified: every pending item carries `verified: false` and a `ref`.
 - Read tools are marked `readOnlyHint`; `submit_regeneration` and the review decisions are marked `destructiveHint` (and `submit_ingest` too in `auto` mode, where it can apply updates).
 - Errors for bad input or unknown ids are `InvalidParams`; an unknown node points the agent to `search_nodes`.
@@ -505,9 +508,9 @@ On Windows, if a client cannot start `npm`, use `npm.cmd` as the command. After 
 ### Proposing knowledge
 
 - `get_ingest_prompt` — `{ text, scope }`. Runs MindMesh's default retrieval (not filtered by `scope`, which the prompt names), and returns `extractionSystemPrompt` (the exact extraction prompt: record format, schema types, field guidance, retrieved context, the text), `retrievedNodes`, `pendingNodes`, `retrievalQuality` (entry-node count, closest distance, and a note), `ingestionMode`, `scope`, and `instructions`.
-- `submit_ingest` — `{ records, text, scope, author?, source? }`. `scope` is stored on the proposal and used for the out-of-scope review signal. Submits the agent's record block. It is prepared exactly like a web ingestion (reconciled with pending proposals, normalized, checked against the graph), then applied in `auto` mode when clean or stored as a proposal (see Graph Schema for the review reasons). Returns `status`, `applied`, `ref` and `id` when pending, `reviewReasons`, `counts`, `nodeIds`, `relationIds`, `schemaViolations`, and `schemaWarnings`.
+- `submit_ingest` — `{ records, text, scope, author, source? }`. `scope` is stored on the proposal and used for the out-of-scope review signal. Submits the agent's record block. It is prepared exactly like a web ingestion (reconciled with pending proposals, normalized, checked against the graph), then applied in `auto` mode when clean or stored as a proposal (see Graph Schema for the review reasons). Returns `status`, `applied`, `ref` and `id` when pending, `reviewReasons`, `counts`, `nodeIds`, `relationIds`, `schemaViolations`, and `schemaWarnings`.
 - `get_regenerate_prompt` — `{ ref, notes? }`. The extraction prompt plus the reviewer-revision section for one proposal. `notes` from chat win over notes saved in the HITL UI; one of them is required. Also returns the original text, the previous proposal, `retrievedNodes`, and `instructions`. The proposal itself is excluded from pending context.
-- `submit_regeneration` — `{ ref, records, notes?, author? }`. Overwrites the pending proposal with the revised records, saves the notes, and marks it regenerated with origin `agent`. A block with no records is rejected and the proposal is left unchanged.
+- `submit_regeneration` — `{ ref, records, notes?, author }`. Overwrites the pending proposal with the revised records, saves the notes, and marks it regenerated with origin `agent`. A block with no records is rejected and the proposal is left unchanged.
 - `save_reviewer_notes` — `{ ref, notes }`. Saves (replaces) the reviewer notes on a proposal.
 
 ### Graph jobs
@@ -534,7 +537,7 @@ Registered only when `mcp.allowReviewDecisions` is `true` in `config.json` (defa
 The tool descriptions, the `instructions` returned by the prompt tools, and the server instructions describe these; the user configures nothing.
 
 - Question: `search_context` first; then `search_nodes`, `get_node`, `explore_graph`, `find_paths`, or `query_cypher` when it misses something. Cite node and relation ids; keep pending knowledge separate.
-- Ingestion: ask the user for the scope if not given → `get_ingest_prompt` → check every entity in the text against `retrievedNodes` / `pendingNodes` and look up the missing ones (`search_nodes` by name, then by a short description; `get_node` to confirm) → extract, reusing exact names → `submit_ingest` → report the outcome and `ref`.
+- Ingestion: ask the user for the scope, and once per chat for their name, if not given → `get_ingest_prompt` → check every entity in the text against `retrievedNodes` / `pendingNodes` and look up the missing ones (`search_nodes` by name, then by a short description; `get_node` to confirm) → extract, reusing exact names → `submit_ingest` → report the outcome and `ref`.
 - Regeneration: `get_regenerate_prompt` → apply the notes, keeping unchanged records → `submit_regeneration` → report the `ref`.
 - Graph job: `get_job_prompt` → run `systemPrompt` and `prompt` → show the result; propose fixes through ingestion.
 - Review: `list_proposals` / `search_proposals` → `get_proposal` → `save_reviewer_notes`; approval by a person in the HITL UI, or with `approve_proposal` / `reject_proposal` when enabled and the user explicitly asks.

@@ -148,6 +148,6 @@ export interface MindMeshConfig {
 	scope?: Partial<ScopeSettings>;
 	logging?: LoggingConfig;
 	prompts?: PromptsConfig;
-	mcp?: { allowReviewDecisions?: boolean };
+	mcp?: { allowReviewDecisions?: boolean; userName?: string };
 	admin?: { passwordHash?: string; sessionMinutes?: number };
 }

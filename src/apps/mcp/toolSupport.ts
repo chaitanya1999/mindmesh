@@ -22,7 +22,7 @@ export const RECORD_BLOCK = "the complete pipe-delimited record block, including
 export const READ_ONLY_TOOL: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 export const DECISION_TOOL: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 
-export type ToolArgs<Shape extends ZodRawShapeCompat> = ShapeOutput<Shape> & { scope?: ScopeInput };
+export type ToolArgs<Shape extends ZodRawShapeCompat> = ShapeOutput<Shape> & { scope?: ScopeInput; author?: string };
 export type ToolHandler<Shape extends ZodRawShapeCompat> = (args: ToolArgs<Shape>) => Promise<unknown>;
 
 function textContent(value: unknown): CallToolResult {
@@ -129,6 +129,38 @@ export function scopeArguments(schema: GraphSchema): ScopeArguments {
 	return { nodeScopes, scopeArgument, scopeFilter, relationScopeFilter, ingestScope, scopeSummary };
 }
 
+// The person a proposal comes from. With a name in config.mcp.userName the server uses it and the tools take no
+// `author`; without one `author` is required, so no proposal is stored under a default name.
+export interface ProposalAuthor {
+	asksUser: boolean;
+	authorArgument(description: string): ZodRawShapeCompat;
+	authorName(author: string | undefined): string;
+}
+
+const NAME_NEEDED = "A proposal needs the name of the person it comes from. Ask the user what name to use, then call again with it as `author`.";
+// What an agent sends when it has no name to send.
+const PLACEHOLDER_NAMES = new Set(["agent", "ai", "assistant", "mcp-agent", "the user", "unknown", "user"]);
+
+export function proposalAuthor(configuredName: string | undefined): ProposalAuthor {
+	const userName = String(configuredName ?? "").trim();
+	return {
+		asksUser: !userName,
+		authorArgument: (description): ZodRawShapeCompat => {
+			if (userName) {
+				return {};
+			}
+			return { author: z.string({ error: NAME_NEEDED }).describe(`${description} Required: the name the user gave you in this chat. If they have not given one, ask them; never guess it or use your own.`) };
+		},
+		authorName: (author) => {
+			const name = userName || String(author ?? "").trim();
+			if (!name || (!userName && PLACEHOLDER_NAMES.has(name.toLowerCase()))) {
+				throw Object.assign(new Error(NAME_NEEDED), { status: 400 });
+			}
+			return name;
+		},
+	};
+}
+
 // Which searches run (config.json search.bm25 / search.vector), for tool descriptions: an agent has to know that a
 // synonym finds nothing by words, and that an exact code can be missed by meaning.
 export type SearchSwitches = Pick<SearchSettings, "bm25" | "vector">;
@@ -143,6 +175,7 @@ export interface ToolContext {
 	search: SearchSwitches;
 	capabilities: Capabilities;
 	scopes: ScopeArguments;
+	author: ProposalAuthor;
 	registerTool<Shape extends ZodRawShapeCompat>(name: string, annotations: ToolAnnotations, title: string, description: string, inputSchema: Shape, handler: ToolHandler<Shape>): void;
 	readTool<Shape extends ZodRawShapeCompat>(name: string, title: string, description: string, inputSchema: Shape, handler: ToolHandler<Shape>): void;
 }

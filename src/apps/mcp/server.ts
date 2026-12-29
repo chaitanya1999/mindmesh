@@ -10,7 +10,7 @@ import { isMainModule } from "../../shared/process.ts";
 import { storeCapabilities } from "../../core/capabilities.ts";
 import { serverInstructions } from "./instructions.ts";
 import { registerResources } from "./resources.ts";
-import { scopeArguments, toolRegistrar } from "./toolSupport.ts";
+import { proposalAuthor, scopeArguments, toolRegistrar } from "./toolSupport.ts";
 import type { ToolContext } from "./toolSupport.ts";
 import { registerGraphTools } from "./tools/graphTools.ts";
 import { registerIngestTools } from "./tools/ingestTools.ts";
@@ -33,6 +33,7 @@ export function createMcpServer(services: MindMesh): McpServer {
 	// Tools for optional store features are registered only when the configured stores support them.
 	const capabilities = services.capabilities ?? storeCapabilities(graphStore, vectorStore);
 	const scopes = scopeArguments(hitlService.currentSchema());
+	const author = proposalAuthor(config.mcp?.userName);
 
 	const server = new McpServer(
 		{
@@ -45,11 +46,11 @@ export function createMcpServer(services: MindMesh): McpServer {
 				tools: {},
 				resources: {},
 			},
-			instructions: serverInstructions({ capabilities, scopes, search, allowReviewDecisions }),
+			instructions: serverInstructions({ capabilities, scopes, search, asksUserName: author.asksUser, allowReviewDecisions }),
 		},
 	);
 
-	const context: ToolContext = { services, search, capabilities, scopes, ...toolRegistrar(server) };
+	const context: ToolContext = { services, search, capabilities, scopes, author, ...toolRegistrar(server) };
 	registerGraphTools(context);
 	registerProposalTools(context);
 	registerIngestTools(context);
