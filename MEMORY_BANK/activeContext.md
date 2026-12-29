@@ -15,12 +15,16 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-MM-009 SQLite lite store (branch `feature/MM-009-sqlite-lite-store`), for a machine with Node alone: no `npm install`, no Neo4j, no Chroma. Decisions are in `roadmap.md`.
+None. Next: finish what is left in MM-009 SQLite lite store (see `roadmap.md`), then MM-030 Node mentions in agent chat.
 
-- Goal: MindMesh runs there after a `git pull`.
-- Plan: (1) `npm run build:dist`: both servers and the UI without `node_modules`. (2) `GraphStore` on SQLite in its own database file, BM25 and paths included, no Cypher. (3) Store tests against it, and a Neo4j backup restored into it. (4) Docs.
-- Done when: the built servers ingest, search, answer over MCP and approve proposals in a folder without `node_modules`, with only SQLite files.
-- Progress: step 1 done (2026-12-29). `scripts/buildDist.ts`, `test/dist.test.ts`. Two fixes on the way: PDF text is read without the native canvas package, and both servers switch to the repository root at startup (started from another folder, as an IDE does, they did not find the schema and stopped). `npm test` 339 pass, typecheck clean. `dist/` stays uncommitted until step 2 works.
+## Last Completed (2026-12-30, branch `feature/MM-009-sqlite-lite-store`, not merged or pushed)
+
+MM-009 SQLite lite store: MindMesh runs with Node alone, the graph in `data/graph/graph.db` and the proposals in `data/appdata/mindmesh.db`. Design and what is left are in `roadmap.md`; locations in codeMap (Providers, Proposal Storage).
+
+- Shared by both SQLite stores: `database.ts`, `wordIndex.ts`. Shared by both graph stores: `searchTexts.ts`, `test/helpers/graphStoreContract.ts`.
+- `GET /api/admin/overview` returns `graph` instead of `neo4j`; a backup names its source in `source.graphDatabase` (older files say `neo4jDatabase`; the UI reads both).
+- Checks: `npm test` 370 pass, typecheck clean, the UI bundles. Eleven deliberate breakages of the store are noticed by the tests. In a throwaway copy with only SQLite: `kg:test-db`, `test/mcpSmokeTest.ts`, and the admin pages in a real browser without page errors.
+- Not checked: `npm run test:neo4j` (Neo4j was not running). The Neo4j store changed only in where its indexed texts are built (`searchTexts.ts`).
 
 ## Last Completed (2026-12-28, branch `feature/MM-008-bm25`, merged into `master`)
 
@@ -160,10 +164,10 @@ Sigma renderer removed; NeoVis is the only graph renderer (owner decision 2026-1
 Identifying details removed from tracked files (owner decisions on the 2026-12-12 scan, items A1-A7 and B), plus project guidance from the schema. Behavior: README Graph Schema > Project guidance; locations: codeMap Schema and Ask; rule: core.md (tracked files never identify the organization, client, project or colleagues).
 
 - Prompts are project-neutral; the schema's optional `projectGuidance` (list of lines) fills `{{PROJECT_GUIDANCE}}` under a PROJECT heading in the extraction and answer prompts (`formatProjectGuidance()`, `buildAnswerSystemPrompt()`), read from the schema file per call.
-- Made-up field-service project everywhere else (example schema, README, comments, MCP descriptions, UI placeholders, CLI defaults, tests, memory bank, review): units roofing, electrical, plumbing, appliance, pest; module teams billing, dispatch, payments, warranty; booking_screen, permit_api, intake_screen, kiosk_screen, ledger_api, rules_api, atlas_api; people alice, bob. The names keep the alphabetical order of the old codes, because scope lists and several test expectations are sorted. Older entries below were rewritten with these names too.
-- Removed: the hub provider's commented-out sample of real project records, the real hub URL (now `https://your-hub-proxy.example.com`), workplace wording (employer tool, event and client names); the roadmap idea "Domain-neutral extraction prompt" is done.
-- Owner's local `schema/graphSchema.json` (gitignored): `projectGuidance` = the project line from the old prompts; backup before: `C:/Users/cnjv1/AppData/Local/Temp/claude/8932bff8dcf10202/e62ffda8-3381-43e3-a315-08c4100a2a02/scratchpad/graphSchema.before-projectGuidance.json`.
-- Checks: `npm test` 147 pass (new `test/projectGuidance.test.ts`, 5 tests; the scripted LLM now records answer requests); mutations (Ask ignoring the schema, empty guidance) fail 1-2 tests; parser test; bundle; real config renders PROJECT with the owner's project line and no placeholder left; scan of tracked files (except `TODO.md`) finds only false positives (pan/zoom, "chat workspace") and the platforms Salesforce / Agentforce, kept on purpose.
+- Made-up field-service project everywhere else (example schema, README, comments, MCP descriptions, UI placeholders, CLI defaults, tests, memory bank, review): units roofing, electrical, plumbing, appliance, pest; module teams billing, dispatch, payments, warranty; booking_screen, permit_api, intake_screen, kiosk_screen, ledger_api, rules_api, atlas_api; people alice, bob. Older entries below use these names too.
+- Removed: sample records and a URL that were not made up (now `https://your-hub-proxy.example.com`), and other identifying wording; the roadmap idea "Domain-neutral extraction prompt" is done.
+- Owner's local `schema/graphSchema.json` (gitignored): `projectGuidance` = the project line from the old prompts.
+- Checks: `npm test` 147 pass (new `test/projectGuidance.test.ts`, 5 tests; the scripted LLM now records answer requests); mutations (Ask ignoring the schema, empty guidance) fail 1-2 tests; parser test; bundle; real config renders PROJECT with the project line and no placeholder left; scan of tracked files (except `TODO.md`) finds only false positives (pan/zoom, "chat workspace").
 
 ## Last Completed (2026-12-06, `f933854`)
 
@@ -171,7 +175,7 @@ Node type name prefixes. Owner decisions: per-type `namePrefix` in the schema, s
 
 - Why: snake_case turns Apex `AccountHelper`, Aura `AccountHelper` and LWC `accountHelper` into one name, and Salesforce keeps API names unique only per metadata type.
 - Check only for nodes not in the graph (`resolveGraphPayload()`), so a prefix added later never blocks existing nodes; direct `/hitl` edits now resolve against the graph in `proposalIfSchemaInvalid()`. A blank form name is derived with the prefix (server and form placeholder). Both schema normalizers (server and editor) used to drop unknown type keys; they keep `namePrefix` now.
-- Owner's local `schema/graphSchema.json` (gitignored): prefixes apex_, aura_, lwc_, flow_, pb_, obj_ (`sf_custom_object` and `master_configuration`), cmdt_, cset_, label_; scope guidance technical line rewritten, field line added (same two lines in `graphSchema.example.json`). Backup before the change: `C:/Users/cnjv1/AppData/Local/Temp/claude/8932bff8dcf10202/e62ffda8-3381-43e3-a315-08c4100a2a02/scratchpad/graphSchema.before-prefix.json`.
+- Owner's local `schema/graphSchema.json` (gitignored): prefixes apex_, aura_, lwc_, flow_, pb_, obj_ (`sf_custom_object` and `master_configuration`), cmdt_, cset_, label_; scope guidance technical line rewritten, field line added (same two lines in `graphSchema.example.json`). Backup before the change: (outside the repository).
 - Checks: `npm test` 142 pass (new `test/namePrefix.test.ts`, 11 tests; `scopeOff.test.ts` assertion narrowed to the scope guidance line, since the new prompt rule also says "name prefix"); mutations (no violation, existing nodes checked, direct edits graph-blind, no derived prefix, editor dropping prefixes) each failed 1-3 tests; parser test; bundle; lint (only the old `cleanField`). jsdom UI check on an in-memory server, port 3100: 8/8 (prefix column for node types only, filled from the file; form placeholder `account_helper` -> `apex_account_helper` once the type is chosen; title hint; no script errors).
 - Live LLM check (2026-12-06, real stores, hitl mode): 9/9. Apex and Aura `ZztestLeadHelper` became `apex_zztest_lead_helper` / `aura_zztest_lead_helper` with the API name as label, the field `roofing_intake_mobile_number`, no `namePrefix` violation; proposal rejected, counts unchanged.
 
@@ -251,10 +255,9 @@ Earlier (2026-10-11, pushed): review bugs 1, 2, 5, 6, the Neo4j 5.23+ cleanup, t
 
 To-dos only; accepted limitations are in `docs/knownIssues.md`.
 
-- Git history (41 pushed commits) still holds the removed details; truly removing them needs a history rewrite and force push (owner decision). `TODO.md` (owner's) still has 4 matching lines.
 - Scope retrofit (owner): admin backup -> settle pending proposals -> wipe -> re-ingest per area with the scope pickers or MCP `scope`.
 - Click a HITL card in a real browser to see the camera move (jsdom cannot show it).
-- After pulling on the other machine, restart the MCP server in the agent's IDE so the agent sees the new tools; agent setups or saved prompts naming the old tools need the new names.
+- After pulling, restart the MCP server in the agent's IDE so the agent sees the new tools; agent setups or saved prompts naming the old tools need the new names.
 - The client-side parser `lib/hitlProposal.js` can now be replaced by the server's `records` (review finding F; roadmap: Split `App()`).
 - After the TypeScript merge: restart the web server and the MCP server (they run `.ts` files now); MCP clients start it with `npm run --silent --prefix <repo> kg:mcp`.
 - After the modularize merge: restart the web server and the MCP server so they load the moved files.

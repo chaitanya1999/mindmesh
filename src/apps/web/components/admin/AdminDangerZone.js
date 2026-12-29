@@ -8,8 +8,8 @@ import { downloadBackup } from "./AdminMaintenance.js";
 const WIPE_ACTIONS = [
 	{
 		target: "graph",
-		title: "Delete Neo4j data",
-		description: "Deletes every MindMesh node and relation (KnowledgeNode / RELATES_TO) and, to keep the stores in step, their vectors. Other data in the same database is not touched. Pending proposals stay.",
+		title: "Delete the graph",
+		description: "Deletes every MindMesh node and relation and, to keep the stores in step, their vectors. Other data in the same database is not touched. Pending proposals stay.",
 	},
 	{
 		target: "vectors",
@@ -24,7 +24,7 @@ const WIPE_ACTIONS = [
 	{
 		target: "all",
 		title: "Delete everything",
-		description: "Deletes the Neo4j data, the graph vectors, and all proposals. Download a backup first.",
+		description: "Deletes the graph, the graph vectors, and all proposals. Download a backup first.",
 	},
 ];
 
@@ -50,9 +50,11 @@ function describeBackup(backup) {
 	if (backup.version !== 2 || !backup.schema) {
 		return { error: `Backup version ${backup.version} has no schema and cannot be restored. Download a new backup.` };
 	}
+	// A backup from an older MindMesh names the database in `neo4jDatabase`.
+	const database = backup.source?.graphDatabase ?? backup.source?.neo4jDatabase;
 	return {
 		lines: [
-			`Exported ${backup.exportedAt || "(unknown time)"}${backup.source?.neo4jDatabase ? ` from database ${backup.source.neo4jDatabase}` : ""}.`,
+			`Exported ${backup.exportedAt || "(unknown time)"}${database ? ` from database ${database}` : ""}.`,
 			`${backup.graph?.nodes?.length ?? 0} nodes, ${backup.graph?.relations?.length ?? 0} relations, ${backup.proposals?.length ?? 0} pending proposals, ${backup.schema.nodeTypes?.length ?? 0} node types and ${backup.schema.relationshipTypes?.length ?? 0} relation types.`,
 		],
 		truncated: Boolean(backup.graph?.truncated),
@@ -138,9 +140,9 @@ export function AdminDangerZone({ request, capabilities, onMessage, onChanged })
 
 			{hasVectors && <section class="admin-card">
 				<h3>Reindex vectors</h3>
-				<p class="muted-copy">Empties the node and relation vectors and rebuilds them from Neo4j (like npm run kg:reindex-vectors). Proposals are not touched.</p>
+				<p class="muted-copy">Empties the node and relation vectors and rebuilds them from the graph (like npm run kg:reindex-vectors). Proposals are not touched.</p>
 				<div class="admin-toolbar">
-					<button type="button" class="primary" disabled={Boolean(busy)} onClick={() => window.confirm("Rebuild all graph vectors from Neo4j?") && run("reindex", async () => {
+					<button type="button" class="primary" disabled={Boolean(busy)} onClick={() => window.confirm("Rebuild all graph vectors from the graph?") && run("reindex", async () => {
 						const result = await request("POST", "/api/admin/reindex", {});
 						onMessage(`Reindexed ${result.nodes} nodes and ${result.relations} relations.`);
 					})}>

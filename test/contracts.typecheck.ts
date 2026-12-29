@@ -4,6 +4,7 @@
 import type { GraphStore, VectorStore } from "../src/core/contracts/stores.ts";
 import type { EmbeddingProvider, LlmProvider } from "../src/core/contracts/providers.ts";
 import type { Neo4jGraphStore } from "../src/adapters/neo4j/neo4jGraphStore.ts";
+import type { SqliteGraphStore } from "../src/adapters/sqlite/sqliteGraphStore.ts";
 import type { ChromaVectorStore } from "../src/adapters/chroma/chromaVectorStore.ts";
 import type { GeminiProvider } from "../src/adapters/llm/geminiProvider.ts";
 import type { OllamaProvider } from "../src/adapters/llm/ollamaProvider.ts";
@@ -16,7 +17,7 @@ import type { MemoryGraphStore } from "./helpers/memoryStores.ts";
 // A type error when Implementation does not fit Contract (a missing method or a mismatched signature).
 type Fits<Contract, Implementation extends Contract> = [Contract, Implementation];
 
-export type GraphStores = [Fits<GraphStore, Neo4jGraphStore>, Fits<GraphStore, MemoryGraphStore>];
+export type GraphStores = [Fits<GraphStore, Neo4jGraphStore>, Fits<GraphStore, SqliteGraphStore>, Fits<GraphStore, MemoryGraphStore>];
 export type VectorStores = [Fits<VectorStore, ChromaVectorStore>];
 export type LlmProviders = [
 	Fits<LlmProvider, GeminiProvider>,

@@ -35,11 +35,13 @@ How the code under `src/` is layered and which files import which. For what each
         │                                     │ calls methods on the injected instances
         ▼                                     ▼ (graphStore.getNode(), llm.generate(), …)
 ┌──────────────────────────── src/adapters  "how it talks out" ──────────────────────────────┐
-│  neo4j/       graph store         ──►  Neo4j        (source of truth)                      │
+│  graph/       picks the graph store (source of truth): Neo4j or SQLite                     │
+│  neo4j/       graph store         ──►  Neo4j                                               │
+│  sqlite/      graph store         ──►  SQLite file  (nodes and relations)                  │
+│               app data store      ──►  SQLite file  (HITL proposals)                       │
 │  chroma/      vector store        ──►  ChromaDB     (derived vectors: graph + proposals)   │
 │  embedding/   embedding provider  ──►  Gemini / OpenAI-compatible embedding endpoint       │
 │  llm/         LLM provider        ──►  Gemini / Ollama / OpenAI-compatible endpoint        │
-│  sqlite/      app data store      ──►  SQLite       (HITL proposals; later the lite store) │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
 
 src/shared  "small generic tools": toSnakeCase(), previewText(), searchWords(), writeFileAtomic(), isMainModule(),
@@ -63,12 +65,12 @@ Notes:
 - **Web UI and web backend are separate apps.** `src/apps/web` is the browser code (Preact, bundled into `app.bundle.js`); it talks to the backend only through `fetch` in `web/lib/api.js`. `src/apps/api/server.ts` is the Express server: it serves the `web/` folder as static files and the `/api/*` routes. `src/apps/api/word-extractor.d.ts` only declares types for that package (it ships none) and imports nothing.
 - **`dist/` is a build, not a layer.** `scripts/buildDist.ts` bundles the two servers and the browser app for a machine without npm packages; it imports only esbuild and `src/shared/process.ts`, and nothing in `src/` imports it.
 - **Composition root.** `src/bootstrap/createMindMesh.ts` is the one file that knows both core and the adapters. It calls each adapter's `providerFactory.ts` (async: a factory `import()`s only the configured provider, so the npm packages of other providers are never loaded), passes the resulting stores and providers into the service constructors, and returns the services. Tests pass in-memory stores through `overrides`, so the same services run without Neo4j or Chroma.
-- **Adapters depending on core is the intended direction**: they implement what core defines. They import `core/contracts/` (the store and provider interfaces, the record types, and the scope rules in `scope.ts` that Neo4j and Chroma build their filters from), and nothing else from core (`test/layers.test.ts`). The LLM providers only return text; core reads the extraction records out of it (`core/llm/llmRequests.ts`). `test/contracts.typecheck.ts` checks at compile time that every adapter fits its contract, signatures included.
+- **Adapters depending on core is the intended direction**: they implement what core defines. They import `core/contracts/` (the store and provider interfaces, the record types, the scope rules in `scope.ts` that every store builds its filters from, and the texts to index in `searchTexts.ts`), and nothing else from core (`test/layers.test.ts`). The LLM providers only return text; core reads the extraction records out of it (`core/llm/llmRequests.ts`). `test/contracts.typecheck.ts` checks at compile time that every adapter fits its contract, signatures included.
 - **Three CLI commands skip the services**: `testConnections.ts` and `testLlm.ts` call the adapter factories as connection checks. `clearChroma.ts` gets the Chroma store alone from the bootstrap (`createChromaMaintenanceStore()`, no embedding model, schema or graph store), so it works when other settings are broken; it deletes the configured collections and, with `--reset` / `--delete-databases`, calls Chroma-only methods outside the contracts (`test/writeGate.test.ts` lists it as an exception).
 
 ## File dependencies
 
-Arrows point from the importing file to the imported one. Dotted arrows are imports of `contracts/scope.ts` and `schema/graphSchema.ts`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19; updated 2026-12-24.
+Arrows point from the importing file to the imported one. Dotted arrows are imports of `contracts/scope.ts` and `schema/graphSchema.ts`, which most core files use. Thick arrows leave the process. Generated from the `import` statements on 2026-12-19; updated 2026-12-30.
 
 ```mermaid
 flowchart TB
@@ -163,6 +165,7 @@ flowchart TB
     end
     subgraph CONTRACTS["contracts/"]
       scope["scope.ts"]
+      searchTexts["searchTexts.ts"]
       contractTypes["records.ts, stores.ts, appData.ts,<br/>providers.ts (types only)"]
     end
     prompts["prompts/promptRegistry.ts"]
@@ -175,8 +178,10 @@ flowchart TB
   %% ---------- adapters ----------
   subgraph ADAPTERS["src/adapters — pluggable"]
     direction LR
+    subgraph GRA["graph/"]
+      graFactory["providerFactory.ts"]
+    end
     subgraph NEO["neo4j/"]
-      neoFactory["providerFactory.ts"]
       neoStore["neo4jGraphStore.ts"]
       neoRecords["neo4jRecords.ts"]
     end
@@ -187,7 +192,10 @@ flowchart TB
     end
     subgraph SQL["sqlite/"]
       sqlFactory["providerFactory.ts"]
+      sqlGraph["sqliteGraphStore.ts"]
       sqlStore["sqliteAppDataStore.ts"]
+      sqlDb["database.ts"]
+      sqlWords["wordIndex.ts"]
       sqlMig["migrations.ts"]
       sqlProps["proposals.ts"]
     end
@@ -218,7 +226,7 @@ flowchart TB
   %% ---------- external systems ----------
   neo4jDb[(Neo4j)]
   chromaDb[(ChromaDB)]
-  sqliteDb[(SQLite file)]
+  sqliteDb[(SQLite files)]
   geminiApi[[Gemini API]]
   ollamaApi[[Ollama]]
   httpApi[[OpenAI-compatible endpoint]]
@@ -293,7 +301,7 @@ flowchart TB
   cliReindex --> mindmesh
   cliReindex --> config
   cliTestConn --> config
-  cliTestConn --> neoFactory
+  cliTestConn --> graFactory
   cliTestConn --> chrFactory
   cliTestLlm --> config
   cliTestLlm --> cliRead
@@ -321,7 +329,7 @@ flowchart TB
   mindmesh -.-> scope
   mindmesh --> caps
   caps -.-> contractTypes
-  mindmesh --> neoFactory
+  mindmesh --> graFactory
   mindmesh --> chrFactory
   mindmesh --> sqlFactory
   mindmesh --> propStore
@@ -418,12 +426,15 @@ flowchart TB
   schema -.-> scope
 
   %% adapters
-  neoFactory -->|"import()"| neoStore
-  neoFactory --> sharedMods
+  graFactory -->|"import()"| neoStore
+  graFactory -->|"import()"| sqlGraph
+  graFactory --> sqlFactory
+  graFactory --> sharedMods
   neoStore -.->|domain helper| scope
   neoStore --> neoRecords
   neoRecords -.-> scope
   neoRecords --> sharedWords
+  neoRecords --> searchTexts
   neoStore ==> neo4jDb
   neoStore --> sharedHttp
   chrFactory -->|"import()"| chrStore
@@ -434,10 +445,20 @@ flowchart TB
   chrStore ==> chromaDb
   chrStore --> sharedText
   sqlFactory -->|"import()"| sqlStore
+  sqlStore --> sqlDb
   sqlStore --> sqlMig
   sqlStore --> sqlProps
-  sqlProps --> sharedWords
-  sqlStore ==> sqliteDb
+  sqlProps --> sqlDb
+  sqlProps --> sqlWords
+  sqlGraph --> sqlDb
+  sqlGraph --> sqlMig
+  sqlGraph --> sqlWords
+  sqlGraph --> searchTexts
+  sqlGraph --> sharedHttp
+  sqlGraph -.->|domain helper| scope
+  sqlWords --> sharedWords
+  sqlDb --> sqlMig
+  sqlDb ==> sqliteDb
   embFactory -->|"import()"| embGemini
   embFactory -->|"import()"| embHub
   embFactory --> sharedMods
@@ -460,6 +481,6 @@ Notes on the graph:
 - `apiServer --> preview` and `apiHitlRoutes --> preview` are a single helper import (`buildTriplets`); the API uses the HITL service itself through the services from `createMindMesh()`. `routeSupport.ts` imports only the `MindMesh` type from bootstrap (not drawn).
 - `graphReadService.ts` and `graphSchema.ts` imported `graphPayload.ts` only for `toSnakeCase()`; since it moved to `shared/text.ts`, the record parser is used only by ingestion, proposals and the LLM adapters.
 - `ingestion/recordSyntax.ts` (the pipe text) imports only the record types from `graphPayload.ts` (normalization), so normalization never depends on the text format. `graph/graphIdentity.ts` is the one place relation ids and node names are derived. `ingestion/propertyConstraints.ts` is used only by tests so far (README Constraint Validation).
-- `proposals/proposalStorage.ts` is the only core file that holds the app data store; `HitlService`, `IngestionService` and `HybridRagService` receive it from the composition root (type imports only). `sqlite/` uses Node's built-in `node:sqlite`, so its factory needs no optional package.
+- `proposals/proposalStorage.ts` is the only core file that holds the app data store; `HitlService`, `IngestionService` and `HybridRagService` receive it from the composition root (type imports only). `sqlite/` uses Node's built-in `node:sqlite`, so neither of its stores needs an optional package. `graph/providerFactory.ts` picks the graph store and takes `sqlitePath()` from `sqlite/providerFactory.ts`, so both files are found the same way and it can refuse one file for both.
 - `search/graphSearch.ts` holds the graph and vector stores for searching; Ask, ingestion and `GraphReadService` receive it from the composition root (type imports only). `shared/searchWords.ts` is shared because both sides use it: core splits the query, the Neo4j and SQLite adapters split what they index.
 - `ingestion/reviewSignals.ts` imports nothing from the project; `jobs/kgJobsService.ts` imports `llm/llmRequests.ts`, `prompts/promptRegistry.ts` (`buildJobSystemPrompt`), the schema and the scope helpers.

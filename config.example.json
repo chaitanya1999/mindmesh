@@ -39,6 +39,9 @@
 			"database": "neo4j",
 			"username": "neo4j",
 			"password": "password"
+		},
+		"sqlite": {
+			"path": "data/graph/graph.db"
 		}
 	},
 	"vector": {

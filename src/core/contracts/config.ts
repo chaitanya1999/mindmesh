@@ -136,7 +136,8 @@ export interface AppDataConfig {
 
 export interface MindMeshConfig {
 	llm: LlmConfig;
-	graph: { provider: string; neo4j?: Neo4jConfig };
+	// provider "neo4j" or "sqlite". The SQLite `path` is relative to the repository root, a file of its own.
+	graph: { provider: string; neo4j?: Neo4jConfig; sqlite?: { path?: string } };
 	vector: { provider: string; chroma?: ChromaConfig };
 	appData: AppDataConfig;
 	embedding: EmbeddingConfig;

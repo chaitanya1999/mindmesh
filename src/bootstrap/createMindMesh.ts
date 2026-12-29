@@ -3,7 +3,7 @@ import { GraphReadService } from "../core/graph/graphReadService.ts";
 import { GraphWriteService } from "../core/graph/graphWriteService.ts";
 import { GraphSearch } from "../core/search/graphSearch.ts";
 import { searchSettings } from "../core/search/searchSettings.ts";
-import { createGraphStore } from "../adapters/neo4j/providerFactory.ts";
+import { createGraphStore } from "../adapters/graph/providerFactory.ts";
 import { HitlService } from "../core/proposals/hitlService.ts";
 import { ProposalStorage } from "../core/proposals/proposalStorage.ts";
 import { IngestionService } from "../core/ingestion/ingestionService.ts";
@@ -51,7 +51,7 @@ export async function createMindMesh(config: MindMeshConfig, overrides: MindMesh
 	const llmProvider = overrides.llmProvider !== undefined
 		? overrides.llmProvider
 		: (withLlm ? await createLlmProvider(config, llmProviderName) : null);
-	const graphStore = overrides.graphStore ?? await createGraphStore(config);
+	const graphStore = overrides.graphStore ?? await createGraphStore(config, { baseDir: PROJECT_ROOT });
 	const vectorStore = overrides.vectorStore ?? await createVectorStore(config);
 	const graphWriteService = new GraphWriteService({ graphStore, vectorStore });
 	const appDataStore = overrides.appDataStore ?? await createAppDataStore(config, { baseDir: PROJECT_ROOT });

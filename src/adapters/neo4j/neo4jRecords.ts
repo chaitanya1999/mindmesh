@@ -3,6 +3,8 @@ import type { Node, QueryResult, Relationship } from "neo4j-driver";
 import type { GraphNode, GraphRelation } from "../../core/contracts/records.ts";
 import { parseScope, scopeByDimension } from "../../core/contracts/scope.ts";
 import type { ScopeInput } from "../../core/contracts/scope.ts";
+import { nodeSearchTexts, relationSearchTexts } from "../../core/contracts/searchTexts.ts";
+import type { SearchTexts } from "../../core/contracts/searchTexts.ts";
 import { searchTokens } from "../../shared/searchWords.ts";
 
 // Neo4j values -> MindMesh records and plain JSON, and the scope rules written as Cypher. Used by Neo4jGraphStore.
@@ -14,18 +16,16 @@ export interface SearchProperties {
 	searchText: string;
 }
 
-function searchProperties(names: unknown[], text: unknown[]): SearchProperties {
-	return { searchNames: searchTokens(names.join(" ")).join(" "), searchText: searchTokens(text.join(" ")).join(" ") };
+function searchProperties({ names, text }: SearchTexts): SearchProperties {
+	return { searchNames: searchTokens(names).join(" "), searchText: searchTokens(text).join(" ") };
 }
 
 export function nodeSearchProperties(node: Pick<GraphNode, "name" | "label" | "description">): SearchProperties {
-	return searchProperties([node.name, node.label], [node.description]);
+	return searchProperties(nodeSearchTexts(node));
 }
 
-// The endpoints by name: an id is "node:<name>" and never changes.
 export function relationSearchProperties(relation: Pick<GraphRelation, "sourceId" | "relation" | "targetId" | "information" | "description">): SearchProperties {
-	const name = (nodeId: string): string => String(nodeId ?? "").replace(/^node:/, "");
-	return searchProperties([name(relation.sourceId), relation.relation, name(relation.targetId)], [relation.information, relation.description]);
+	return searchProperties(relationSearchTexts(relation));
 }
 
 function recordProperties(properties: Record<string, unknown>): Record<string, unknown> {

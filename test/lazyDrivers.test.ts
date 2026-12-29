@@ -48,7 +48,7 @@ async function check(name, run) {
 }
 const { createLlmProvider } = await import(${JSON.stringify(url("src/adapters/llm/providerFactory.ts"))});
 const { createEmbeddingProvider } = await import(${JSON.stringify(url("src/adapters/embedding/providerFactory.ts"))});
-const { createGraphStore } = await import(${JSON.stringify(url("src/adapters/neo4j/providerFactory.ts"))});
+const { createGraphStore } = await import(${JSON.stringify(url("src/adapters/graph/providerFactory.ts"))});
 const { createVectorStore } = await import(${JSON.stringify(url("src/adapters/chroma/providerFactory.ts"))});
 await check("web server module", () => import(${JSON.stringify(url("src/apps/api/server.ts"))}));
 await check("MCP server module", () => import(${JSON.stringify(url("src/apps/mcp/server.ts"))}));
@@ -57,7 +57,8 @@ for (const name of ["ollama", "hub", "custom", "gemini"]) {
 }
 await check("embedding hub", () => createEmbeddingProvider(config));
 await check("embedding gemini", () => createEmbeddingProvider({ ...config, embedding: { provider: "gemini", gemini: { apiKey: "k" } } }));
-await check("graph neo4j", () => createGraphStore(config));
+await check("graph neo4j", () => createGraphStore(config, { baseDir: "." }));
+await check("graph sqlite", async () => (await createGraphStore({ ...config, graph: { provider: "sqlite", sqlite: { path: ":memory:" } } }, { baseDir: "." })).close());
 await check("vector chroma", () => createVectorStore(config));
 process.stdout.write(JSON.stringify(results));
 `;
@@ -68,7 +69,7 @@ describe("optional driver packages", () => {
 		assert.equal(child.status, 0, child.stderr);
 		const results = JSON.parse(child.stdout);
 
-		for (const name of ["web server module", "MCP server module", "llm ollama", "llm hub", "llm custom", "embedding hub"]) {
+		for (const name of ["web server module", "MCP server module", "llm ollama", "llm hub", "llm custom", "embedding hub", "graph sqlite"]) {
 			assert.deepEqual(results[name], { ok: true }, `${name} must load without the optional packages`);
 		}
 		const missing = {

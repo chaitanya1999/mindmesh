@@ -50,7 +50,7 @@ export function AdminMaintenance({ request, capabilities, onMessage, onChanged }
 		<div class="admin-stack">
 			{capabilities?.vectorSearch !== false && <section class="admin-card">
 				<h3>Consistency check</h3>
-				<p class="muted-copy">Compares the ids in Neo4j with the vector index: records without a vector cannot be found by meaning, and vectors without a record point at deleted data.</p>
+				<p class="muted-copy">Compares the ids in the graph with the vector index: records without a vector cannot be found by meaning, and vectors without a record point at deleted data.</p>
 				<div class="admin-toolbar">
 					<button type="button" onClick={() => run("check", async () => setReport(await request("GET", "/api/admin/consistency")))} disabled={Boolean(busy)}>
 						{busy === "check" ? "Checking..." : "Run check"}
@@ -59,7 +59,7 @@ export function AdminMaintenance({ request, capabilities, onMessage, onChanged }
 				{report && (
 					<>
 						<p class={report.inSync ? "admin-ok" : "admin-warning"}>
-							{report.inSync ? "In sync." : "Out of sync."} Neo4j {report.counts.graphNodes} nodes / {report.counts.graphRelations} relations; vectors {report.counts.nodeVectors} / {report.counts.relationVectors}.
+							{report.inSync ? "In sync." : "Out of sync."} Graph {report.counts.graphNodes} nodes / {report.counts.graphRelations} relations; vectors {report.counts.nodeVectors} / {report.counts.relationVectors}.
 						</p>
 						<div class="admin-checks">
 							<IdSummary label="nodes without a vector" summary={report.nodesWithoutVector} />
@@ -69,7 +69,7 @@ export function AdminMaintenance({ request, capabilities, onMessage, onChanged }
 						</div>
 						{!report.inSync && (
 							<>
-								<p class="muted-copy">Repair indexes the missing records from Neo4j and deletes the orphan vectors. Graph data is not changed.</p>
+								<p class="muted-copy">Repair indexes the missing records from the graph and deletes the orphan vectors. Graph data is not changed.</p>
 								<div class="admin-toolbar">
 									<button type="button" class="primary" disabled={Boolean(busy)} onClick={() => run("repair", async () => {
 										const result = await request("POST", "/api/admin/consistency/repair", {});

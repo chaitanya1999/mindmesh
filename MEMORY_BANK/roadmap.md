@@ -16,9 +16,9 @@ Status legend: **In progress** (started; see `activeContext.md`), **Next** (resu
 
 ## Background (from the October v2 planning)
 
-- **Primary use (P1): the owner's own impact analysis.** When a user story is groomed, the owner refreshes knowledge of the impacted area and asks a coding agent (for example Agentforce in VS Code, through MCP) for impact analysis using the graph, to catch indirect functional and technical dependencies they may have forgotten. **P2: the team**, blocked by hosting (no shared server is available yet). The owner may later cover several business-unit projects.
+- **Primary use (P1): one person's impact analysis.** Before a change to a project, a person asks a coding agent (through MCP) what the change touches, using the graph, to catch indirect functional and technical dependencies they may have forgotten. **P2: a team on one shared graph**, which needs a hosted server.
 - **Why v1 went unused (diagnosis):** HITL friction (every fact gated, review on a separate page in small cards); precision (colloquial prose gives "commonly true, technically wrong" edges); fear of wipe-and-reingest on schema changes; source starvation (documentation lives in a separate note-taking tool); vectors used only as an entry point; the owner did not understand the code. Since then the code was refactored, tested, documented and is owner-reviewed, so the planned Angular v2 rewrite is replaced by incremental work on v1 unless the owner reopens it (see UI revamp).
-- **Usage split:** MCP is the main path (the agent does the LLM work; a server LLM key is hard to get in the owner's main environment). The UI is for seeing and deciding: graph, review, schema, maintenance.
+- **Usage split:** MCP is the main path (the agent does the LLM work, so no server LLM key is needed). The UI is for seeing and deciding: graph, review, schema, maintenance.
 - **Two knowledge layers:** a technical layer (Apex, Aura, LWC, flows, objects, fields and their references) that should be parsed from Salesforce metadata, exact and shared across units; a functional layer (rules, journeys, rationale, defects, unit-specific behavior) extracted from prose with HITL. Functional nodes are unit-specific; technical nodes are shared because there is one artefact. One graph. Vector similarity never creates edges.
 - **Positioning (owner, 2026-12-11):** MindMesh is a hybrid GraphRAG product, not a vector RAG one; plenty of vector RAG tools exist. Vectors and full-text search find the entry points; the curated graph carries the knowledge. Retrieval work improves how entry points are found, not how much prose is retrieved.
 - **Similar tools (checked 2026-12-26, owner asked).** Graph building that grows piece by piece is becoming common; human approval before writing is not. None of these was found to have a review step before writes:
@@ -32,7 +32,7 @@ Status legend: **In progress** (started; see `activeContext.md`), **Next** (resu
 
   So MindMesh's distinction is the combination in `core.md` Purpose. MCP alone is not a distinction (all of the above except GraphRAG and AGENTiGraph have one); needing no server LLM key is. Endpoint rules, relation limits, fact versioning and merge/unmerge exist elsewhere: MindMesh builds them too, and their items name the tools to learn from first.
 - **People use the graph too (owner, 2026-12-26).** Not only agents: opening the graph, searching a node and seeing its connections brings back a fact not revisited for a long time. The UI items (MM-028 Graph exploration, MM-014 UI revamp) serve this.
-- **Three deployment scales (owner, 2026-12-11). Individual (one machine, or a locked-down machine where npm packages, database servers and embedding models may be unavailable), team (about 10 people on a shared server), global (a hosted product; distant). One engine for all three; only the store providers and their capabilities differ. Long-term vision: an evolving knowledge-management engine, open-source utility or platform (see Spaces).
+- **Three deployment scales (owner, 2026-12-11). Individual (one machine, or a locked-down machine where npm packages, database servers and embedding models may be unavailable), team (a shared server), global (a hosted product; distant). One engine for all three; only the store providers and their capabilities differ. Long-term vision: an evolving knowledge-management engine, open-source utility or platform (see Spaces).
 
 ## Order (agreed 2026-12-12)
 
@@ -52,7 +52,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 5. MM-004 App data store (SQLite), starting with proposals: first version done (proposals in SQLite); the follow-ups listed in the item remain.
 6. ~~MM-031 MCP tools for graph jobs~~: done. The usage test of the web UI and MCP that followed is done too (owner, 2026-12-27).
 7. MM-008 Full-text (BM25) search in hybrid retrieval (other names through descriptions, not an aliases field): done.
-8. MM-009 SQLite lite store: in progress; the build without `node_modules` is done, the SQLite graph store is next.
+8. MM-009 SQLite lite store: built; what is left is in the item.
 9. MM-030 Node mentions in agent chat.
 10. MM-021 Relation endpoint rules.
 
@@ -60,7 +60,7 @@ Why this order (owner, 2026-12-26): the machines MindMesh is meant to run on may
 
 **Phase 3: by need**: MM-035 Long texts beyond the embedding token limit, MM-036 Search relations in Ask and ingest, MM-034 Agentic Ask on the server, MM-032 Question-guided graph expansion, MM-011 Lower HITL friction, MM-028 Graph exploration in the UI, MM-029 Source connectors, MM-022 Node merge and split, MM-025 Maintenance jobs revamp, MM-024 Ranking the expanded neighbourhood, MM-012 Agent skills, MM-013 Sources as truth, MM-023 Fact versioning, MM-014 UI revamp (with MM-015 Frontend TypeScript), MM-016 Users and roles. **Later, low priority**: MM-017 Config revamp (the current config works; includes renaming the `hub` provider to OpenAI-compatible). **Deferred**: MM-018 Edge ordering, MM-019 Spaces, MM-020 Node aliases.
 
-**Alongside, any time:** MM-027 Locked-down machine readiness: before MindMesh runs on such a machine. MM-026 Evaluation set for search and extraction: before tuning MM-008 Full-text search. MM-010 Validate on one real groomed story. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-033 Browser-driven UI testing: before MM-003 Split `App()` into hooks and pages and MM-014 UI revamp, so their regressions show. MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
+**Alongside, any time:** MM-027 Locked-down machine readiness: before MindMesh runs on such a machine. MM-026 Evaluation set for search and extraction: before tuning MM-008 Full-text search. MM-010 Validate on one real change. It uses the current MCP tools, so it does not wait for the refactor, and its result says which Phase 3 items matter. MM-005 Store contract tests and test revamp: independent of the Phase 2 items (the app data store writes its own tests). MM-033 Browser-driven UI testing: before MM-003 Split `App()` into hooks and pages and MM-014 UI revamp, so their regressions show. MM-006 Concurrency review: before several reviewers or agents work at once (Users and roles), and its proposal part with provenance. MM-007 Logging revamp: any time; best before the next large service change, since it touches every service signature that carries a logger.
 
 ---
 
@@ -186,11 +186,11 @@ pages/
 
 ---
 
-## MM-005 Store contract tests and test revamp: **Planned**
+## MM-005 Store contract tests and test revamp: **In progress** (the graph store rules are built, 2026-12-30)
 
-**Why.** `npm test` (269 tests on 2026-12-24) runs the whole app on an in-memory graph store, and nothing checks that it behaves like Neo4j; if the two drift apart, the tests pass while the real app is wrong. The Neo4j store itself (`neo4jGraphStore.ts`, `neo4jRecords.ts`, about 1,070 lines) is never loaded by `npm test`; only the live checks (`kg:test-db`, `node test/mcpSmokeTest.ts`) touch it. Coverage on 2026-12-22 (`npm run test:coverage`): 87.8% of lines in the files the tests load, about 75% of the backend.
+**Built with MM-009 SQLite lite store (2026-12-30).** One set of rules, `test/helpers/graphStoreContract.ts`, runs on SQLite in `npm test` and on the configured Neo4j with `npm run test:neo4j` (only `zztest_` records, deleted after each test, counts compared at the end). The hand-written in-memory graph store is gone: the app's tests now run on the real SQLite store in memory, so no fake can drift from the real one. Mocking the Neo4j driver was rejected: a fake session accepts any Cypher, so it would not catch a broken query.
 
-**Direction.** Contract tests: one set of tests written once against a store contract and run against every implementation of it (`graphStoreContract(name, createStore)`), calling store methods directly: deleting a node deletes its relations, a scope filter matches a node that does not state the dimension, exact matches first in `searchNodes`, a payload apply replaces only the stated scope dimensions, ids stay unique, and so on (roughly 30-50 tests). Runs in `npm test` against the in-memory store (proving the fake the other tests rely on), and as an opt-in command (`npm run test:neo4j`) against a throwaway Neo4j, for example a Docker container, never the owner's data; skipped when no Neo4j is running. Later stores (the SQLite graph store of SQLite lite store) run the same tests. Not a copy of the existing tests: those test MindMesh's logic and stay on the in-memory store. Mocking the Neo4j driver was considered and rejected: a fake session accepts any Cypher, so it would not catch a broken query.
+**Left.** The Neo4j store itself (`neo4jGraphStore.ts`, `neo4jRecords.ts`) is still not loaded by `npm test`, only by `test:neo4j` and the live checks. A rule set for the vector store and the app data store, once either has a second implementation.
 
 **Also.** Unit tests for `neo4jRecords.ts` (pure functions, driver value types, no connection); optional CI (GitHub Actions running `npm test` and `npm run typecheck`; the repo has none).
 
@@ -200,9 +200,9 @@ pages/
 - Graph read routes (`src/apps/api/graphRoutes.ts`, 73%): `GET /api/graph`, `/api/nodes/search`, `/api/nodes/:id/neighborhood`, `/api/nodes/:id/relations`.
 - HITL preview (`src/core/proposals/proposalPreview.ts`, 79%): the overlay when a proposal's relation points at a node that exists only in that proposal (`ensurePendingEndpointNode()`).
 - LLM and embedding providers (31-61%): hub embeddings, the custom HTTP relay, parts of hub chat and Ollama; needs a fake HTTP server (a local `node:http` listener in the test).
-- Not loaded by `npm test` at all: the Neo4j store (the contract tests above) and the CLIs (thin wrappers; a test per CLI only if one grows logic).
+- Not loaded by `npm test` at all: the Neo4j store (`npm run test:neo4j` covers it) and the CLIs (thin wrappers; a test per CLI only if one grows logic).
 
-**Open.** Whether Docker is available on the owner's machine.
+**Open.** Whether `test:neo4j` should also start a throwaway Neo4j itself (for example in Docker).
 
 ---
 
@@ -266,7 +266,7 @@ pages/
 - Retrieval cases: a question and the nodes it should find as entry points (and, for Ask, the facts the answer must contain). The report gives, per case and in total, how many expected nodes were found in the top N.
 - Extraction cases: a sample text and the records it should produce (node names and types, relations). The report gives what was found, missed and extra.
 - One command (for example `npm run kg:eval`), run against the configured stores and LLM on a throwaway graph built from fixture data, never the owner's graph. Results saved with the date and the config used, so two runs can be compared. Not part of `npm test` (it needs the LLM and costs calls).
-- Cases use the made-up field-service project in tracked files; real cases from the owner's work stay local and gitignored (core.md: tracked files never identify the owner's project). MM-010 Validate on a real story can supply the first real ones.
+- Cases use the made-up field-service project in tracked files; real cases stay local and gitignored (core.md: tracked files never identify a real project). MM-010 Validate on one real change can supply the first real ones.
 
 **Open.** How many cases are enough to trust a difference; whether extraction cases compare exact names or allow near matches; how the LLM judges answer facts, if at all.
 
@@ -274,7 +274,7 @@ pages/
 
 ## MM-027 Locked-down machine readiness: **Planned** (owner, 2026-12-26)
 
-**Goal.** MindMesh starts safely and is easy to diagnose on a locked-down machine where it is installed and run but not developed, before a real environment exposes surprises.
+**Goal.** MindMesh starts safely and is easy to diagnose on a locked-down machine where it is installed and run but not developed.
 
 **Direction proposed.**
 
@@ -407,25 +407,27 @@ The first hit of each search is always kept; RRF fills the other places. Plain R
 
 ---
 
-## MM-009 SQLite lite store: **In progress** (step 1, the build, done 2026-12-29)
+## MM-009 SQLite lite store: **In progress** (built 2026-12-30, branch `feature/MM-009-sqlite-lite-store`)
 
-**Goal.** Run MindMesh with no database server, no npm database driver and no embedding model: the individual scale and locked-down machines (owner, 2026-12-11).
+**Goal.** Run MindMesh with Node alone: no database server, no npm packages on the machine and no embedding model (owner, 2026-12-11). It is the individual scale, and the way to run on a machine that allows nothing else.
 
-**Owner's note (2026-12-23).** What was meant: a small home-made graph database, nodes and relations in plain SQLite tables with no Cypher, implementing `GraphStore`, for an environment with neither a graph database nor a vector database. The design is still open and will be worked out when this item starts.
+**Design (owner, 2026-12-23 to 2026-12-30).**
 
-**Owner's notes (2026-12-25).** Designed with Spaces in mind: a `space` column in every table, or one file per space (decide when the item starts). A ready-made embedded graph database from npm would also do, but none is known to be well maintained (Kùzu, the best candidate, was archived in 2025 as far as known; check again when the item starts), and most ship compiled code that locked-down machines may block. That is why the direction uses the built-in `node:sqlite`.
+- A small home-made graph database: nodes and relations in plain SQLite tables, implementing `GraphStore`, through Node's built-in `node:sqlite`. Ready-made embedded graph databases from npm ship compiled code, which such a machine may block.
+- The graph has its own database file, separate from the app data store. It can be deleted or replaced without any risk to the proposals, which cannot be rebuilt, and each file counts its own schema version.
+- No Cypher, so no `query_cypher` and no Cypher console; a read-only SQL tool may come later. Walks and paths read the relations level by level in code, not with recursive SQL: the same algorithm as the Neo4j store, and it stops at the node limit.
+- Search is BM25 through FTS5, on the same split words as Neo4j. Over MCP the agent supplies the meaning when there are no vectors: it rephrases and searches again. The `Also called:` names in descriptions help (MM-020 Node aliases).
+- Both graph stores must behave the same, so one set of tests runs on both (MM-005 Store contract tests and test revamp).
+- One file per project for now; see MM-019 Spaces.
 
-**Decided (owner, 2026-12-29).** The target is a machine with Node 24 alone: no `npm install`, no Neo4j and no Chroma, so this item and the bundle are both required. The graph gets its own SQLite database file, separate from the app data store (`data/appdata/mindmesh.db`): the graph can then be deleted or replaced without any risk to the proposals, which cannot be rebuilt.
+**Built.** `npm run build:dist` (both servers and the UI without `node_modules`), `SqliteGraphStore`, the setting `graph.provider: "sqlite"`, admin texts without a database name. README: Graph Storage, Run without npm install. Tested in `npm test` in a folder without npm packages and with only SQLite files: an agent submits over MCP, a person approves in the web UI, the agent finds it over MCP; a backup taken from Neo4j restores into SQLite.
 
-**Direction.** One SQLite database file for the graph through `node:sqlite`: nodes and relations tables (graph store; graph walks and paths through recursive CTEs, checked on v24.18.1), FTS5 for search (BM25, no embeddings). Capabilities: no `cypher` (so no `query_cypher` and no Cypher console in the admin panel; a read-only SQL tool may come later); `paths` is supported. The vector store is switched off (`search.vector: false`). Chosen over JSON files with an in-memory cache: SQLite gives atomic writes and indexes without writing cache-sync and crash-safety code.
+**Left.**
 
-**Deployment (built 2026-12-29).** `npm run build:dist` writes `dist/`: both servers and the UI without `node_modules`. It is committed and pushed, and the other machine only pulls and runs it (owner, 2026-12-29). README: Run without npm install.
+1. Run `npm run test:neo4j` once with Neo4j running. The rules have only run on SQLite so far.
+2. Commit `dist/` when another machine should get it (it is about 1.8 MB per committed build).
 
-**Without embeddings, and with them (owner, 2026-12-26).** With no embedding model, the vector store is switched off (`search.vector: false`, built with MM-008 Full-text search) and search is FTS5 alone, as designed in MM-008 Full-text search; over MCP the agent supplies the meaning (it rephrases and searches again), and the `Also called:` names in descriptions help (MM-020 Node aliases). If an approved embedding endpoint is reachable, vectors can live in a SQLite table and be compared in plain JavaScript (fast enough for a few thousand nodes; no SQLite extension, since compiled extensions may be blocked). That is a `SearchStore` of its own, never the app data store (core.md).
-
-**Tests for moving between stores (owner, 2026-12-26).** Backup and restore already go through the store contract (`getGraphSnapshot`, `restoreGraph`), so a backup from one store should restore into another. Test it: in `npm test`, back up from the in-memory store and restore into the SQLite store (and the reverse), comparing nodes, relations and every property, timestamps included; as a live check, a backup from the owner's Neo4j restored into a SQLite store. Cover a restore with no embeddings (the full-text index takes the index calls; the proposal index is optional) and the 10,000-node backup limit (`BACKUP_NODE_LIMIT`, the file says when it was truncated). This is also how an existing graph moves to a machine without Neo4j.
-
-**Steps.** (1) Done: the build. `dist/` is first committed when the SQLite graph works, because a build before that is outdated at once. (2) Implement `GraphStore` on SQLite against the contract, BM25 searches included, run the store contract tests (Store contract tests and test revamp) and the existing test suite against it, the bundle script, a README section per deployment scale. Admin backup and restore work unchanged (they go through the contracts).
+**Later, if needed.** Vectors in a SQLite table, compared in plain JavaScript, when an embedding endpoint is reachable but Chroma is not (fast enough for a few thousand nodes). That is a `SearchStore` of its own, never the app data store (core.md).
 
 ---
 
@@ -441,13 +443,13 @@ The first hit of each search is always kept; RRF fills the other places. Plain R
 
 ---
 
-## MM-010 Validate on one real groomed story: **Idea**
+## MM-010 Validate on one real change: **Idea**
 
-**Goal.** Prove the knowledge graph catches indirect dependencies the owner would miss, before investing in the larger product items.
+**Goal.** Prove the knowledge graph catches indirect dependencies a person would miss, before investing in the larger product items.
 
 **Plan from the v2 discussion.**
 
-1. Pull Salesforce metadata for only the area one story touches (components, classes, flows, fields, page assignments) and build that technical slice deterministically with a small parser. Node names follow the schema's name prefixes (`withNamePrefix()`: `apex_account_helper`, label = the exact API name), and the parser's output goes through the normal proposal path (or `auto` mode), never straight to the store.
+1. Pull Salesforce metadata for only the area one change touches (components, classes, flows, fields, page assignments) and build that technical slice deterministically with a small parser. Node names follow the schema's name prefixes (`withNamePrefix()`: `apex_account_helper`, label = the exact API name), and the parser's output goes through the normal proposal path (or `auto` mode), never straight to the store.
 2. Add the functional knowledge for that area through ingest + HITL (MCP agent, nodes first).
 3. Run the agent's impact analysis with and without the knowledge graph and compare what each catches. If the graph catches at least one missed indirect dependency, continue with the product items; if not, rethink before building more.
 
@@ -620,7 +622,7 @@ Stored texts have the same limit (long descriptions, proposals with a long input
 
 **Direction proposed.** Personalized PageRank started from the entry nodes, computed in MindMesh over the neighbourhood that was already fetched (it is small). No Neo4j Graph Data Science plugin, which locked-down machines may not allow; computing it in MindMesh also works with MM-009 SQLite lite store. The top N nodes go to the prompt.
 
-**Open.** Needs a small set of real questions with expected answers first, to tell whether answers get better (MM-010 Validate on a real story can provide them); weights per relation type.
+**Open.** Needs a small set of real questions with expected answers first, to tell whether answers get better (MM-010 Validate on one real change can provide them); weights per relation type.
 
 ---
 
@@ -628,7 +630,7 @@ Stored texts have the same limit (long descriptions, proposals with a long input
 
 **Goal.** Keep the MCP tools thin and put workflows into agent skills / prompt templates that call them: `seed-entities` (nodes only), `seed-relations` (relations between existing nodes), `impact-analysis` (dependency walk for a story), `rework-feedback` (pick up sent-back proposals, regenerate, resubmit), `ask`. Skills are cheap to change while the owner learns what they need. A skill only suggests; enforcement stays in the tools (seeding modes, see App data store). Lives in `skills/` (see Folder restructure).
 
-**Open question.** Which agent hosts them (Agentforce, Claude Code, others) and in what format each one loads skills.
+**Open question.** Which agent hosts them (Claude Code, others) and in what format each one loads skills.
 
 ---
 
@@ -746,16 +748,18 @@ Deferred by the owner on 2026-12-11: a distant vision with many prerequisites (t
 
 **Open: schema and prompts per space.** The schema could move into the app data store (change history, one per space). Prompts are tracked in git and part of the contract (changed together with the README), so the proposal is that the prompt files stay the default and the app data store holds only per-space overrides. Not decided.
 
-**Until then.** Nothing carries a space id; the stores stay behind the contracts so a space dimension can be added later. The migration that adds it later is accepted.
+**Until then.** Nothing carries a space id; the stores stay behind the contracts so a space dimension can be added later. The migration that adds it later is accepted. Two separate projects run today as two copies of the repository, each with its own `config.json`, schema and `data/` folder.
+
+**SQLite (owner, 2026-12-30).** One file per space is the likely direction, because a graph file is already complete on its own; a `space` column in every table was not built. Too early to decide.
 
 ---
 
 ## Open Risks
 
-- **How Agentforce reaches the knowledge graph.** Agentforce for Developers in VS Code can use a local MCP server; an org-side Agentforce agent would need a hosted endpoint, which makes hosting a priority.
-- **Hosting for the team (P2).** No shared server is available yet, and getting one may be slow. The backend is already headless (HTTP API + MCP), so hosting is a deployment task plus Users and roles.
-- **Locked-down machines.** npm packages, database servers and embedding models may be unavailable; MM-009 SQLite lite store and the single-file bundle answer this, if the machine has a recent Node; MM-027 Locked-down machine readiness checks a new machine.
-- **Note-tool ingestion** (a channel of MM-029 Source connectors). Organisation-managed accounts often block consent for third-party API apps; the fallback is periodic export (PDF/Word) plus diff, handed to the MCP agent.
+- **Agents that run in the cloud.** A coding agent in an IDE can use a local MCP server; an agent that runs in the cloud needs a hosted endpoint, which makes hosting a priority.
+- **Hosting for a team (P2).** It needs a shared server. The backend is already headless (HTTP API + MCP), so hosting is a deployment task plus Users and roles.
+- **Locked-down machines.** npm packages, database servers and embedding models may be unavailable; MM-009 SQLite lite store and the build without `node_modules` answer this, if the machine has a recent Node; MM-027 Locked-down machine readiness checks a new machine.
+- **Note-tool ingestion** (a channel of MM-029 Source connectors). Managed accounts often block consent for third-party API apps; the fallback is periodic export (PDF/Word) plus diff, handed to the MCP agent.
 
 ---
 
@@ -782,6 +786,13 @@ Visionary ideas, kept so the thinking is not lost. Nothing here is planned: an e
 
   One field per kind of search, not a list of combinations, so a new store adds one allowed value instead of multiplying the cases. Each store declares `vectorSearch` and `fullTextSearch`; a setting the store does not support stops startup with a clear error. A field can be `"none"`, but not both of a pair. RRF stays in core and is not part of the setting. The `vector` field also decides where embeddings are written, so saving, Reindex and Repair must follow it. Needed only when a second store can do the same search: a vector database with BM25 built in, or the next entry.
 - **Vectors inside the graph database** (owner, 2026-12-27). Neo4j has its own vector index, so it could hold the graph, the text index and the vectors, and Chroma would not be needed. Open: proposal embeddings would have no home, because embeddings never go into the app data store and unapproved facts never go into the graph (core.md); proposals would be searched by BM25 only.
+- **Salesforce as a shared store for a team** (owner, 2026-12-29). Nodes and relations as custom objects in a Salesforce org, so a team that already uses one shares a graph without a new server; the REST API needs no npm package.
+  - **Search caveat: SOSL is not our BM25.** Core needs a search by words from every graph store. Salesforce's own is SOSL, and it differs: Salesforce decides the order by its own relevance, so `search.nameWeight` has no effect (the merge with a vector search still works, because RRF uses only the position in the list). A search text above 4,000 characters loses its `OR`s and one above 10,000 characters finds nothing ([SOSL limits](https://developer.salesforce.com/docs/atlas.en-us.soql_sosl.meta/soql_sosl/sforce_api_calls_sosl_limits.htm), checked 2026-12-29), so a long ingest text becomes several searches, merged by position because there are no scores to add up (as far as known). To check: how SOSL splits `apex_account_helper` and `AccountHelper`; extra fields with the split words, as in Neo4j, would solve it.
+  - Alternative: keep Salesforce as the shared copy and search in a local SQLite word index filled from it. Then BM25 and all its settings work as today, at the price of keeping that copy fresh.
+  - Sharing only the graph is not enough: proposals (the app data store) and the schema file are on each person's machine too, so nobody could review another person's proposals, and types would drift apart.
+  - Also open: permission to create custom objects; an org that keeps its data (a sandbox refresh deletes it); storage and daily API limits; all-or-nothing writes for a whole proposal; who may approve (MM-016 Users and roles).
+  - Until then, a one-way copy works: admin Backup on one machine, Restore on another (graph, schema and proposals; it replaces what is there).
+- **Another SQL database as a store** (owner, 2026-12-29: dropped for now). On one machine SQLite already does the job. It is worth it only for a database server that a whole team can reach; it would then start from the SQLite graph store, with that database's own full-text search instead of FTS5.
 - **WebMCP: the MCP tools inside the web page** (owner, 2026-12-27). The web UI registers MindMesh's tools with the browser, so an AI connected to the browser works with the open page as a coding agent works with the MCP server today: the agent reasons, MindMesh returns context and prompts, and what it submits becomes a proposal. No server LLM key and no MCP server to set up on each machine, so it fits a hosted MindMesh (P2) and machines where people may use a browser agent but not configure a local MCP server. The user sees the result in the graph beside the chat.
   - What it takes: one definition per tool for both (today they sit in `src/apps/mcp/tools`), and HTTP routes for what exists only over MCP: the context without an answer, ingest and regeneration prompts and their submits, job prompts, explore, paths, proposal search.
   - Review rule: approve and reject are not registered as tools. That is not enough, because an agent that controls the browser can click Approve itself; how a person's approval is proven has to be solved first (MM-016 Users and roles).

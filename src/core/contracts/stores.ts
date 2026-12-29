@@ -108,9 +108,8 @@ export interface GraphStore {
 	// Records whose text contains the query as it is typed, parts of words included (UI search box, MCP match "text").
 	searchNodes(query: string, limit?: number, options?: { type?: string; scope?: ScopeInput }): Promise<GraphNode[]>;
 	// Full-text search (BM25): the records that contain any of the words (searchWords(), src/shared), best first.
-	// Every store has it. A store indexes searchTokens() of the name fields and of the description, in the
-	// transaction that writes the record, and applies the filters before the limit. For a relation the name fields
-	// are the source, the relation type and the target. The words can be those of a long text (thousands).
+	// Every store has it. A store indexes searchTokens() of the texts in searchTexts.ts, in the transaction that
+	// writes the record, and applies the filters before the limit. The words can be those of a long text (thousands).
 	textSearchNodes(words: string[], limit: number, options?: TextSearchOptions & { type?: string }): Promise<GraphNode[]>;
 	textSearchRelations(words: string[], limit: number, options?: TextSearchOptions & { relation?: string }): Promise<GraphRelation[]>;
 	getNode(nodeId: string): Promise<GraphNode | null>;
