@@ -52,7 +52,7 @@ Why this order (owner, 2026-12-12): the moves come first because they are mechan
 5. MM-004 App data store (SQLite), starting with proposals: first version done (proposals in SQLite); the follow-ups listed in the item remain.
 6. ~~MM-031 MCP tools for graph jobs~~: done. The usage test of the web UI and MCP that followed is done too (owner, 2026-12-27).
 7. MM-008 Full-text (BM25) search in hybrid retrieval (other names through descriptions, not an aliases field): done.
-8. MM-009 SQLite lite store, starting with the single-file bundle run without `node_modules`.
+8. MM-009 SQLite lite store: in progress; the build without `node_modules` is done, the SQLite graph store is next.
 9. MM-030 Node mentions in agent chat.
 10. MM-021 Relation endpoint rules.
 
@@ -407,7 +407,7 @@ The first hit of each search is always kept; RRF fills the other places. Plain R
 
 ---
 
-## MM-009 SQLite lite store: **Planned**
+## MM-009 SQLite lite store: **In progress** (step 1, the build, done 2026-12-29)
 
 **Goal.** Run MindMesh with no database server, no npm database driver and no embedding model: the individual scale and locked-down machines (owner, 2026-12-11).
 
@@ -415,15 +415,17 @@ The first hit of each search is always kept; RRF fills the other places. Plain R
 
 **Owner's notes (2026-12-25).** Designed with Spaces in mind: a `space` column in every table, or one file per space (decide when the item starts). A ready-made embedded graph database from npm would also do, but none is known to be well maintained (Kùzu, the best candidate, was archived in 2025 as far as known; check again when the item starts), and most ship compiled code that locked-down machines may block. That is why the direction uses the built-in `node:sqlite`.
 
-**Direction.** One SQLite file through `node:sqlite`: nodes and relations tables (graph store; graph walks and paths through recursive CTEs, checked on v24.18.1), FTS5 for search (BM25, no embeddings), next to the app data store (same file or a separate one, to decide). Capabilities: no `cypher` (so no `query_cypher`; a read-only SQL tool may come later), no `semanticSearch` unless an embedding provider is configured. Chosen over JSON files with an in-memory cache: SQLite gives atomic writes and indexes without writing cache-sync and crash-safety code.
+**Decided (owner, 2026-12-29).** The target is a machine with Node 24 alone: no `npm install`, no Neo4j and no Chroma, so this item and the bundle are both required. The graph gets its own SQLite database file, separate from the app data store (`data/appdata/mindmesh.db`): the graph can then be deleted or replaced without any risk to the proposals, which cannot be rebuilt.
 
-**Deployment.** esbuild bundles the server and the MCP server into one JS file; the lazy driver loading keeps Neo4j and Chroma out of it. Such a machine then needs Node (24 recommended; `node:sqlite` needs 22.13 or later), the bundle, the `public` folder, a config and the schema. Check its Node version early.
+**Direction.** One SQLite database file for the graph through `node:sqlite`: nodes and relations tables (graph store; graph walks and paths through recursive CTEs, checked on v24.18.1), FTS5 for search (BM25, no embeddings). Capabilities: no `cypher` (so no `query_cypher` and no Cypher console in the admin panel; a read-only SQL tool may come later); `paths` is supported. The vector store is switched off (`search.vector: false`). Chosen over JSON files with an in-memory cache: SQLite gives atomic writes and indexes without writing cache-sync and crash-safety code.
+
+**Deployment (built 2026-12-29).** `npm run build:dist` writes `dist/`: both servers and the UI without `node_modules`. It is committed and pushed, and the other machine only pulls and runs it (owner, 2026-12-29). README: Run without npm install.
 
 **Without embeddings, and with them (owner, 2026-12-26).** With no embedding model, the vector store is switched off (`search.vector: false`, built with MM-008 Full-text search) and search is FTS5 alone, as designed in MM-008 Full-text search; over MCP the agent supplies the meaning (it rephrases and searches again), and the `Also called:` names in descriptions help (MM-020 Node aliases). If an approved embedding endpoint is reachable, vectors can live in a SQLite table and be compared in plain JavaScript (fast enough for a few thousand nodes; no SQLite extension, since compiled extensions may be blocked). That is a `SearchStore` of its own, never the app data store (core.md).
 
 **Tests for moving between stores (owner, 2026-12-26).** Backup and restore already go through the store contract (`getGraphSnapshot`, `restoreGraph`), so a backup from one store should restore into another. Test it: in `npm test`, back up from the in-memory store and restore into the SQLite store (and the reverse), comparing nodes, relations and every property, timestamps included; as a live check, a backup from the owner's Neo4j restored into a SQLite store. Cover a restore with no embeddings (the full-text index takes the index calls; the proposal index is optional) and the 10,000-node backup limit (`BACKUP_NODE_LIMIT`, the file says when it was truncated). This is also how an existing graph moves to a machine without Neo4j.
 
-**Steps.** First, build the single-file bundle and run it from a folder without `node_modules`, to prove early that the machine needs only Node (and check that every bundled package is plain JavaScript, with no compiled parts). Then implement `GraphStore` and `SearchStore` on SQLite against the contracts, run the store contract tests (Store contract tests and test revamp) and the existing test suite against it, the bundle script, a README section per deployment scale. Admin backup and restore work unchanged (they go through the contracts).
+**Steps.** (1) Done: the build. `dist/` is first committed when the SQLite graph works, because a build before that is outdated at once. (2) Implement `GraphStore` on SQLite against the contract, BM25 searches included, run the store contract tests (Store contract tests and test revamp) and the existing test suite against it, the bundle script, a README section per deployment scale. Admin backup and restore work unchanged (they go through the contracts).
 
 ---
 

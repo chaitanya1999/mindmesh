@@ -3,7 +3,7 @@ import { Console } from "node:console";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
-import { getConfig } from "../../core/config.ts";
+import { getConfig, PROJECT_ROOT } from "../../core/config.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
 import type { MindMesh } from "../../bootstrap/createMindMesh.ts";
 import { isMainModule } from "../../shared/process.ts";
@@ -89,6 +89,8 @@ export function routeConsoleToStderr(): void {
 async function main() {
 	// First, before any service or driver can print anything.
 	routeConsoleToStderr();
+	// Relative paths in config.json (prompts, schema, logs) mean the repository, wherever the server was started.
+	process.chdir(PROJECT_ROOT);
 
 	const services = await createMindMesh(getConfig(), { withLlm: false });
 	const server = createMcpServer(services);

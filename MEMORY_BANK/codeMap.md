@@ -208,6 +208,15 @@ README: Web UI.
 - Frontend (`src/apps/web`): `app.js` (App state, handlers, routes; `/admin` renders `AdminApp` instead); `components/common`, `graph` (`NeoVisGraphPreview`, `GraphPanelHeader`, `graphStyle.js`), `chat`, `entity`, `hitl`, `schema`, `jobs`, `admin`; `lib/` (`api.js`, `graphData.js`, `utils.js`, `hitlProposal.js`); `styles.css`.
 - Build: `npm run kg:web:build` -> `app.bundle.js` (gitignored; `npm run kg:web` builds it on start).
 
+## Build Without node_modules (dist/)
+
+README: Run without npm install.
+
+- `scripts/buildDist.ts` `buildDist(outDir)` (`npm run build:dist`): esbuild bundles `src/apps/api/server.ts` -> `dist/server/web.js` and `src/apps/mcp/server.ts` -> `dist/server/mcp.js` (shared and lazily loaded parts in `dist/server/*-<hash>.js`), and the browser app -> `dist/web/`. The two folder levels keep `PROJECT_ROOT` (`src/core/config.ts`) and the web folder (`src/apps/api/server.ts`) right.
+- PDF: `pdf.worker.mjs` is copied beside the servers; `allowPdfTextWithoutCanvas()` in `src/apps/api/uploads.ts` replaces the native canvas package.
+- Both servers' `main()` call `process.chdir(PROJECT_ROOT)`.
+- Tests: `test/dist.test.ts` builds into a temporary folder and starts both servers there; `test/helpers/documents.ts` makes the PDF and Word files.
+
 ## MCP Server
 
 README: MCP Server.
@@ -254,6 +263,7 @@ npm run typecheck        # no external services: tsc, strict, writes nothing
 npm run kg:test-db       # Neo4j + Chroma
 npm run kg:test-llm      # configured LLM
 npm run kg:web:build     # frontend bundle
+npm run build:dist       # dist/: both servers and the UI without node_modules
 ```
 
 Database tests write and delete smoke records. When testing against a real database, use throwaway ids and clean up.

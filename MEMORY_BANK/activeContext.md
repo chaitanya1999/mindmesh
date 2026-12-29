@@ -15,7 +15,12 @@ At task end, record the outcome under "Last Completed", move unfinished items to
 
 ## Current Task
 
-None. Next in the roadmap order: MM-009 SQLite lite store.
+MM-009 SQLite lite store (branch `feature/MM-009-sqlite-lite-store`), for a machine with Node alone: no `npm install`, no Neo4j, no Chroma. Decisions are in `roadmap.md`.
+
+- Goal: MindMesh runs there after a `git pull`.
+- Plan: (1) `npm run build:dist`: both servers and the UI without `node_modules`. (2) `GraphStore` on SQLite in its own database file, BM25 and paths included, no Cypher. (3) Store tests against it, and a Neo4j backup restored into it. (4) Docs.
+- Done when: the built servers ingest, search, answer over MCP and approve proposals in a folder without `node_modules`, with only SQLite files.
+- Progress: step 1 done (2026-12-29). `scripts/buildDist.ts`, `test/dist.test.ts`. Two fixes on the way: PDF text is read without the native canvas package, and both servers switch to the repository root at startup (started from another folder, as an IDE does, they did not find the schema and stopped). `npm test` 339 pass, typecheck clean. `dist/` stays uncommitted until step 2 works.
 
 ## Last Completed (2026-12-28, branch `feature/MM-008-bm25`, merged into `master`)
 

@@ -128,7 +128,7 @@ export interface PromptsConfig {
 	jobNuggetSystemPath?: string;
 }
 
-// The app data store (proposals; later users and spaces). `path` is relative to the working directory, ":memory:" for tests.
+// The app data store (proposals; later users and spaces). `path` is relative to the repository root, ":memory:" for tests.
 export interface AppDataConfig {
 	provider: string;
 	sqlite?: { path?: string };

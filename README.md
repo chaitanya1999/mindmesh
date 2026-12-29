@@ -97,6 +97,7 @@ Tests and smoke checks live in `test/`. `docs/architecture.md` has the layer dia
 - `src/core/llm/llmRequests.ts`: builds the extraction and answer requests and parses the model's records; the LLM providers only send and return text.
 - `src/core/search/`: the search over approved nodes and relations (`graphSearch.ts`), the merge of result lists by rank (`rankFusion.ts`) and the numbers behind it (`searchSettings.ts`); see Search.
 - `src/shared/`: generic helpers that import nothing from the project (snake case, splitting a text into search words, atomic file writes, optional package imports, the run-directly check, errors carrying an HTTP status).
+- `scripts/buildDist.ts`: `npm run build:dist`, which builds `dist/`: both servers and the browser app as plain JavaScript that needs no `node_modules` (see Run without npm install). `.gitattributes` keeps those files byte for byte and out of line-by-line diffs.
 - `tsconfig.json`: type checking only (`npm run typecheck`, strict); Node runs the `.ts` files directly.
 - `.npmrc`: `engine-strict`, so `npm install` refuses a Node.js older than `engines` in `package.json` (see Setup).
 - `src/core/proposals/hitlService.ts`: human-in-the-loop decisions. Submit (auto apply or proposal), list, preview, reviewer notes, regenerate, approve, reject, short refs, manual proposals from the main page, and direct reviewer edits.
@@ -141,7 +142,7 @@ Install dependencies from the repo root:
 npm install
 ```
 
-The database drivers and provider SDKs (`neo4j-driver`, `chromadb`, `@chroma-core/default-embed`, `@google/genai`) are optional dependencies. `npm install` installs them, but continues if one of them cannot be installed, and MindMesh loads a driver only when its provider is configured (`src/adapters/*/providerFactory.js`). A configured provider whose package is missing stops startup with a message that names the package and the `npm install` command. `npm install --omit=optional` leaves all of them out, but it also leaves out the native canvas package that `pdf-parse` needs, so PDF uploads then fail (the server still starts, because the document readers load on the first upload).
+The database drivers and provider SDKs (`neo4j-driver`, `chromadb`, `@chroma-core/default-embed`, `@google/genai`) are optional dependencies. `npm install` installs them, but continues if one of them cannot be installed, and MindMesh loads a driver only when its provider is configured (`src/adapters/*/providerFactory.js`). A configured provider whose package is missing stops startup with a message that names the package and the `npm install` command. `npm install --omit=optional` leaves all of them out. It also leaves out the native canvas package that `pdf-parse` draws with; MindMesh only reads text, which works without it (`pdf-parse` prints warnings about it on stderr on the first PDF).
 
 Run Neo4j and ChromaDB locally. Defaults are:
 
@@ -189,6 +190,29 @@ Use placeholders in `config.json` for secrets or machine-specific values, then p
 }
 ```
 
+### Run without npm install
+
+For a machine that has Node (24 recommended) but where `npm install` is not possible. Build on a machine that has the packages:
+
+```powershell
+npm run build:dist
+```
+
+It writes `dist/`, about 7.5 MB of plain JavaScript with every npm package inside (Express, the MCP SDK, `neo4j-driver`, `@google/genai`, the PDF and Word readers, Preact). `dist/` is not gitignored: commit it when the other machine should get a new version (each committed build adds up to 1.8 MB to the repository). It does not rebuild itself, so build again after changing the source; the same source gives the same files.
+
+On the other machine, get the repository (`git pull`, or a copy of the folder; `dist/`, `prompts/` and `schema/` are needed), create `config.json` and `schema/graphSchema.json` once as described in Setup (both are gitignored, so a pull never overwrites them), and set `search.vector` to `false`. Then start either server, from any folder:
+
+```powershell
+node dist/server/web.js
+node dist/server/mcp.js
+```
+
+An agent's MCP configuration there uses `node` as the command and the full path of `dist/server/mcp.js` as its only argument.
+
+- `chromadb` and its local embedding model are left out, because they contain compiled code. With `search.vector: true` the servers stop at startup and name the missing package.
+- The graph still needs Neo4j; a store without a database server is planned (MM-009 SQLite lite store in `MEMORY_BANK/roadmap.md`).
+- The CLI commands are not built, except that `node src/apps/cli/adminPassword.ts` uses no npm package and works there as it is.
+
 ## Configuration
 
 `getConfig()` reads and parses `config.json` from the repository root, then applies optional replacements to its string values. The config loader does not read application settings from environment variables and does not supply hardcoded fallback defaults; required defaults should live in `config.json` or `config.example.json`. The only environment variables used anywhere are `KG_WEB_PORT` / `PORT` for the web server port.
@@ -204,6 +228,8 @@ Replacement model:
 7. A `config.replacements.json` that is not valid JSON, or not a JSON object, fails with an error naming the file.
 
 `mcp.allowReviewDecisions` (default `false`) registers the MCP tools `approve_proposal` and `reject_proposal`; see MCP Server.
+
+Relative paths in `config.json` (schema, prompts, logs) mean the repository root: both servers switch to that folder when they start, whatever folder they were started from.
 
 `scope.nodes` and `scope.relations` switch node and relation scopes on; both are off when not set. `config.example.json` turns node scopes on; see Scope.
 
@@ -418,6 +444,7 @@ npm run --silent --prefix <path-to-mindmesh> kg:mcp
 
 - `--silent` is required: without it npm prints a `> mindmesh ... kg:mcp` banner to stdout, which breaks the MCP protocol.
 - `--prefix` points npm at the repository, and npm runs the script from there, so the agent can start it from any folder.
+- Without `npm install`, the command is `node <path-to-mindmesh>/dist/server/mcp.js` (see Run without npm install).
 
 VS Code (`.vscode/mcp.json` in the workspace, or the user-level MCP configuration):
 
@@ -682,6 +709,12 @@ Set or change the admin panel password (see Admin Panel):
 
 ```powershell
 npm run kg:admin:password
+```
+
+Build `dist/`, for a machine where `npm install` is not possible (see Run without npm install):
+
+```powershell
+npm run build:dist
 ```
 
 To rebuild only the browser bundle:

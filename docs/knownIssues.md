@@ -8,9 +8,9 @@ Limitations that are known and accepted for now, for people and coding agents. E
 
 `PROJECT_ROOT` in `src/core/config.ts` is two folders up from that file (`src/core` -> `src` -> the root). `config.json`, `config.replacements.json` and a relative `appData.sqlite.path` are found from it. If `config.ts` moves to another depth, they all point at the wrong folder. `test/config.test.ts` fails when that happens (it checks that `package.json` sits in `PROJECT_ROOT`); fix the `".."` steps with the move. Searching upward for `package.json` instead was considered and rejected (2026-12-24): a `package.json` in a subfolder would silently stop the search there.
 
-### Running the backend as one bundled file breaks file paths
+### The built servers must stay two folders below the root
 
-Several modules locate files from their own location (`import.meta.url`): the repository root above, and the test helpers. Bundling the backend into a single file, or running it from another install layout, changes those locations. The backend runs from its `.ts` sources (no build step), so this matters only if a bundled or packaged backend is ever built; then the root has to be passed in another way (for example as a startup argument).
+`dist/` (`npm run build:dist`) relies on the same rule: `dist/server` is two folders below the repository root, and the web server finds the browser app in `../web`. Moving the files of `dist/server` elsewhere breaks both. `test/dist.test.ts` starts the built servers and fails when a path is wrong.
 
 ## Writes that span two stores
 

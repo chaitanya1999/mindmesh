@@ -2,7 +2,7 @@ import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getConfig, describeRuntime } from "../../core/config.ts";
+import { getConfig, describeRuntime, PROJECT_ROOT } from "../../core/config.ts";
 import { buildTriplets } from "../../core/proposals/proposalPreview.ts";
 import { createMindMesh } from "../../bootstrap/createMindMesh.ts";
 import type { MindMesh } from "../../bootstrap/createMindMesh.ts";
@@ -217,6 +217,8 @@ export function createApp(services: AppServices): express.Express {
 }
 
 async function main() {
+	// Relative paths in config.json (prompts, schema, logs) mean the repository, wherever the server was started.
+	process.chdir(PROJECT_ROOT);
 	const services = await createMindMesh(getConfig());
 	const app = createApp(services);
 	const server = app.listen(port, () => {

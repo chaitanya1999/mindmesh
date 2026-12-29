@@ -13,6 +13,7 @@
 		"kg:ingest": "node src/apps/cli/ingest.ts",
 		"kg:ask": "node src/apps/cli/ask.ts",
 		"kg:web:build": "esbuild src/apps/web/app.js --bundle --format=esm --jsx=automatic --jsx-import-source=preact --loader:.js=jsx --outfile=src/apps/web/app.bundle.js",
+		"build:dist": "node scripts/buildDist.ts",
 		"kg:web": "npm run kg:web:build && node src/apps/api/server.ts",
 		"kg:test-db": "node src/apps/cli/testConnections.ts",
 		"kg:test-llm": "node src/apps/cli/testLlm.ts",
